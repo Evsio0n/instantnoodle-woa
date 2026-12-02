@@ -1,5 +1,7 @@
 # Mu-Silicium board components for OnePlus 8 IN2010
 
+For the Windows graphics namespace, see the [ACPI inventory](acpi-inventory.md), [GPU0 SSDT build](gpu/README.md), and [combined PEP/SMMU SSDT build](pep/README.md). These use separate offline build commands.
+
 This directory builds an AArch64 EDK II library, a touchscreen SSDT, a PCI root-resource SSDT and an MCFG table. The library and tables need integration into an existing IN2010 firmware build before they can be used on the phone. These original components use the repository's [MIT license](../LICENSE).
 
 ## Source baseline and hardware history

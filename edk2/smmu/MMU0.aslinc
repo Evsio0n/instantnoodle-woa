@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+// IN2010 ACPI resources for the apps SMMU.
+Device (MMU0)
+{
+    Name (_HID, "QCOM2509")
+    Name (_UID, Zero)
+    Method (_SUB, 0, NotSerialized) { Return (\_SB.PSUB) }
+    Method (_HRV, 0, NotSerialized) { Return (\_SB.SVMJ) }
+    Name (_DEP, Package (1) { \_SB.PEP0 })
+    Method (_CRS, 0, NotSerialized)
+    {
+        Return (ResourceTemplate ()
+        {
+            Memory32Fixed (ReadWrite, 0x15000000, 0x00100000)
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 129 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 130 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 131 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 132 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 133 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 134 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 135 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 136 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 137 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 138 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 139 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 140 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 141 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 142 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 143 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 144 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 145 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 146 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 147 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 148 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 149 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 150 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 213 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 214 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 215 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 216 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 217 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 218 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 219 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 220 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 221 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 222 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 223 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 224 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 347 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 348 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 349 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 350 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 351 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 352 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 353 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 354 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 355 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 356 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 357 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 358 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 359 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 360 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 361 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 362 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 363 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 364 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 365 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 366 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 367 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 368 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 369 }
+        })
+    }
+}

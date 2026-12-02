@@ -1,0 +1,159 @@
+{
+  "image_sha256": "1f9f085ead071912fea0794a4524a9fe20d833b3783674dd6fd1b65e59575b34",
+  "source": "Board firmware image accepted in round 1389; extracted pre-publication AML templates, not a Windows runtime dump.",
+  "tables": [
+    {
+      "name": "IORT",
+      "signature": "IORT",
+      "oem_table_id": "2KDEMOCQ",
+      "length": 4468,
+      "checksum_mod256": 72,
+      "sha256": "74ef2245bc177ce64b10131642ec444fe9ab1382cf562b680f8ec8580ae550b7",
+      "offset_in_decompressed_section": "0x11cf64"
+    },
+    {
+      "name": "OP8PCIE0",
+      "signature": "SSDT",
+      "oem_table_id": "OP8PCIE0",
+      "length": 696,
+      "checksum_mod256": 0,
+      "sha256": "ca1ccb1be8ec0080f3d31451cf79c1ab8b4e8c2f0fa7b862a00793ad3764b67e",
+      "offset_in_decompressed_section": "0x34fcdc"
+    },
+    {
+      "name": "OP8POWER",
+      "signature": "SSDT",
+      "oem_table_id": "OP8POWER",
+      "length": 2572,
+      "checksum_mod256": 0,
+      "sha256": "5ea92cfb54033523f0ab9e2c72e54b09974464adc91335c4eaa5f788f17662ae",
+      "offset_in_decompressed_section": "0x35017c"
+    },
+    {
+      "name": "SY771HID",
+      "signature": "SSDT",
+      "oem_table_id": "SY771HID",
+      "length": 161,
+      "checksum_mod256": 0,
+      "sha256": "11b9a5e28e079f3590ae3678fffdd6446a600b6e33b8a9f900d3ec90cfc90471",
+      "offset_in_decompressed_section": "0x350bac"
+    },
+    {
+      "name": "OP8KEYS",
+      "signature": "SSDT",
+      "oem_table_id": "OP8KEYS",
+      "length": 828,
+      "checksum_mod256": 0,
+      "sha256": "5f825167a050ecc0a0380a274e977a3bed7608ffb844ee5b5a1b1966d8d84d96",
+      "offset_in_decompressed_section": "0x350c5c"
+    },
+    {
+      "name": "MCFG",
+      "signature": "MCFG",
+      "oem_table_id": "QCOMEDK2",
+      "length": 60,
+      "checksum_mod256": 50,
+      "sha256": "4e1e66bc479422daa43202017ec9c9da1557a5e4039b4469e53245302a7e307b",
+      "offset_in_decompressed_section": "0x37cb94"
+    },
+    {
+      "name": "OP8H4BUS",
+      "signature": "SSDT",
+      "oem_table_id": "OP8H4BUS",
+      "length": 140,
+      "checksum_mod256": 0,
+      "sha256": "9ed4be439a14fff7f3b53c9a5879d79df94c6db4384c00e021d90b3222bcb9c6",
+      "offset_in_decompressed_section": "0x37cbec"
+    },
+    {
+      "name": "GPU0",
+      "signature": "SSDT",
+      "oem_table_id": "OP8GPU3D",
+      "length": 37678,
+      "checksum_mod256": 0,
+      "sha256": "b6f1abd5c405736cc64061110b2788883601b5d2a244844dedce7840b0f92a44",
+      "offset_in_decompressed_section": "0x37cd6c"
+    },
+    {
+      "name": "PepSmmu",
+      "signature": "SSDT",
+      "oem_table_id": "OP8GMU1",
+      "length": 20850,
+      "checksum_mod256": 0,
+      "sha256": "0b27eda3c71f31122640465e89b4305c1f8ee122d716764de4e452148740ebe0",
+      "offset_in_decompressed_section": "0x38609c"
+    },
+    {
+      "name": "OP8KWAKE",
+      "signature": "SSDT",
+      "oem_table_id": "OP8KWAKE",
+      "length": 152,
+      "checksum_mod256": 0,
+      "sha256": "bad205e786a4faed6931bf354529f54e7c01233c1c53268ab1629e1f82637331",
+      "offset_in_decompressed_section": "0x38b21c"
+    },
+    {
+      "name": "MSFT",
+      "signature": "SSDT",
+      "oem_table_id": "",
+      "length": 61,
+      "checksum_mod256": 0,
+      "sha256": "b388c764d05d5f964757f9397ea463e305d88688dd0fa0b4cc4f6ac58fe68079",
+      "offset_in_decompressed_section": "0x3af704"
+    },
+    {
+      "name": "DSDT",
+      "signature": "DSDT",
+      "oem_table_id": "SM8250",
+      "length": 5352,
+      "checksum_mod256": 0,
+      "sha256": "027928d530562f57a8c25ce859f34f75c8ca0472275a8cafb5c873725a85d1b9",
+      "offset_in_decompressed_section": "0x3af748"
+    },
+    {
+      "name": "APIC",
+      "signature": "APIC",
+      "oem_table_id": "QCOMEDK2",
+      "length": 749,
+      "checksum_mod256": 222,
+      "sha256": "a04a81fbc4f81f743f53f08db0feaf4aaae50702016f0f32b456b7f7900aa7cc",
+      "offset_in_decompressed_section": "0x3b0c34"
+    },
+    {
+      "name": "DBG2",
+      "signature": "DBG2",
+      "oem_table_id": "QCOMEDK2",
+      "length": 1050,
+      "checksum_mod256": 206,
+      "sha256": "0f6e0f552ed5efc6602780e8f9cc42b8307cd70af93c4e69ad07866045d9f557",
+      "offset_in_decompressed_section": "0x3b0f28"
+    },
+    {
+      "name": "FACP",
+      "signature": "FACP",
+      "oem_table_id": "QCOMEDK2",
+      "length": 276,
+      "checksum_mod256": 177,
+      "sha256": "d65a2d82f9d9fcce4296e1bfb32823fb9b7073d4aa51a54efd73bf516f323cba",
+      "offset_in_decompressed_section": "0x3b1348"
+    },
+    {
+      "name": "GTDT",
+      "signature": "GTDT",
+      "oem_table_id": "QCOMEDK2",
+      "length": 156,
+      "checksum_mod256": 151,
+      "sha256": "5610b93ef48679c767acc5cc18fc79a774d539b28abc6479dab89d5d96135ad3",
+      "offset_in_decompressed_section": "0x3b1460"
+    },
+    {
+      "name": "PPTT",
+      "signature": "PPTT",
+      "oem_table_id": "QCOMEDK2",
+      "length": 414,
+      "checksum_mod256": 12,
+      "sha256": "79589fa8c2f08053050f8aa25a1887965d77775d480f86d5990cbef4bb1a4450",
+      "offset_in_decompressed_section": "0x3b1500"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT
+// Template only. The lab firmware binds PRLG to its reserved marker area at boot.
+DefinitionBlock ("", "SSDT", 2, "OP8MU ", "OP8GMU1 ", 1)
+{
+    External (\_SB.PSUB, StrObj)
+    External (\_SB.SVMJ, IntObj)
+
+    Scope (\_SB)
+    {
+        Device (PEP0)
+        {
+            OperationRegion (PRLG, SystemMemory, 0x5045505452414345, 0x30)
+            Field (PRLG, QWordAcc, NoLock, Preserve)
+            {
+                PTAG, 64, PBTS, 64, PLST, 64,
+                IENT, 64, IRET, 64, PVER, 64
+            }
+            Method (PMRK, 1, Serialized)
+            {
+                PTAG = 0x5045504143504931
+                PBTS |= Arg0
+                PLST = Arg0
+                PVER = 0x494e5452434e5431
+                If (Arg0 == 8) { IENT++ }
+                If (Arg0 == 16) { IRET++ }
+            }
+            Name (_HID, "QCOM2519")
+            Name (_CID, "PNP0D80")
+            Method (_SUB, 0, NotSerialized) { Return (\_SB.PSUB) }
+            Method (PEPH, 0, NotSerialized)
+            {
+                PMRK (1)
+                Return (Package (1) {"ACPI\\VEN_QCOM&DEV_2519"})
+            }
+            @REFERENCE_METHODS@
+            Name (PPPP, Package (34) {@RAILS@})
+            Method (PPPM, 0, NotSerialized) { PMRK (64) Return (PPPP) }
+            @RANGES@
+            Method (PPRR, 0, NotSerialized) { PMRK (128) Return (PRRP) }
+            Method (STND, 0, NotSerialized) { Return (Package (12) {@COMPONENT_NAMES@}) }
+            @COMPONENT_METHODS@
+        }
+        @SMMU_DEVICES@
+    }
+}

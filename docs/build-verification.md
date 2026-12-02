@@ -5,6 +5,7 @@
 | 发布组件 | 此次实际检查 | 验证边界 |
 | --- | --- | --- |
 | EDK II SY771 库、PCI0/触摸 SSDT 和 MCFG | 固定 Mu 头文件下生成 AArch64 COFF 及库；iasl 编译与 acpiexec 求值；MCFG 长度及校验和验证 | 独立组件，仍需整机固件集成 |
+| GPU0、PEP/双 SMMU | 两张 AML 模板与实际启动镜像中的 37,678 / 20,850 字节相符；iASL 20230628 和 acpiexec 验证了 GPU 方法、PEP STND/PPPM/PPRR (12/34/33) 与 MMU UID (0/1) | 模板仍需本机固件的板型核验、字段填充和发布；详见 [ACPI 清单](../edk2/acpi-inventory.md) |
 | 电池 ACPI | iasl 20230628 编译，0 错误、0 警告；检查十个占位符，编译三个 AArch64 COFF 对象并归档 | 板级 SPMI 读取适配器为本次整理；此版本待硬件回归 |
 | Op8Bt、Sy771、op8sens、op8haptic、op8amp | 五个驱动在临时目录实际编译并链接为 AA64 Windows 原生映像 | 尚未在原生 Windows VS/MSBuild 下逐个重建或将这些发布版重新签名上机 |
 | op8sens 的 HID 描述 | 四种输入和四种功能报告的尺寸、集合嵌套通过静态检查 | 新生成的描述符待真机枚举与功能回归 |

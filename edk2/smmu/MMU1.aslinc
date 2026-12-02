@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+// IN2010 ACPI resources for the GPU SMMU.
+Device (MMU1)
+{
+    Name (_HID, "QCOM2509")
+    Name (_CID, "OPN0F51")
+    Name (_UID, One)
+    Name (_DEP, Package (1) { \_SB.PEP0 })
+    Method (_SUB, 0, NotSerialized) { Return (\_SB.PSUB) }
+    Method (_HRV, 0, NotSerialized) { Return (\_SB.SVMJ) }
+    Method (_CRS, 0, NotSerialized)
+    {
+        Return (ResourceTemplate ()
+        {
+            Memory32Fixed (ReadWrite, 0x03DA0000, 0x00010000)
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 710 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 711 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 712 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 713 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 714 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 715 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 716 }
+            Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 717 }
+        })
+    }
+}
