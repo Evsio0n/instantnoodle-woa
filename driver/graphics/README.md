@@ -1,4 +1,8 @@
-# Adreno 650 D3D11 readback
+# Adreno 650 on IN2010
+
+The Windows port uses a modified Qualcomm kernel display driver. See [driver revisions, hardware evidence, and the four-instruction MDSS patch](port.md). The package verifier checks the pinned vendor input; the offline patch tool reproduces the final display-specific instruction changes.
+
+## D3D11 readback
 
 This ARM64 user-mode console program checks the render path used by the original board bring-up. It selects the non-software adapter named Adreno 650, creates a D3D11 device on it, clears a 64×64 texture blue and rasterizes a red triangle covering the left half. It copies the result to a staging texture and checks every pixel using the returned row pitch.
 

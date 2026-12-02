@@ -1,0 +1,140 @@
+{
+  "source_sha256": "ff4846e4533708e4efd3a18971eefcd2ea438b10d31f266d569c65d9eae70ed5",
+  "final_lab_image_sha256": "bf1c8964dc6ba76de55b0dfb933387e341fd94937085b6f57b190169ae3ad31b",
+  "full_manifest_records": 116,
+  "display_records": [
+    {
+      "group": "display_caps",
+      "rva": "0x1917b0",
+      "original": "0x40191160",
+      "final": "0x40191c50",
+      "description": "MDSS caps table A: major 6 -> major 5 entry"
+    },
+    {
+      "group": "display_caps",
+      "rva": "0x1918d0",
+      "original": "0x401909b0",
+      "final": "0x40190910",
+      "description": "MDSS caps table B: major 6 -> major 5 entry"
+    },
+    {
+      "group": "display_caps",
+      "rva": "0x192670",
+      "original": "0x401932f0",
+      "final": "0x40193710",
+      "description": "MDSS caps table C: major 6 -> major 5 entry"
+    },
+    {
+      "group": "display_caps",
+      "rva": "0xc919c",
+      "original": "0x528000c8",
+      "final": "0x528000e8",
+      "description": "MDP HAL caps: compare major with 7 (MDSS 6.0 uses the SC8180X layout)"
+    },
+    {
+      "group": "display_caps",
+      "rva": "0xc91d0",
+      "original": "0x71001adf",
+      "final": "0x71001edf",
+      "description": "MDP HAL caps: second major check cmp w22,#7"
+    },
+    {
+      "group": "dsi_phy",
+      "rva": "0x128ca0",
+      "original": "0x7141011f",
+      "final": "0x7141c11f",
+      "description": "DSI PHY table: 2.4 compare -> #0x70 (never; was 10nm table)"
+    },
+    {
+      "group": "dsi_phy",
+      "rva": "0x128d28",
+      "original": "0x7141411f",
+      "final": "0x7141011f",
+      "description": "DSI PHY table: 2.5 (7nm v4.1) compare -> #0x40 (SM8250 DSI 2.4.1)"
+    },
+    {
+      "group": "dsi_phy",
+      "rva": "0x128f0c",
+      "original": "0x52800b08",
+      "final": "0x52800a68",
+      "description": "DSI PHY VREG_CTRL_0 0x58 -> 0x53 (UEFI value)"
+    },
+    {
+      "group": "dsi_phy",
+      "rva": "0x128f5c",
+      "original": "0x5280078a",
+      "final": "0x5280072a",
+      "description": "DSI PHY GLBL_RESCODE_OFFSET_BOT 0x3c -> 0x39 (UEFI value)"
+    },
+    {
+      "group": "dsi_phy",
+      "rva": "0x128f64",
+      "original": "0x52800069",
+      "final": "0x528007a9",
+      "description": "DSI PHY GLBL_RESCODE_OFFSET_TOP 0x03 -> 0x3d (UEFI value)"
+    },
+    {
+      "group": "dsc_packet",
+      "rva": "0x103828",
+      "original": "0x8b0b01a9",
+      "final": "0x5280438a",
+      "description": "DSC CTRL2: mov w10,#0x21c"
+    },
+    {
+      "group": "dsc_packet",
+      "rva": "0x10382c",
+      "original": "0x9142512a",
+      "final": "0xb902ad0a",
+      "description": "DSC CTRL2: str w10,[x8,#0x2ac]"
+    },
+    {
+      "group": "dsc_packet",
+      "rva": "0x103830",
+      "original": "0xb902ad1f",
+      "final": "0xb902a90c",
+      "description": "DSC CTRL: str w12,[x8,#0x2a8]"
+    },
+    {
+      "group": "dsc_packet",
+      "rva": "0x103834",
+      "original": "0xb902a94c",
+      "final": "0xd503201f",
+      "description": "DSC CTRL: nop"
+    },
+    {
+      "group": "private_surface_layout",
+      "rva": "0x295df4",
+      "original": "0xb86a6aa8",
+      "final": "0x52800068",
+      "description": "UMD private data UBWCEnable: mov w8,#3 (UBWC 3.0)"
+    },
+    {
+      "group": "ubwc_scanout",
+      "rva": "0xc9ddc",
+      "original": "0x2a080189",
+      "final": "0x528207c9",
+      "description": "MDSS UBWC_STATIC: mov w9,#0x103e (Linux sm8250 UBWC 4.0 decoder; was 0x1030)"
+    },
+    {
+      "group": "ubwc_scanout",
+      "rva": "0xc9dfc",
+      "original": "0x52800029",
+      "final": "0x52800049",
+      "description": "MDSS UBWC_CTRL_2: 2 for the UBWC 3.0 caps value too (Linux UBWC 4.0 encoder)"
+    },
+    {
+      "group": "ubwc_scanout",
+      "rva": "0xc9268",
+      "original": "0x54000061",
+      "final": "0xd503201f",
+      "description": "HAL init: MDSS 6.x (not only 6.2) uses sub_1400C9D58 for UBWC_STATIC/CTRL_2 (nop b.ne)"
+    },
+    {
+      "group": "ubwc_scanout",
+      "rva": "0xad590",
+      "original": "0x54000061",
+      "final": "0xd503201f",
+      "description": "MDSS reinit: MDSS 6.x uses sub_1400C9D58 for UBWC_STATIC/CTRL_2 (nop b.ne)"
+    }
+  ]
+}

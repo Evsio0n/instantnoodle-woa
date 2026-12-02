@@ -1,0 +1,392 @@
+{
+  "schema_version": 1,
+  "origin": {
+    "repository": "https://github.com/WOA-Project/windows_silicon_qcom_kona",
+    "commit": "22221a09e02cb7054792427af60299b1c34d3c3e",
+    "directory": "Drivers/Graphics/DXKM",
+    "tree_url": "https://github.com/WOA-Project/windows_silicon_qcom_kona/tree/22221a09e02cb7054792427af60299b1c34d3c3e/Drivers/Graphics/DXKM"
+  },
+  "scope": "Original upstream package inputs. The hashes identify file contents; redistribution licenses and Windows signature or hardware-compatibility checks are separate.",
+  "file_count": 63,
+  "total_bytes": 548592911,
+  "files": [
+    {
+      "path": "adreno_utils.dll",
+      "bytes": 469104,
+      "git_blob_sha1": "2d5e99c75d2114a20bbfea5238b6d1a7ad7d8e5e",
+      "sha256": "2f0f2c21af92c7470c5f2180e15016f3cf23c9e70055edbe775e5b3f95d3de6f"
+    },
+    {
+      "path": "CB.dll",
+      "bytes": 7547504,
+      "git_blob_sha1": "3ed679eef24d1f1b38e97e61123ff71071b08975",
+      "sha256": "f336bae8ef483444a96dccfdcbd55c62d3913a8cbea2f9fc02ea972a934944ef"
+    },
+    {
+      "path": "libgsluser.dll",
+      "bytes": 5770864,
+      "git_blob_sha1": "c7e5d742c546b407502a191d216eaeb946b7f445",
+      "sha256": "2a2ac614fd02759b0c449f4fc6abdfb41e4dfa63ab542967d46123f2e9b41001"
+    },
+    {
+      "path": "libqcdx12arm64wslum.so",
+      "bytes": 49141728,
+      "git_blob_sha1": "d460cc4dad88748918f52b8fdb0bb4c81044bd04",
+      "sha256": "5654dd76e632703a609eda2bae009c9681783aad53dcf6de188b764348cbc448"
+    },
+    {
+      "path": "libqcdxarm64wslcompiler.so",
+      "bytes": 54241840,
+      "git_blob_sha1": "8745f48e84004d012009e276e9850234a5bbec17",
+      "sha256": "3f94924a2f59e49517fee9ba5d89765a99addaced6972d89025975060dc51f09"
+    },
+    {
+      "path": "OpenCL.dll",
+      "bytes": 501368,
+      "git_blob_sha1": "4744539434fee7e3b9c478b95e5224bfc9ab115b",
+      "sha256": "9a6b04716b6e00a0df24a33b48085d89bdad9795f9f49d5803609d5d0d8cf79d"
+    },
+    {
+      "path": "OpenCL_adreno.dll",
+      "bytes": 521840,
+      "git_blob_sha1": "16767ed8eb11c6b4a203d0fc52c20040f33ceef3",
+      "sha256": "ac548feefcec8a1287d6ae4eb746b28e8286e8a1a287d33f501b50850ad985ff"
+    },
+    {
+      "path": "qcclarm64xcompiler.dll",
+      "bytes": 52160632,
+      "git_blob_sha1": "dd34f4025776d565a1eb35e12d0401fe81d6bb75",
+      "sha256": "62a0da7b14a3308f15a7cbeb597074bc22df7d5d286011fdd97179dc670092e0"
+    },
+    {
+      "path": "qcdx11arm32um8250.dll",
+      "bytes": 2040968,
+      "git_blob_sha1": "4ed7c7f590be403bf259955332dfcc2451ddf93a",
+      "sha256": "adc4cec9eac18b5d3a489663072344c6e89848b3568ba08f50e2450129604cd0"
+    },
+    {
+      "path": "qcdx11arm32umrs38250.dll",
+      "bytes": 2483952,
+      "git_blob_sha1": "bfcd07bee36c4c2c7617bf7b5c3faa4ff5e01ee8",
+      "sha256": "ac3186fd7b6b2c282d8152aad2b78e81bdad8ebbe20c64426e5c70291a786586"
+    },
+    {
+      "path": "qcdx11arm64um8250.dll",
+      "bytes": 2875632,
+      "git_blob_sha1": "e44f4e7996d16ebc6df2bfe3ea7b966b32106904",
+      "sha256": "02c677a65ed83734bcb024308bcc383df99ce132e54cd0ea4a82b03e4c95bf43"
+    },
+    {
+      "path": "qcdx11arm64xum8250.dll",
+      "bytes": 7412144,
+      "git_blob_sha1": "8acab2dc48acb8e630f7460001a20f72cb290211",
+      "sha256": "c7394d892558307d4c8b3acb0b680fb3b70432f7acf00413e7e705d015f17884"
+    },
+    {
+      "path": "qcdx11chpeum8250.dll",
+      "bytes": 4046776,
+      "git_blob_sha1": "3376df8a7bf011559e473f175d60246c4894768f",
+      "sha256": "e742d9711423eb22e8efb454b4f43bf34197e64b00e7e4b87223286ed3caf3d9"
+    },
+    {
+      "path": "qcdx11chpeumrs38250.dll",
+      "bytes": 4406000,
+      "git_blob_sha1": "edb6e02ed024fe62e88f7f415b6594777473acc0",
+      "sha256": "6910fe61ce34a79a7c3f1f984d324ef2155430f441c9aee3dc2859d7d6464719"
+    },
+    {
+      "path": "qcdx11x86um8250.dll",
+      "bytes": 2760416,
+      "git_blob_sha1": "3e07e9e9ab7eba1ded110202bc648b91111e2299",
+      "sha256": "9abf2df24709b8f75d507776828321842f772748d75ec91227c9af52606efc83"
+    },
+    {
+      "path": "qcdx11x86umrs38250.dll",
+      "bytes": 3378928,
+      "git_blob_sha1": "990a8ffd602a6b08652c157cc0283aa5864feedd",
+      "sha256": "eec6c1314f897ac028d278d6b59276207a0f4b0ca2378252c7de7de97a20fbd7"
+    },
+    {
+      "path": "qcdx12arm32um8250.dll",
+      "bytes": 5886768,
+      "git_blob_sha1": "0fba52e0e42bc955a4a0b0e4bc23e00711b7b3b8",
+      "sha256": "4208147ec67e752d6e50bcfbedd68360c48f9c83a29b2957126df62ed11cae72"
+    },
+    {
+      "path": "qcdx12arm32umrs38250.dll",
+      "bytes": 4157168,
+      "git_blob_sha1": "c3efa44db9041b3919a462d37460f28865db7c80",
+      "sha256": "ecb45bcf6603d889fae90feb5bd3f81cbeabdfb971e6ec699bc826d17884a86e"
+    },
+    {
+      "path": "qcdx12arm64um8250.dll",
+      "bytes": 5744368,
+      "git_blob_sha1": "b732b40643dadc15266f0db7125d10721b186d84",
+      "sha256": "9af214de8574adc0022ad57f2ef807cc04f9898aa5a47cb6cb6eee797d7a4e0d"
+    },
+    {
+      "path": "qcdx12arm64xum8250.dll",
+      "bytes": 11418112,
+      "git_blob_sha1": "d8796c8f900c3998e83753db1ead48306333f7de",
+      "sha256": "533a0850a5c432f90db7f347fc340396e7670328e6e56c6eea973c57b1fa3172"
+    },
+    {
+      "path": "qcdx12chpeum8250.dll",
+      "bytes": 5029168,
+      "git_blob_sha1": "646881503f6bb2ffbddb456cc051b2b477c25e73",
+      "sha256": "3321462781c801552020ce66f3c371d6f2c22cad434a62cd292f2f8d547a779f"
+    },
+    {
+      "path": "qcdx12chpeumrs38250.dll",
+      "bytes": 5856496,
+      "git_blob_sha1": "fd602210eafe9298386527613240d22a8a3e8c0b",
+      "sha256": "e48868f7fd122c3942ec951e21a8a998cce0dada09146e10b3602417ba65adfa"
+    },
+    {
+      "path": "qcdx12x86um8250.dll",
+      "bytes": 6119224,
+      "git_blob_sha1": "363c97e591fcdbeac9e13fbcbb89d2053fb2eef4",
+      "sha256": "683a99827c90b491ea92b1803c482e108fd1cb73258dfd9aa6ffffbe888430f0"
+    },
+    {
+      "path": "qcdx12x86umrs38250.dll",
+      "bytes": 5002480,
+      "git_blob_sha1": "65cd9c232f18f95fd050669bcab82af82f46cb6d",
+      "sha256": "b36eb5ae1e8dc5db3ce6c353498649b31b09732948c9b8988dfbf844f2b61a1c"
+    },
+    {
+      "path": "qcdx8250.cat",
+      "bytes": 2426011,
+      "git_blob_sha1": "5e0ce6055f8974701e40a60c50ea222bf0681b00",
+      "sha256": "56515df8bb435b73f7105ead3266a25dba7f0b0835d00ee590ead6214382174a"
+    },
+    {
+      "path": "qcdx8250.inf",
+      "bytes": 94662,
+      "git_blob_sha1": "06b01f49ed0c6201e883356e691347ba99273e7a",
+      "sha256": "cad36ad14550c78994918ae4551fd7adf4c5f7a1f7da9ea9f034406c9b76c064"
+    },
+    {
+      "path": "qcdx_ffu8250.cat",
+      "bytes": 1007864,
+      "git_blob_sha1": "73f0dc244c884038cf538298c29070fbd6439c1b",
+      "sha256": "9a164e7222ddd9c448f175d82f7e07c3a80dae8d91c62dbf13ba9f9b94e6e990"
+    },
+    {
+      "path": "qcdx_ffu8250.inf",
+      "bytes": 52790,
+      "git_blob_sha1": "f5f10ac4cd220406fe976294f592dc9c2a533a76",
+      "sha256": "f538aeb28affa4dd50985816df5cbf9d81bbea1f25e9b274eb90fded50c0ba01"
+    },
+    {
+      "path": "qcdxarm32compiler8250.dll",
+      "bytes": 9835960,
+      "git_blob_sha1": "40730e3b266225ffb692b3c4ca9c097892693eed",
+      "sha256": "653bbbc82ea511fd5ca085f17a50ef4bf8ffb9c729290df096e9742eebfb556c"
+    },
+    {
+      "path": "qcdxarm64compiler8250.dll",
+      "bytes": 27279240,
+      "git_blob_sha1": "0ad241dd672ee4681f4c5d7ebf0369e8ef48b03a",
+      "sha256": "4aa0f8e6982ca822bc77c7c4b48ac7f86a185e990223962f03e6dda10eb931f7"
+    },
+    {
+      "path": "qcdxarm64xcompiler8250.dll",
+      "bytes": 27279320,
+      "git_blob_sha1": "435cb5062ec48f5e177004512f9013ee8f0b60ee",
+      "sha256": "f84d4aa299c1696fde0d78c7cc5bd636872ab031b93e4f319dc4b2ea591cb6a9"
+    },
+    {
+      "path": "qcdxchpecompiler8250.dll",
+      "bytes": 15996584,
+      "git_blob_sha1": "e0b350e17fd9349a1d678ef3b9bbd4eae0ad6e47",
+      "sha256": "8fb6d6c0756343e1513ed472f1649c2e2a849e2783870b35b047382c8f9acbdf"
+    },
+    {
+      "path": "qcdxkm8250.sys",
+      "bytes": 2912864,
+      "git_blob_sha1": "40e5be982f079e95f12bf4b04c94152ad24ea3ea",
+      "sha256": "ff4846e4533708e4efd3a18971eefcd2ea438b10d31f266d569c65d9eae70ed5"
+    },
+    {
+      "path": "qcdxkmrs38250.sys",
+      "bytes": 3126888,
+      "git_blob_sha1": "94e4e106ca76d5b1eca2bbee58572a7545005791",
+      "sha256": "e0158e83a6b90b21dfd84549320a581fd5b913c8c08a6f8a10c4dacf94234f26"
+    },
+    {
+      "path": "qcdxkmsuc8250.mbn",
+      "bytes": 14256,
+      "git_blob_sha1": "af6ce4b3d49a5d43a27911969613b45307dbd6fc",
+      "sha256": "a550b4b1f106c718451dc709fc8b1756976e0e06a31dd0cf2fc042cad082bc1a"
+    },
+    {
+      "path": "qcdxkmti8250.sys",
+      "bytes": 2884200,
+      "git_blob_sha1": "e3894d85ad4b6022aceb98612ff0c5e0a1c68489",
+      "sha256": "c25b78504a5bc971b6fea44db0617a4f7cdce3a92ab7508bda36237717460d95"
+    },
+    {
+      "path": "qcdxsdarm32.dll",
+      "bytes": 973344,
+      "git_blob_sha1": "12e5b4ec5f067ed7eda021f96fbd77b8a7c0db19",
+      "sha256": "1e2b4ea91aab3da427be8c8d82ef79fd830a98f023917348463b7b82bc8d3778"
+    },
+    {
+      "path": "qcdxsdarm64x.dll",
+      "bytes": 5378640,
+      "git_blob_sha1": "fda6f03e787b583723d37960ccd56262ac1e7868",
+      "sha256": "f67bde4671e9e2182257e94e081002754441408730d1f31bf4532cadef2d55e7"
+    },
+    {
+      "path": "qcdxsdchpe.dll",
+      "bytes": 3182064,
+      "git_blob_sha1": "5b28629e8dfd5d217f808fc9365166207085b277",
+      "sha256": "3c0238fcaa7a40bc496588d0462c409b752a0c8c9c6d156f5ae84d7db0717ff6"
+    },
+    {
+      "path": "qcdxsdx86.dll",
+      "bytes": 1362736,
+      "git_blob_sha1": "5f47a272c93ad7f94599d8c6c0a7b0db8a7ed5b6",
+      "sha256": "e0a1a6f5e195c3180e659158176a854c89b8b6d03613a520b5caba33e3f58ca0"
+    },
+    {
+      "path": "qcdxwsaum.img",
+      "bytes": 134,
+      "git_blob_sha1": "7f7e0d9f35b39a4b73a4ef1795efd490762947e2",
+      "sha256": "2da8fba32cfacccd29b28aa52e3bbb273614160bd14b07b07ac519f06377e9d1"
+    },
+    {
+      "path": "qcdxx86compiler8250.dll",
+      "bytes": 12095136,
+      "git_blob_sha1": "03fcd538ee9630ccede0e22f6d05fe0bde197bad",
+      "sha256": "5a5119113c7f9facacd5534da353a33f24631b051beeabf9efd227d2e628743e"
+    },
+    {
+      "path": "qcegparm64x.dll",
+      "bytes": 2471680,
+      "git_blob_sha1": "075c3b3de454947498d660582c9a39a2224d01b6",
+      "sha256": "58fd8e60667e1964e7a4fe5c0b6b112da0f05ac7dcfbb962867c3fad0eabf3a8"
+    },
+    {
+      "path": "qcegpchpe.dll",
+      "bytes": 1815752,
+      "git_blob_sha1": "b9cd436f22b71e984fca4b3485e82277c09f44c4",
+      "sha256": "2ae163951b190ed7818f62ee8ba74ac856a96846c3e8e25986d2ffebd5aac92e"
+    },
+    {
+      "path": "qcegpx86.dll",
+      "bytes": 1166376,
+      "git_blob_sha1": "56776b0f6ae0f036978d1739019f73fdc01a6c95",
+      "sha256": "0656a12cef032efc2260ec7affad4cfaa650a792e21ae5aea8c3b4581755df0d"
+    },
+    {
+      "path": "qcgpuarm64compilercore.so",
+      "bytes": 71266608,
+      "git_blob_sha1": "cc4bd76a86c5398801f5656519e6618f47b33d95",
+      "sha256": "fa1a80ca095054415a671df79cfe5da5056539587a372e4df97674917457bbfc"
+    },
+    {
+      "path": "qcgpuarm64xcompilercore.dll",
+      "bytes": 41019712,
+      "git_blob_sha1": "59530e57a8e0b66698b6307e6451174ea540c34c",
+      "sha256": "00b3a8a8a68208287d501f8af2b00920c912373705c7d59a6d83e4c341a5106f"
+    },
+    {
+      "path": "qcgpuchpecompilercore.dll",
+      "bytes": 25105448,
+      "git_blob_sha1": "f0bfc160b47274d2f27279d416fffeebcb883ecc",
+      "sha256": "4475939a911cf36daa4dca8e8feb006119216139a032fd88c3c8a8f9fe49ed63"
+    },
+    {
+      "path": "qcgpux86compilercore.dll",
+      "bytes": 19382520,
+      "git_blob_sha1": "5d511e6da316e861d20beb769bfe9c953e125fcb",
+      "sha256": "c5c5149fb2c027aaaa024723276d24afb8e6eccd742166255eb89329c37f62cf"
+    },
+    {
+      "path": "qchdcpumd8250.dll",
+      "bytes": 72960,
+      "git_blob_sha1": "99b78371ca2e2ad74f7050fd58b8b701dbd94bda",
+      "sha256": "6b488854ef6ff74d459c7fe9796674c7527110b5da32eb82a105a4ed9d4ca9fe"
+    },
+    {
+      "path": "qcvidencarm64xmfth2648250.dll",
+      "bytes": 1018600,
+      "git_blob_sha1": "03f0ade1f1b83eb155b3b9b00e32ade73460d422",
+      "sha256": "df3b2e7f13ded81f003003885372b9fc7f514bcda469ce2f37bcaf5172f0d274"
+    },
+    {
+      "path": "qcvidencarm64xmfthevc8250.dll",
+      "bytes": 1018624,
+      "git_blob_sha1": "6689d44b33aa52ba2ae03233296b6dacde784ec5",
+      "sha256": "da95b6dabe44865b053f09088e1a7f71ea7c41875edf9ae9bad0d284ea44aafc"
+    },
+    {
+      "path": "qcvidencarm64xum8250.dll",
+      "bytes": 202496,
+      "git_blob_sha1": "7d1612e47a3f4978113be470437d498126637b15",
+      "sha256": "f3e29acc0288bf180ea724bdd4860577c8c6e5591c66dd0242db0847035f0b7c"
+    },
+    {
+      "path": "qcvidencmfth2648250.dll",
+      "bytes": 405248,
+      "git_blob_sha1": "6efaeee9c3ed5767c8cb01c1b746cac7eceef4f0",
+      "sha256": "13a47803a742ca5162b4974fa342284042c5ac94b9cf658d745447a4914965ad"
+    },
+    {
+      "path": "qcvidencmfthevc8250.dll",
+      "bytes": 405248,
+      "git_blob_sha1": "6a9cd246a83931965b98d008f7f1979c06a9e990",
+      "sha256": "d884de94b0891c3184d986deb133a34639512bea339d82d4d35f3cf3259eab73"
+    },
+    {
+      "path": "qcvidencum8250.dll",
+      "bytes": 90880,
+      "git_blob_sha1": "62cc40fef04fe4094d7cb479942b2aaf221423af",
+      "sha256": "eaa11c1ce576c4f38aa7c18c6426f1a6a69f8d62bce5db72d72a639901ea8f17"
+    },
+    {
+      "path": "qcvidencx86mfth2648250.dll",
+      "bytes": 450280,
+      "git_blob_sha1": "ab3ad0eb85edfa5a8c8b671cfb63feb5532c0221",
+      "sha256": "a4c07a0ee6ff225e9d099d1fdcfd0153f432c8414bd975f1a81cf0480210b0fc"
+    },
+    {
+      "path": "qcvidencx86mfthevc8250.dll",
+      "bytes": 450280,
+      "git_blob_sha1": "085880d01c456ab67cae56366c4dfbeb47289400",
+      "sha256": "3c6832a102ee969e50e03b67919140cd01adb638d15f4f43130194f0610399df"
+    },
+    {
+      "path": "qcvidencx86um8250.dll",
+      "bytes": 98024,
+      "git_blob_sha1": "042c3ec56115b8620944c02e1221f55a5c618050",
+      "sha256": "333749a9ca930f387190acb97a6d28a0156e127ecaa68666264ec73dc99362e6"
+    },
+    {
+      "path": "qcvk_icd_arm64x.json",
+      "bytes": 138,
+      "git_blob_sha1": "5bdbec110e4f5c27657fe467acc7d974983fa4f0",
+      "sha256": "4e70bc37af23de1bb58f736e74b73cfd81c5a847593d3647040a35637f012b07"
+    },
+    {
+      "path": "qcvkarm64xcompiler.dll",
+      "bytes": 3175136,
+      "git_blob_sha1": "09b2a3fba20e75e568b3b154cbdb2b4e35792d8f",
+      "sha256": "0b4d7348d4a0fdae982cc98bc719e8b6ec8da7f3b47fb9c6dbabf09d414349c8"
+    },
+    {
+      "path": "qcvkarm64xum.dll",
+      "bytes": 12941528,
+      "git_blob_sha1": "cac5e89cef1cf4abe920c6a7389ec7299afdbd62",
+      "sha256": "16c887a1a8df635e2a70cabe3ab4a3cf1749e059119350359dcbaf320d431c0f"
+    },
+    {
+      "path": "qcvss8250.mbn",
+      "bytes": 1159200,
+      "git_blob_sha1": "66ab31985801a78e9308598f2dd0eca0df5c9cb1",
+      "sha256": "3757169b8200fab43ae09eec61a78ddb83208760af3beb3879e58d64527143f1"
+    }
+  ]
+}

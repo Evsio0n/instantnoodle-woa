@@ -16,7 +16,7 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 | [driver/sensors](driver/sensors/) | 将样本发布为 Windows VHF HID 传感器的 KMDF 前端 | [回调契约与前端构建](driver/sensors/README.md) |
 | [driver/slpi](driver/slpi/) | 开发版实际使用的 SEE 运动订阅和事件解码、可在电脑上运行的协议检查 | [SLPI 依赖与用例](driver/slpi/README.md) |
 | [driver/audio](driver/audio/) | SE15 双 TFA9874 芯片辨识。Windows 的物理播放端点仍在移植中 | [功放控制端](driver/audio/README.md) |
-| [driver/graphics](driver/graphics/) | 用公开 Windows SDK 构建的 Adreno D3D11 绘制与读回工具 | [图形回归测试](driver/graphics/README.md) |
+| [driver/graphics](driver/graphics/) | Qualcomm KMD 移植记录、原包校验、MDSS 显示补丁和 D3D11 绘制回读 | [实测版本与显示补丁](driver/graphics/port.md) · [渲染测试](driver/graphics/README.md) |
 
 ## 从哪里开始
 
