@@ -14,7 +14,10 @@
     <DriverTargetPlatform>Desktop</DriverTargetPlatform>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ItemDefinitionGroup><ClCompile><LanguageStandard_C>stdc17</LanguageStandard_C></ClCompile></ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ClCompile><LanguageStandard_C>stdc17</LanguageStandard_C></ClCompile>
+    <Link><AdditionalDependencies>ntoskrnl.lib;hal.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+  </ItemDefinitionGroup>
   <ItemGroup><ClCompile Include="op8amp.c" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

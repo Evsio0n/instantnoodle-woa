@@ -18,6 +18,8 @@ Windows 的可用记录来自 PCIe0 的 17CB:1101、子系统 17CB:0108。固件
 
 SM8250 的 SLPI 与音频 ADSP 是不同的 DSP 域。在已测开发配置中，Windows 加载本机传感器固件并取得 READY。经 GLINK 完成 SensorsPD FastRPC attach，发送和回复的上下文一致、返回值为零。QRTR 服务 400 与本机 registry 配置让系统可订阅实际传感器。原始光照数据、HID 枚举、自动旋转与自动亮度分层核验。发布的 [运动数据层](../driver/slpi/) 和 [Windows VHF 前端](../driver/sensors/) 都有独立使用或构建入口。注册表配置、固件镜像和完整 Windows DSP 启动服务属于整机集成依赖。
 
-## 扬声器
+## 板载播放与录音
 
-板级控制是 SE15 的两颗 TFA9874（0x34、0x35）；音频样本来自音频 ADSP 的 APR、ASM/ADM/AFE，经 TERT_MI2S_RX 端口 0x1004。板级配置是双声道 48 kHz、两个 32 位时隙。应在读回两颗功放 revision、确认静音流完成与时钟稳定后，再用机型匹配的 profile 和保护策略做低电平分声道测试。当前 [音频组件](../driver/audio/) 提供控制端识别源码，进度表尚未将播放标为通过。
+板载播放经 Windows PortCls 的 WaveRT render 端点、音频 ADSP 的 ASM/ADM/AFE 和 tertiary MI2S（端口 0x1004）到两颗 TFA9874。SE15 I²C 负责功放控制。端点交给后端的 PCM 为 48 kHz/16 位/双声道；MI2S 配置为 24 位有效数据装入两个 32 位时隙。主麦克风使用 DMIC2、TX macro、WCD938x 的 mic bias 与独立 AFE 采集路径；应用看到 48 kHz/16 位/单声道 capture 端点。两个端点和各自的通过证据列于[音频验证记录](audio-verification.md)。
+
+[端点](../driver/windows-audio/)与[音频后端](../driver/adsp/)需使用配套的共享协议。准备固件时以目标 Windows 内存图核验音频 DSP 的保留区，区分 SLPI 与 ADSP 两个域。音频 DMA 使用平台所拥有的音频 stream 映射，明确端点与后端的缓冲所有权，停止后再交回内存。独立的[功放检查工具](../driver/audio/)与正式音频后端互斥。

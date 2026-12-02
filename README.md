@@ -2,7 +2,7 @@
 
 Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snapdragon 865). This source snapshot contains independently buildable UEFI components, board drivers, and hardware validation tools. See [hardware status](docs/hardware.md) for the development phone's results and [build verification](docs/build-verification.md) for what was reproduced from these sources.
 
-一加 8 IN2010 的 Windows on ARM 板级移植。开发机已进入八核 Windows 桌面，从内置 UFS 启动，Adreno 650 完成 D3D11.1 像素回读，Wi-Fi 可上网，蓝牙可传文件。触摸、振动、电量及原生自动旋转都有真机记录。仓库提供可独立构建的源码组件；组装同款整机还需要完整固件集成、传感器 DSP 加载后端、设备固件和厂商 Windows 驱动。
+一加 8 IN2010 的 Windows on ARM 板级移植。开发机已进入八核 Windows 桌面，从内置 UFS 启动，Adreno 650 完成 D3D11.1 像素回读，Wi-Fi 可上网，蓝牙可传文件。Windows 物理双扬声器和主麦克风均已通过端点测试；触摸、振动、电量及原生自动旋转也有真机记录。仓库提供可独立构建的源码组件；组装同款整机还需要完整固件集成、传感器 DSP 加载后端、设备固件和厂商 Windows 驱动。
 
 ## 源码导航
 
@@ -15,7 +15,10 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 | [driver/haptics](driver/haptics/) | SE11 GENI I²C 与 AW8697 波形装载、读回和单次播放 | [振动驱动](driver/haptics/README.md) |
 | [driver/sensors](driver/sensors/) | 将样本发布为 Windows VHF HID 传感器的 KMDF 前端 | [回调契约与前端构建](driver/sensors/README.md) |
 | [driver/slpi](driver/slpi/) | 开发版实际使用的 SEE 运动订阅和事件解码、可在电脑上运行的协议检查 | [SLPI 依赖与用例](driver/slpi/README.md) |
-| [driver/audio](driver/audio/) | SE15 双 TFA9874 芯片辨识。Windows 的物理播放端点仍在移植中 | [功放控制端](driver/audio/README.md) |
+| [driver/windows-audio](driver/windows-audio/) | op8audio 的 Windows WaveRT 播放与录音端点 | [端点构建](driver/windows-audio/README.md) |
+| [driver/adsp](driver/adsp/) | 音频 DSP 后端、APR 播放与采集、双向缓冲交接 | [后端与平台依赖](driver/adsp/README.md) |
+| [driver/audio-dma](driver/audio-dma/) | 将板级音频 DMA 请求者接到 Windows DMA 适配器的 KMDF 接口 | [固件绑定与电源条件](driver/audio-dma/README.md) |
+| [driver/audio](driver/audio/) | SE15 双 TFA9874 控制与静音时钟检查 | [功放诊断](driver/audio/README.md) · [真机录放验收](docs/audio-verification.md) |
 | [driver/graphics](driver/graphics/) | Qualcomm KMD 移植记录、原包校验、MDSS 显示补丁和 D3D11 绘制回读 | [实测版本与显示补丁](driver/graphics/port.md) · [渲染测试](driver/graphics/README.md) |
 
 ## 从哪里开始

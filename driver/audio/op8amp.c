@@ -74,7 +74,7 @@ static const ULONG Cbcr[5] = { 0x1e004, 0x1e008, 0x23270, 0x23278, 0x1e13c };
 #define SLV_ADDR_SHIFT          9
 
 static volatile UCHAR *Gcc, *Tlmm, *TlmmN, *Se;
-static UCHAR Addr;   /* GCC 0x100000..+0x60000 (vote register at +0x52008); TLMM SOUTH pins 0..72; SE11 */
+static UCHAR Addr;   /* Seven-bit address of the selected SE15 amplifier. */
 static ULONG TxWm;
 
 static ULONG Rd(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
@@ -198,6 +198,57 @@ static VOID ResetPin(volatile UCHAR *tile, ULONG pin, BOOLEAN high)   /* GPIO fu
     Wr(tile, PinCfgOff(pin), 1u << 9);
 }
 
+/* TFA9874 control registers used by the silent MI2S clock check. */
+#define TFA_CONTROL 0x00
+#define TFA_CONFIG  0x01
+#define TFA_PWDN    (1u << 0)
+#define TFA_AMPE    (1u << 3)
+#define TFA_MANSCONF (1u << 2)
+#define TFA_CLKS    (1u << 7)
+
+/* Mask only the selected bits; require their value to read back. */
+static ULONG UpdateControl(UCHAR address, UCHAR reg, USHORT mask, USHORT bits)
+{
+    USHORT old = 0, value, observed = 0;
+    ULONG err = TfaRead(address, reg, &old);
+    if (err) return err;
+    value = (USHORT)((old & ~mask) | (bits & mask));
+    if (value != old) {
+        UCHAR data[] = { reg, (UCHAR)(value >> 8), (UCHAR)value };
+        Addr = address;
+        err = Message(FALSE, NULL, data, sizeof(data), FALSE);
+        if (err) return err;
+    }
+    err = TfaRead(address, reg, &observed);
+    if (err) return err;
+    return (observed & mask) == (value & mask) ? 0 : 4;
+}
+
+/* Run while the AFE, if active, is supplying only silence. Hardware reset
+   is asserted by the caller immediately upon return, including error paths. */
+static ULONG ProbeClock(UCHAR address, PCWSTR clksName, PCWSTR msName, PCWSTR stateName)
+{
+    USHORT status = 0, state = 0, control = 0;
+    ULONG elapsed = 0;
+    ULONG err = UpdateControl(address, TFA_CONTROL, TFA_AMPE | TFA_PWDN, TFA_PWDN);
+    if (!err) err = UpdateControl(address, TFA_CONFIG, TFA_MANSCONF, TFA_MANSCONF);
+    if (!err) err = UpdateControl(address, TFA_CONTROL, TFA_AMPE | TFA_PWDN, 0);
+    while (!err && elapsed < 50) {
+        err = TfaRead(address, 0x11, &status);
+        if (err || (status & TFA_CLKS)) break;
+        Ms(1);
+        elapsed++;
+    }
+    if (!err) err = TfaRead(address, 0x14, &state);
+    if (!err) err = TfaRead(address, TFA_CONTROL, &control);
+    if (!err && (control & TFA_AMPE)) err = 4;
+    ULONG powerDownError = UpdateControl(address, TFA_CONTROL, TFA_AMPE | TFA_PWDN, TFA_PWDN);
+    Put(clksName, !!(status & TFA_CLKS));
+    Put(msName, elapsed);
+    Put(stateName, ((state >> 3) & 0xf) | (!!(control & TFA_AMPE) << 8));
+    return err ? err : powerDownError;
+}
+
 static VOID Unload(PDRIVER_OBJECT d)
 {
     UNREFERENCED_PARAMETER(d);
@@ -220,7 +271,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     if (!NT_SUCCESS(readMode)) return readMode;
     Put(L"Mode", mode);
     if (!mode) return STATUS_SUCCESS;
-    if (mode > 1) return STATUS_INVALID_PARAMETER;
+    if (mode > 2) return STATUS_INVALID_PARAMETER;
     pa.QuadPart = GCC_PHYS; Gcc = MmMapIoSpaceEx(pa, 0x60000, PAGE_READWRITE | PAGE_NOCACHE);
     pa.QuadPart = TLMM_SOUTH; Tlmm = MmMapIoSpaceEx(pa, 0x1000 * (PIN_RESET34 + 1), PAGE_READWRITE | PAGE_NOCACHE);
     pa.QuadPart = TLMM_NORTH; TlmmN = MmMapIoSpaceEx(pa, 0x1000 * (PIN_RESET35 + 1), PAGE_READWRITE | PAGE_NOCACHE);
@@ -273,6 +324,26 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
         if (!e) e = TfaRead(amp[i].addr, 0x10, &st) << 4;
         Put(amp[i].rev, rev); Put(amp[i].st, st); Put(amp[i].e, e);
         if (!e && (rev & 0xff) == 0x74) found++;
+    }
+    if (mode == 2 && found == 2) {
+        static const PCWSTR names[2][3] = {
+            { L"Clks34", L"ClksMs34", L"State34" },
+            { L"Clks35", L"ClksMs35", L"State35" }
+        };
+        for (ULONG i = 0; i < 2; i++) {
+            volatile UCHAR *tile = amp[i].north ? TlmmN : Tlmm;
+            ResetPin(tile, amp[i].pin, TRUE);
+            Ms(5);
+            ResetPin(tile, amp[i].pin, FALSE);
+            Ms(5);
+            ULONG e = ProbeClock(amp[i].addr, names[i][0], names[i][1], names[i][2]);
+            ResetPin(tile, amp[i].pin, TRUE);
+            Put(amp[i].e, e);
+            if (e) {
+                err = 0x20 + i;
+                break;
+            }
+        }
     }
     /* both held in reset again until a configured start (silent) */
     ResetPin(Tlmm, PIN_RESET34, TRUE); ResetPin(TlmmN, PIN_RESET35, TRUE);

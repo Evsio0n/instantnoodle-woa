@@ -17,7 +17,7 @@
 | 触摸与按键 | 内置触摸、音量及电源键事件在桌面实测 | 睡眠和唤醒回归 |
 | 振动 | SE11 上的 AW8697 返回 ID 0x97，波形 RAM 回读、播放短振与回待机通过 | 作为 Windows 应用反馈设备的集成 |
 | 电池 | BQ27541 与 PM8150B 输入状态可读，Windows 显示电量且响应插拔 | 充电功率和热限流 |
-| 内置音频 | 已识别板级双 TFA9874 设计，同机 XNU 有出声参考 | Windows ADSP 播放、实体喇叭和麦克风端到端验收 |
+| [内置音频](audio-verification.md) | Windows WaveRT 双声道播放，机主确认上下喇叭均出声；主麦克风经 Windows 单声道端点录音 6 秒，288,000 帧，317 次 DSP 读取零错误 | 音量与麦克风电平校准、同时录放、睡眠恢复、USB-C 音频 |
 | 传感器 | Windows 从 SLPI 收到 ALS、接近、加速度、陀螺及未校准磁场数据；开发版 Windows HID 通路实测自动旋转 | 自动亮度、磁场校准、长稳及睡眠恢复 |
 | NFC / 指纹 | NFC 在 SE1；设备树列出两种屏下 Goodix 模组 | Windows NFC 读卡，确定指纹模组并验收 Hello |
 | 蜂窝数据 / 通话 | 同机 XNU 有外置 SDX55M 数据和 VoLTE 参考 | Windows 的 MHI、MBB、IMS 和双向通话 |
