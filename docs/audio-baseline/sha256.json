@@ -1,0 +1,230 @@
+{
+  "schema_version": 1,
+  "board": "IN2010",
+  "endpoint_package_version": "1.0.0.2",
+  "hash_algorithm": "SHA-256 (whole file)",
+  "groups": {
+    "endpoint-package": [
+      {
+        "path": "op8audio.inf",
+        "bytes": 2644,
+        "sha256": "c6e9299132e6e5259df4bda1b170bfbd4859dbd7d0a81650f7aa3ef3fbbe8c48"
+      },
+      {
+        "path": "op8audio.cat",
+        "bytes": 2526,
+        "sha256": "926a6e6e3d5e7cf6c8d88d31bcb8f50ee581c996ad5b0c069dc826fdbae6e49c"
+      },
+      {
+        "path": "op8audio.sys",
+        "bytes": 18288,
+        "sha256": "de117d0d49221c0cce390e960c3227808bb532d54c3829797da31da015a6f600"
+      }
+    ],
+    "backend-image": [
+      {
+        "path": "op8adsp.sys",
+        "bytes": 99184,
+        "sha256": "e83ec7afb9c5f3d9d9ccf37acbd35f86c4d6f498267f7f41f6eec516126ac9ea"
+      }
+    ],
+    "source-inputs": [
+      {
+        "path": "op8audio/op8audio.cpp",
+        "bytes": 16137,
+        "sha256": "54236bcadd4567596a4507b4fb68d4dab50aac005661c05618b90fec6a42a19a"
+      },
+      {
+        "path": "op8audio/op8audio_shared.h",
+        "bytes": 1434,
+        "sha256": "f316b5f20ae8b087cf8f3a9e3f79d4a187269d59dafb2b22f9d197f9a54ee339"
+      },
+      {
+        "path": "op8audio/portcls.def",
+        "bytes": 132,
+        "sha256": "106260736417ba9651220333520a5d03acb72e2ba3f848841f23f05dffb50f62"
+      },
+      {
+        "path": "op8audio/build.sh",
+        "bytes": 1928,
+        "sha256": "7326b1ba8dbcbe0527cf27a7712bc3dee04e9e54b9b7aee7c5539e9cc6df29e7"
+      },
+      {
+        "path": "op8adsp/op8adsp.c",
+        "bytes": 10056,
+        "sha256": "60c8fdd96ca2060db2a723e4a17a2afc226cfb5c2711b099d7738a398a2b64f9"
+      },
+      {
+        "path": "op8adsp/adsp.inc",
+        "bytes": 20499,
+        "sha256": "b213c713ed8468ec776d479218bdded7dde161ad851c989bf9dd1cd198c538ab"
+      },
+      {
+        "path": "op8adsp/amp.inc",
+        "bytes": 22784,
+        "sha256": "255926a0e8be8e7cd5f426d537b1f9e2afbcff86d7b5a0b9f83fa09e9de31ea8"
+      },
+      {
+        "path": "op8adsp/aprlink.inc",
+        "bytes": 29018,
+        "sha256": "59f097713426061f138afa8c58dc4a842083a9cb9925749ef960170c4b0ba513"
+      },
+      {
+        "path": "op8adsp/stream.inc",
+        "bytes": 13183,
+        "sha256": "cd7d37f6d851a7b7efef8dd77f95d5f5198a1a865ce7dd28ac5ef120cdaeb7aa"
+      },
+      {
+        "path": "op8adsp/guard.inc",
+        "bytes": 6208,
+        "sha256": "58df9b38cf539aa18e227b05dcf2f65bf35e47991408d898ba660db2f5394ce1"
+      },
+      {
+        "path": "op8adsp/ring.inc",
+        "bytes": 8039,
+        "sha256": "ef51de80b3ec329b4b16a2fed3c8dd6767f96afb0b6f0d9966db1ca0ba9f95c0"
+      },
+      {
+        "path": "op8adsp/mic.inc",
+        "bytes": 28450,
+        "sha256": "e313bcc2bd0df18ee267f3a1501c670d5273e3ab780ae952e8a256ae15e4313b"
+      },
+      {
+        "path": "op8adsp/build.sh",
+        "bytes": 1502,
+        "sha256": "7ada558ef6266fc9cda7611fab8b29936a04d55d08a36bccabe07c3949e0c947"
+      }
+    ],
+    "build-outputs": [
+      {
+        "path": "op8audio/op8audio.obj",
+        "bytes": 67266,
+        "sha256": "361e14e71d23527a437eeaea258bde35cff1b11cdbd1396f6c555c84939174db"
+      },
+      {
+        "path": "op8audio/op8audio.sys",
+        "bytes": 16384,
+        "sha256": "8674b2c1359051f5a5691a69107b5d4dd78904362c3003a34ba9c09d01a645d5"
+      },
+      {
+        "path": "op8adsp/op8adsp.obj",
+        "bytes": 171392,
+        "sha256": "6ec0fc6f0a8f0c9663bc9c8b290f3d1258efa1ad34d8636d8032ecac49758769"
+      },
+      {
+        "path": "op8adsp/op8adsp.sys",
+        "bytes": 97280,
+        "sha256": "66f96c2515997d7c8dd93a563a53874f9b2a745426880d3fe803bd36177e40f0"
+      }
+    ],
+    "additional-split-files": [
+      {
+        "path": "adsp.b00",
+        "bytes": 692,
+        "sha256": "2bc20b891ebb11f233f2523c514a222e3249c1d6f70b9a8ef098c1c324d536f3"
+      },
+      {
+        "path": "adsp.b01",
+        "bytes": 7528,
+        "sha256": "7157cc8e2d51d15c869db4352febcc035d4b417eccacd27b72e6275149f31afb"
+      }
+    ],
+    "board-firmware": [
+      {
+        "path": "adsp.b02",
+        "bytes": 82552,
+        "sha256": "6c570b08e87b3cf5c48ae49de9158ee6bc27a69c2026dde0cb8d6d434afdb084"
+      },
+      {
+        "path": "adsp.b03",
+        "bytes": 358784,
+        "sha256": "3b618b6603d1f9bf9c38678e7a65da10aaa8d4bf95d2d0fbd40752d0274e9e05"
+      },
+      {
+        "path": "adsp.b04",
+        "bytes": 1961932,
+        "sha256": "4681079a2c9bd9ff9bb64df5797da7db442c79a618d412bbe87b1b7ccc8a14fa"
+      },
+      {
+        "path": "adsp.b05",
+        "bytes": 2487868,
+        "sha256": "b55bab81df9f936c82738698676b6024e5247b6e4cbadfdfe0913889febe6a4b"
+      },
+      {
+        "path": "adsp.b06",
+        "bytes": 38640,
+        "sha256": "6330322efc9e7ceb48f9c2c75db0e38f6f546f04f11a96b2da4695ad0ca8277b"
+      },
+      {
+        "path": "adsp.b07",
+        "bytes": 28972,
+        "sha256": "cb9fbd8220da1b64e22959f62518782be53251140bcd30ae469e33ad1de2951d"
+      },
+      {
+        "path": "adsp.b08",
+        "bytes": 126736,
+        "sha256": "5dbf0c0444445012d9d729465f52cffc15766201f70421ea38b62d3a975603cd"
+      },
+      {
+        "path": "adsp.b09",
+        "bytes": 65224,
+        "sha256": "3f0957684b86661263280597047c299b9206d81c4e3b7440e25c30ae1674ddd3"
+      },
+      {
+        "path": "adsp.b10",
+        "bytes": 610304,
+        "sha256": "eeead0a774ac358d78b3b3b66a62af9aba8f40e3226bc66a05f86569eb3ec69c"
+      },
+      {
+        "path": "adsp.b11",
+        "bytes": 8297356,
+        "sha256": "2f3849afa49e877845a15311a9576d58ebd05bbef4480b3a679adcfd4971e1e9"
+      },
+      {
+        "path": "adsp.b12",
+        "bytes": 296336,
+        "sha256": "4604beb242cbec515ff10e7cb870bc71522990f5a6659881331f1922a950a5ca"
+      },
+      {
+        "path": "adsp.b13",
+        "bytes": 568,
+        "sha256": "898bd2786bbbe33f5b463ef2bfc67149db356c15c2111efac953463dc7fd52c2"
+      },
+      {
+        "path": "adsp.b14",
+        "bytes": 156116,
+        "sha256": "194567797aa3aceaaa5dc643e022f89d2569a5bdcddd0b56d26b725243a8f777"
+      },
+      {
+        "path": "adsp.b15",
+        "bytes": 748888,
+        "sha256": "18db36ec39be2004dc03dd84888130522715c256e7e7b6025c1fd0385a74cdf5"
+      },
+      {
+        "path": "adsp.b16",
+        "bytes": 285840,
+        "sha256": "c887b084d36462465b312e8c190845ab232ac0c9296d528facac30434d820724"
+      },
+      {
+        "path": "adsp.b17",
+        "bytes": 432784,
+        "sha256": "b9f218aba44089345bcb3fb9b89402acb20ec2faf0795e39a934a262f8c528c0"
+      },
+      {
+        "path": "adsp.b18",
+        "bytes": 116,
+        "sha256": "7db5d6a9cd0ca4b2ca7c1b784aa94004d5b0d6f3394ee6e5cc2d0334b6be8051"
+      },
+      {
+        "path": "adsp.mdt",
+        "bytes": 8220,
+        "sha256": "89e731a931e9e4be69ff9a4be5511c3d5c77276a07e24cc60d8aee5326052145"
+      },
+      {
+        "path": "tfa98xx.cnt",
+        "bytes": 3861,
+        "sha256": "567c65a3cbd8fd5c824cbe1490fdb5ba3f31261681d23ff9c7031831470ee4ed"
+      }
+    ]
+  }
+}

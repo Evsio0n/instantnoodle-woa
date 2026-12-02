@@ -1,0 +1,4 @@
+*.inf text eol=lf
+*.inc text eol=lf
+*.h text eol=lf
+*.def text eol=lf

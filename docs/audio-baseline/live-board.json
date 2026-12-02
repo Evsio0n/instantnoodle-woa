@@ -1,0 +1,164 @@
+{
+  "captured_utc": "2026-12-02T04:43:14.1238005Z",
+  "source": "Windows firmware API, present PnP devices, service configuration and SHA-256 of files on the system volume; this is a later live cross-check of the end-to-end trial.",
+  "acpi_signatures": [
+    "MCFG",
+    "FACP",
+    "APIC",
+    "PPTT",
+    "GTDT",
+    "SSDT",
+    "DBG2",
+    "OP8H",
+    "SSDT",
+    "SSDT",
+    "SSDT",
+    "SSDT",
+    "SSDT",
+    "SSDT",
+    "ORAD",
+    "SSDT",
+    "SSDT"
+  ],
+  "iort_enumerated": false,
+  "devices": [
+    {
+      "InstanceId": "ROOT\\MEDIA\\0000",
+      "Status": "OK",
+      "Service": "op8audio"
+    }
+  ],
+  "drivers": [
+    {
+      "name": "op8adsp",
+      "state": "Running",
+      "sha256": "e83ec7afb9c5f3d9d9ccf37acbd35f86c4d6f498267f7f41f6eec516126ac9ea"
+    },
+    {
+      "name": "op8audio",
+      "state": "Running",
+      "sha256": "de117d0d49221c0cce390e960c3227808bb532d54c3829797da31da015a6f600"
+    }
+  ],
+  "last_service_counters": {
+    "Mode": 3,
+    "Cmd": 0,
+    "Stage": 27,
+    "Err": 0,
+    "AudioSlot": 83,
+    "AudioBank": 60,
+    "RingRuns": 1,
+    "RingErr": 0,
+    "MicRuns": 1,
+    "MicReads": 317,
+    "MicErrors": 0
+  },
+  "firmware_directory": "C:\\op8\\adsp",
+  "firmware": [
+    {
+      "name": "adsp.b00",
+      "size": 692,
+      "sha256": "2bc20b891ebb11f233f2523c514a222e3249c1d6f70b9a8ef098c1c324d536f3"
+    },
+    {
+      "name": "adsp.b01",
+      "size": 7528,
+      "sha256": "7157cc8e2d51d15c869db4352febcc035d4b417eccacd27b72e6275149f31afb"
+    },
+    {
+      "name": "adsp.b02",
+      "size": 82552,
+      "sha256": "6c570b08e87b3cf5c48ae49de9158ee6bc27a69c2026dde0cb8d6d434afdb084"
+    },
+    {
+      "name": "adsp.b03",
+      "size": 358784,
+      "sha256": "3b618b6603d1f9bf9c38678e7a65da10aaa8d4bf95d2d0fbd40752d0274e9e05"
+    },
+    {
+      "name": "adsp.b04",
+      "size": 1961932,
+      "sha256": "4681079a2c9bd9ff9bb64df5797da7db442c79a618d412bbe87b1b7ccc8a14fa"
+    },
+    {
+      "name": "adsp.b05",
+      "size": 2487868,
+      "sha256": "b55bab81df9f936c82738698676b6024e5247b6e4cbadfdfe0913889febe6a4b"
+    },
+    {
+      "name": "adsp.b06",
+      "size": 38640,
+      "sha256": "6330322efc9e7ceb48f9c2c75db0e38f6f546f04f11a96b2da4695ad0ca8277b"
+    },
+    {
+      "name": "adsp.b07",
+      "size": 28972,
+      "sha256": "cb9fbd8220da1b64e22959f62518782be53251140bcd30ae469e33ad1de2951d"
+    },
+    {
+      "name": "adsp.b08",
+      "size": 126736,
+      "sha256": "5dbf0c0444445012d9d729465f52cffc15766201f70421ea38b62d3a975603cd"
+    },
+    {
+      "name": "adsp.b09",
+      "size": 65224,
+      "sha256": "3f0957684b86661263280597047c299b9206d81c4e3b7440e25c30ae1674ddd3"
+    },
+    {
+      "name": "adsp.b10",
+      "size": 610304,
+      "sha256": "eeead0a774ac358d78b3b3b66a62af9aba8f40e3226bc66a05f86569eb3ec69c"
+    },
+    {
+      "name": "adsp.b11",
+      "size": 8297356,
+      "sha256": "2f3849afa49e877845a15311a9576d58ebd05bbef4480b3a679adcfd4971e1e9"
+    },
+    {
+      "name": "adsp.b12",
+      "size": 296336,
+      "sha256": "4604beb242cbec515ff10e7cb870bc71522990f5a6659881331f1922a950a5ca"
+    },
+    {
+      "name": "adsp.b13",
+      "size": 568,
+      "sha256": "898bd2786bbbe33f5b463ef2bfc67149db356c15c2111efac953463dc7fd52c2"
+    },
+    {
+      "name": "adsp.b14",
+      "size": 156116,
+      "sha256": "194567797aa3aceaaa5dc643e022f89d2569a5bdcddd0b56d26b725243a8f777"
+    },
+    {
+      "name": "adsp.b15",
+      "size": 748888,
+      "sha256": "18db36ec39be2004dc03dd84888130522715c256e7e7b6025c1fd0385a74cdf5"
+    },
+    {
+      "name": "adsp.b16",
+      "size": 285840,
+      "sha256": "c887b084d36462465b312e8c190845ab232ac0c9296d528facac30434d820724"
+    },
+    {
+      "name": "adsp.b17",
+      "size": 432784,
+      "sha256": "b9f218aba44089345bcb3fb9b89402acb20ec2faf0795e39a934a262f8c528c0"
+    },
+    {
+      "name": "adsp.b18",
+      "size": 116,
+      "sha256": "7db5d6a9cd0ca4b2ca7c1b784aa94004d5b0d6f3394ee6e5cc2d0334b6be8051"
+    },
+    {
+      "name": "adsp.mdt",
+      "size": 8220,
+      "sha256": "89e731a931e9e4be69ff9a4be5511c3d5c77276a07e24cc60d8aee5326052145"
+    },
+    {
+      "name": "tfa98xx.cnt",
+      "size": 3861,
+      "sha256": "567c65a3cbd8fd5c824cbe1490fdb5ba3f31261681d23ff9c7031831470ee4ed"
+    }
+  ]
+}

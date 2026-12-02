@@ -30,3 +30,16 @@ iasl -tc AudioRequester.asl
 Offline verification used WDK 10.0.26100.0 and KMDF 1.15 to compile and link an unsigned PE32+ ARM64 native driver. The resulting import table contained ntoskrnl.exe and WDFLDR.SYS. ACPICA 20230628 compiled the example with zero warnings; acpiexec evaluated _STA as 0 with no platform method and 0x0F with a synthetic qualifying method. This verifies the firmware gate behavior only.
 
 On a qualified integration, verify resource identity, a successful exclusive kernel open and denial of both user and competing opens. Exercise orderly remove/rebalance with a lease open and after close. Check both render and capture transfers using only the HAL-supplied logical addresses, audio shutdown before releasing mappings, and the behavior for interrupted start/shutdown. Current publication verification does not include a real PDO lease, a Driver Verifier PnP/power run, hardware DMA or Sx recovery.
+
+## Verify a captured IORT offline
+
+```sh
+python3 verify_board_iort.py /path/to/captured-IORT.bin
+python3 -B -m unittest -v test_board_iort
+```
+
+Supply the complete table obtained from the **running Windows system**, including the ACPI header. The verifier reads a file and reports the table SHA-256 and matched node offsets. It checks length, checksum, node and mapping bounds, exact ACPI requester name (including its equivalent padded NameSeg spelling), a single direct mapping to SID 0x1801, and an Arm MMU-500 or generic SMMUv2 at 0x15000000. A second requester mapping directly onto that stream is reported as a conflict. Other valid unrelated nodes may coexist. Exit status 1 indicates a failed check or unreadable input.
+
+The captured desktop inventory on 2026-12-02 contained 17 ACPI tables and no IORT. This configuration has no table that passes the proposed requester contract. A structurally matching file would still require provenance from the active OS, a matching enumerated PDO, DMA isolation, power/lifetime qualification and actual HAL-managed transfers. The test fixtures exercise the parser in memory and are never installed.
+
+[Measured board route, live Windows evidence and offline candidate build](board-binding.md).
