@@ -1,0 +1,29 @@
+# instantnoodle-woa
+
+Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snapdragon 865). This source snapshot contains independently buildable UEFI components, board drivers, and hardware validation tools. See [hardware status](docs/hardware.md) for the development phone's results and [build verification](docs/build-verification.md) for what was reproduced from these sources.
+
+一加 8 IN2010 的 Windows on ARM 板级移植。开发机已进入八核 Windows 桌面，从内置 UFS 启动，Adreno 650 完成 D3D11.1 像素回读，Wi-Fi 可上网，蓝牙可传文件。触摸、振动、电量及原生自动旋转都有真机记录。仓库提供可独立构建的源码组件；组装同款整机还需要完整固件集成、传感器 DSP 加载后端、设备固件和厂商 Windows 驱动。
+
+## 源码导航
+
+| 目录 | 内容 | 构建或使用入口 |
+| --- | --- | --- |
+| [edk2](edk2/) | 固定 Mu-Silicium 基线、SY771 交接库、触摸与 PCI0 SSDT、MCFG 生成器 | [固件组件构建](edk2/README.md) |
+| [acpi/battery](acpi/battery/) | 电量计读取、PMIC 输入状态、供 Windows CmBatt 使用的电池 SSDT | [生成并集成电池表](acpi/battery/README.md) |
+| [driver/input](driver/input/) | SY771 KMDF/VHF 触摸、音量和电源按键相关程序与 ACPI 描述 | [输入构建说明](driver/input/README.md) |
+| [driver/bluetooth](driver/bluetooth/) | QCA6390 H4/UART 传输与 Windows 蓝牙栈接入 | [Op8Bt 构建与所需固件交接](driver/bluetooth/README.md) |
+| [driver/haptics](driver/haptics/) | SE11 GENI I²C 与 AW8697 波形装载、读回和单次播放 | [振动驱动](driver/haptics/README.md) |
+| [driver/sensors](driver/sensors/) | 将样本发布为 Windows VHF HID 传感器的 KMDF 前端 | [回调契约与前端构建](driver/sensors/README.md) |
+| [driver/slpi](driver/slpi/) | 开发版实际使用的 SEE 运动订阅和事件解码、可在电脑上运行的协议检查 | [SLPI 依赖与用例](driver/slpi/README.md) |
+| [driver/audio](driver/audio/) | SE15 双 TFA9874 芯片辨识。Windows 的物理播放端点仍在移植中 | [功放控制端](driver/audio/README.md) |
+| [driver/graphics](driver/graphics/) | 用公开 Windows SDK 构建的 Adreno D3D11 绘制与读回工具 | [图形回归测试](driver/graphics/README.md) |
+
+## 从哪里开始
+
+- **只想构建驱动**：安装 VS 2022 的 ARM64 工具及匹配的 Windows 11 SDK/WDK。进入相应驱动目录，按其 README 用 `Release|ARM64` 构建。普通 D3D11 验证程序只需要 SDK。
+- **从固件开始**：按 [edk2/README.md](edk2/README.md) 检出上游固定提交，再编译 AArch64 库及 ACPI 表。电池表要在启动时填入本机数据后发布。完整开发机镜像中的板级 DSC/FDF 集成、RAM 启动封装和若干厂商模块需另行取得或实现。
+- **复现硬件结果**：先选择[硬件表](docs/hardware.md)中的单个功能。提交反馈时给出机型、固件和驱动版本、端点或芯片状态、实际操作结果；分享日志前请移除设备序列号、网络标识和个人文件路径。
+
+[上游项目与外部依赖](docs/dependencies.md) · [集成与验证要点](docs/integration.md) · [本次源码构建记录](docs/build-verification.md) · [MIT 许可证](LICENSE)
+
+本仓库独立于 OnePlus、Qualcomm 和 Microsoft。MIT 适用于贡献者有权授权的原创部分；第三方源码与软件包遵循各自的许可。

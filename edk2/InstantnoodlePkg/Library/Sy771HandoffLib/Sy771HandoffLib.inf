@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = Sy771HandoffLib
+  FILE_GUID      = 825518af-6c35-43f4-bd48-44569486aa76
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = Sy771HandoffLib
+
+[Sources.AARCH64]
+  Sy771Handoff.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  InstantnoodlePkg/InstantnoodlePkg.dec
+
+[LibraryClasses]
+  IoLib
+  TimerLib

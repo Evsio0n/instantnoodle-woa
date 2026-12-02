@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[Defines]
+  DEC_SPECIFICATION = 0x0001001B
+  PACKAGE_NAME      = InstantnoodlePkg
+  PACKAGE_GUID      = d8e3f7f0-9577-4821-a970-108206744ff5
+  PACKAGE_VERSION   = 0.1
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  Sy771HandoffLib|Include/Library/Sy771HandoffLib.h

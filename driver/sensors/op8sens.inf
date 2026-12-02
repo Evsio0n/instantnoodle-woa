@@ -1,0 +1,46 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=12/01/2026,1.0.0.0
+CatalogFile=op8sens.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Model,NTARM64.10.0
+
+[Model.NTARM64.10.0]
+%Device%=Install,ROOT\OP8SENS
+
+[Install.NT]
+CopyFiles=DriverFiles
+[Install.NT.HW]
+AddReg=VhfFilter
+[VhfFilter]
+HKR,,LowerFilters,0x00010008,"vhf"
+[Install.NT.Services]
+AddService=op8sens,0x00000002,Service
+[Service]
+DisplayName=%Device%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\op8sens.sys
+[Install.NT.Wdf]
+KmdfService=op8sens,Wdf
+[Wdf]
+KmdfLibraryVersion=1.33
+
+[DestinationDirs]
+DriverFiles=13
+[SourceDisksNames]
+1=%Media%
+[SourceDisksFiles]
+op8sens.sys=1
+[DriverFiles]
+op8sens.sys
+[Strings]
+Provider="instantnoodle-woa"
+Media="IN2010 sensors"
+Device="OnePlus 8 SLPI sensor bridge"

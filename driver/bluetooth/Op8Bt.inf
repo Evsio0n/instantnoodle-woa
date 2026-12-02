@@ -1,0 +1,38 @@
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+DriverVer=11/29/2026,1.0.0.3
+CatalogFile=Op8Bt.cat
+PnpLockdown=1
+[Manufacturer]
+%Provider%=Board,NTarm64.10.0
+[Board.NTarm64.10.0]
+%Device%=Install,ACPI\OPN0639
+[Install.NT]
+CopyFiles=DriverFiles
+[Install.NT.Services]
+AddService=Op8Bt,0x00000002,Service
+[Service]
+DisplayName=%Device%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\Op8Bt.sys
+[Install.NT.Wdf]
+KmdfService=Op8Bt,Framework
+[Framework]
+KmdfLibraryVersion=1.15
+[DestinationDirs]
+DriverFiles=13
+[DriverFiles]
+Op8Bt.sys
+[SourceDisksNames]
+1=%Media%
+[SourceDisksFiles]
+Op8Bt.sys=1
+[Strings]
+Provider="IN2010 Development"
+Device="OnePlus 8 QCA6390 Bluetooth UART transport"
+Media="IN2010 board Bluetooth driver"

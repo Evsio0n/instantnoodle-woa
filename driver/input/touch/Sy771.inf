@@ -1,0 +1,52 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=HIDClass
+ClassGuid={745A17A0-74D3-11D0-B6FE-00A0C90F57DA}
+Provider=%Provider%
+DriverVer=11/01/2026,1.0.0.2
+CatalogFile=Sy771.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0
+
+[Models.NTarm64.10.0]
+%Name%=Install,ACPI\OPN0771
+
+[Install.NT]
+CopyFiles=DriverFiles
+
+[Install.NT.HW]
+AddReg=Filter
+
+[Filter]
+HKR,,"LowerFilters",0x00010008,"vhf"
+
+[Install.NT.Services]
+AddService=Sy771,0x00000002,Service
+
+[Service]
+DisplayName=%Name%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\Sy771.sys
+
+[Install.NT.Wdf]
+KmdfService=Sy771,Framework
+
+[Framework]
+KmdfLibraryVersion=1.15
+
+[DestinationDirs]
+DriverFiles=13
+[DriverFiles]
+Sy771.sys
+[SourceDisksNames]
+1=%Media%
+[SourceDisksFiles]
+Sy771.sys=1
+[Strings]
+Provider="IN2010 Development"
+Name="OnePlus 8 Samsung SY771 touchscreen"
+Media="IN2010 WinPE touch driver"

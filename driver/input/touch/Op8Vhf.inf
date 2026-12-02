@@ -1,0 +1,33 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=HIDClass
+ClassGuid={745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider=%Provider%
+DriverVer=11/01/2026,1.0.0.3
+CatalogFile=Op8Vhf.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0
+[Models.NTarm64.10.0]
+%Name%=PanelChild,VHF\VID_04E8&PID_3771
+
+[PanelChild.NT]
+[PanelChild.NT.HW]
+AddReg=VhfSettings
+[VhfSettings]
+HKR,,DeviceResetNotificationEnabled,0x00010001,1
+
+[PanelChild.NT.Services]
+; Associate the existing inbox HID minidriver with this VHF child. Keep
+; the service's existing name, startup policy, groups, and description.
+AddService=mshidkmdf,0x000001fa,HidMiniService
+[HidMiniService]
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\mshidkmdf.sys
+
+[Strings]
+Provider="IN2010 Development"
+Name="OnePlus 8 SY771 virtual HID transport"

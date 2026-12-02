@@ -1,0 +1,5 @@
+// Offline compilation only. No observer transactions while the mask is zero.
+#define OP8_KEY_MASK 0
+#define OP8_PON_OBSERVER 0
+#define OP8_UP_OBSERVER 0
+#define OP8_DOWN_OBSERVER 0
