@@ -4,6 +4,12 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 
 一加 8 IN2010 的 Windows on ARM 板级移植。开发机已进入八核 Windows 桌面，从内置 UFS 启动，Adreno 650 完成 D3D11.1 像素回读，Wi-Fi 可上网，蓝牙可传文件。Windows 物理双扬声器和主麦克风均已通过端点测试；触摸、振动、电量及原生自动旋转也有真机记录。仓库提供可独立构建的源码组件；组装同款整机还需要完整固件集成、传感器 DSP 加载后端、设备固件和厂商 Windows 驱动。
 
+## 硬件状态
+
+![OnePlus 8 Windows ARM64 硬件依赖与功能状态，2026-12-02](docs/images/hardware-status-2026-12-02.png)
+
+[查看各功能的真机验证范围与待办](docs/hardware.md)
+
 ## 源码导航
 
 | 目录 | 内容 | 构建或使用入口 |
