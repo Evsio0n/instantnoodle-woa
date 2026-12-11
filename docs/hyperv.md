@@ -1,10 +1,12 @@
 # Hyper-V and VBS results at EL2
 
 **English summary.** With the board firmware at EL2, Windows boots with Hyper-V as
-its root partition and VBS running. This page records the observed results, including
-the failure that preceded them. It does not describe how the platform is configured.
+its root partition and VBS running. Since 2026-12-11 this also holds without any
+debugger attached, together with the audio and sensor DSPs, and it is the development
+phone's daily system. This page records the observed results, including the failure
+that preceded them. It does not describe how the platform is configured.
 
-对象为一加 8 IN2010（SM8250）。本文只记录**开发机在 RAM 启动下**的实测结果，不记录实现方式；不涉及分区写入，也不分发厂商二进制。
+对象为一加 8 IN2010（SM8250）。本文只记录开发机的实测结果，不记录实现方式，也不分发厂商二进制。2026-12-11 之前全部为 RAM 启动；之后 EL2 + Hyper-V 镜像写入开发机的 `boot_a` 作为日用系统。
 
 ## 结果
 
@@ -31,7 +33,7 @@ the failure that preceded them. It does not describe how the platform is configu
 
 ## 使用范围与限制
 
-- **只在 RAM 启动验证过**：没有写入任何分区，也不改动 Windows 系统文件。
-- **还需要一次无调试器的重现**：当前结果是在开发机挂调试器、并由主机定期重设看门狗的条件下取得；完全不带调试器的验证尚未完成。
+- **分区写入**：2026-12-11 起写入开发机的 `boot_a`（写入前两轮 RAM 启动验证，写入后首次开机仍为 EL2、Hyper-V 运行）。不改动 Windows 系统文件。
+- **无调试器重现（2026-12-11 完成）**：最初的结果是在挂调试器、由主机定期重设看门狗的条件下取得。之后两轮 RAM 启动完全不带调试器，各约 10 分钟：`Hypervisor successfully started`、VBS status = 2、`vmms`/`vmcompute`/`HvHost` 运行，系统日志没有错误，音频与传感器 DSP 正常；写入 `boot_a` 后的首次正常开机结果相同。
 - **个别 VBS 服务未启用**：`VBS status = 2` 只表示隔离层在运行；HVCI、Credential Guard 等需要另外的策略设定。
 - **与固件版本相关**：结果对应本机的 `TZ.XF.5.8-00274`，其他版本需重新验证。

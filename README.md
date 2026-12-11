@@ -1,8 +1,8 @@
 # instantnoodle-woa
 
-Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snapdragon 865). The board firmware can also take EL2 away from Qualcomm's QHEE hypervisor during a RAM boot, after which Windows runs with Hyper-V and VBS enabled. This source snapshot contains independently buildable UEFI components, board drivers, and hardware validation tools. See [hardware status](docs/hardware.md) for the development phone's results and [build verification](docs/build-verification.md) for what was reproduced from these sources.
+Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snapdragon 865). The board firmware can also take EL2 away from Qualcomm's QHEE hypervisor, after which Windows runs with Hyper-V and VBS enabled; since 2026-12-11 the audio and sensor DSPs also run at EL2 and this EL2 configuration is the development phone's daily system. This source snapshot contains independently buildable UEFI components, board drivers, and hardware validation tools. See [hardware status](docs/hardware.md) for the development phone's results and [build verification](docs/build-verification.md) for what was reproduced from these sources.
 
-一加 8 IN2010 的 Windows on ARM 板级移植。开发机已进入八核 Windows 桌面，从内置 UFS 启动，Adreno 650 完成 D3D11.1 像素回读，Wi-Fi 可上网，蓝牙可传文件。固件可在 RAM 启动时从 QHEE 接管 EL2，此后 Windows 以 Hyper-V 为根分区、VBS 处于运行状态。Windows 物理双扬声器和主麦克风均已通过端点测试；触摸、振动、电量及原生自动旋转也有真机记录。仓库提供可独立构建的源码组件；组装同款整机还需要完整固件集成、传感器 DSP 加载后端、设备固件和厂商 Windows 驱动。
+一加 8 IN2010 的 Windows on ARM 板级移植。开发机已进入八核 Windows 桌面，从内置 UFS 启动，Adreno 650 完成 D3D11.1 像素回读，Wi-Fi 可上网，蓝牙可传文件。固件可从 QHEE 接管 EL2，此后 Windows 以 Hyper-V 为根分区、VBS 处于运行状态；2026-12-11 起音频与传感器 DSP 也在 EL2 下运行，这一配置已成为开发机的日用系统。亮度滑杆经 GPU0 `BLCP` 修正为单调。Windows 物理双扬声器和主麦克风均已通过端点测试；触摸、振动、电量及原生自动旋转也有真机记录。仓库提供可独立构建的源码组件；组装同款整机还需要完整固件集成、传感器 DSP 加载后端、设备固件和厂商 Windows 驱动。
 
 ## 硬件状态
 
@@ -26,7 +26,7 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 | [driver/audio-dma](driver/audio-dma/) | 将板级音频 DMA 请求者接到 Windows DMA 适配器的 KMDF 接口 | [固件绑定与电源条件](driver/audio-dma/README.md) |
 | [driver/audio](driver/audio/) | SE15 双 TFA9874 控制与静音时钟检查 | [功放诊断](driver/audio/README.md) · [真机录放验收](docs/audio-verification.md) |
 | [driver/graphics](driver/graphics/) | Qualcomm KMD 移植记录、原包校验、MDSS 显示补丁和 D3D11 绘制回读 | [实测版本与显示补丁](driver/graphics/port.md) · [渲染测试](driver/graphics/README.md) |
-| [docs/el2.md](docs/el2.md) | EL2 固件运行的真机结果与使用范围（RAM 启动） | [实测结果](docs/el2.md) |
+| [docs/el2.md](docs/el2.md) | EL2 固件运行与 EL2 下 DSP 的真机结果、使用范围 | [实测结果](docs/el2.md) |
 | [docs/hyperv.md](docs/hyperv.md) | EL2 上 Hyper-V 与 VBS 的实测结果与限制 | [实测结果](docs/hyperv.md) |
 
 ## 从哪里开始

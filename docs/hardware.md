@@ -4,11 +4,11 @@
 
 | 功能 | 物理开发机结果 | 仍需验证或实现 |
 | --- | --- | --- |
-| 固件特权层（EL2） | RAM 启动时固件从 QHEE 接管 EL2；`CurrentEL = 0x8`，EL2 例外记录器与 HOB 正常 | 写回分区、长期开机与崩溃恢复 |
-| Hyper-V / VBS | Windows 以 Hyper-V 为根分区：`HypervisorPresent = True`、VBS status = 2 (running)、`vmms`/`vmcompute` 运行、8 个逻辑处理器 | HVCI 等个别服务策略、无调试器重现、`MEM_PROTECT` 交握的清记忆体路径 |
+| 固件特权层（EL2） | 固件从 QHEE 接管 EL2；`CurrentEL = 0x8`，EL2 例外记录器与 HOB 正常。2026-12-11 起写入开发机 `boot_a` 作为日用系统，音频与传感器 DSP 在 EL2 下运行（[el2.md](el2.md)） | 长期开机与崩溃恢复；EL2 下的 USB 主机、外接显示、CDSP、蜂窝 |
+| Hyper-V / VBS | Windows 以 Hyper-V 为根分区：`HypervisorPresent = True`、VBS status = 2 (running)、`vmms`/`vmcompute` 运行、8 个逻辑处理器；不挂调试器同样成立（2026-12-11），为开发机日用配置 | HVCI 等个别服务策略、`MEM_PROTECT` 交握的清记忆体路径 |
 | 内置存储 | 完整 Windows 使用内部 UFS 系统盘，storufs 已启动 | S4 恢复和长期压力测试 |
 | CPU | 任务管理器记录 1 插槽、8 核、8 逻辑处理器 | 每簇 DVFS、温控及持续性能 |
-| GPU / 显示 | Adreno 650 的 D3D11.1 离屏绘制通过，64×64 回读两种颜色各 2048 像素；桌面可显示 | D3D12、长时间负载、HDR 和 SDR 亮度校准 |
+| GPU / 显示 | Adreno 650 的 D3D11.1 离屏绘制通过，64×64 回读两种颜色各 2048 像素；桌面可显示；亮度滑杆 0–100 单调（GPU0 `BLCP`，2026-12-11） | D3D12、长时间负载、HDR；EL2 下使用驱动的非安全模式回退 |
 | 硬件视频解码 | 当前图形配置关闭独立 VIDEO 引擎 | Venus 固件、电源、视频 SMMU 和实际解码出帧 |
 | Wi-Fi | QCA6390，5 GHz 实网测速约 440 Mbps 下行、100 Mbps 上行；轮次 1313 | 其他频段、重连、板级 MAC 与睡眠恢复 |
 | 蓝牙 | 通过 Windows 蓝牙文件接收完成传输 | 音频、BLE 与电源转换 |
@@ -19,8 +19,8 @@
 | 触摸与按键 | 内置触摸、音量及电源键事件在桌面实测 | 睡眠和唤醒回归 |
 | 振动 | SE11 上的 AW8697 返回 ID 0x97，波形 RAM 回读、播放短振与回待机通过 | 作为 Windows 应用反馈设备的集成 |
 | 电池 | BQ27541 与 PM8150B 输入状态可读，Windows 显示电量且响应插拔 | 充电功率和热限流 |
-| [内置音频](audio-verification.md) | Windows WaveRT 双声道播放，机主确认上下喇叭均出声；主麦克风经 Windows 单声道端点录音 6 秒，288,000 帧，317 次 DSP 读取零错误 | 音量与麦克风电平校准、同时录放、睡眠恢复、USB-C 音频 |
-| 传感器 | Windows 从 SLPI 收到 ALS、接近、加速度、陀螺及未校准磁场数据；开发版 Windows HID 通路实测自动旋转 | 自动亮度、磁场校准、长稳及睡眠恢复 |
+| [内置音频](audio-verification.md) | Windows WaveRT 双声道播放，机主确认上下喇叭均出声；主麦克风经 Windows 单声道端点录音 6 秒，288,000 帧，317 次 DSP 读取零错误；EL2 下播放同样零错误（2026-12-11） | 音量与麦克风电平校准、同时录放、睡眠恢复、USB-C 音频 |
+| 传感器 | Windows 从 SLPI 收到 ALS、接近、加速度、陀螺及未校准磁场数据；开发版 Windows HID 通路实测自动旋转；EL2 下加速度、光感有数据，自动旋转经机主确认（2026-12-11） | 自动亮度实测、磁场校准、长稳及睡眠恢复 |
 | NFC / 指纹 | NFC 在 SE1；设备树列出两种屏下 Goodix 模组 | Windows NFC 读卡，确定指纹模组并验收 Hello |
 | 蜂窝数据 / 通话 | 同机 XNU 有外置 SDX55M 数据和 VoLTE 参考 | Windows 的 MHI、MBB、IMS 和双向通话 |
 | 相机 | 有同机模组与 CSI 路由资料 | Windows ISP 启动、模组适配与连续出帧 |
