@@ -1,9 +1,11 @@
 # Windows ARM64 支持状态
 
-对象为 OnePlus 8 IN2010（instantnoodle / SM8250）。下面是开发机在不同临时启动配置上的真机结果，截止 2026-12-02。各项的成功记录来自各自测试轮。本源码整理版的构建范围见[项目首页](../README.md)。
+对象为 OnePlus 8 IN2010（instantnoodle / SM8250）。下面是开发机在不同临时启动配置上的真机结果，截止 2026-12-11。各项的成功记录来自各自测试轮。本源码整理版的构建范围见[项目首页](../README.md)。
 
 | 功能 | 物理开发机结果 | 仍需验证或实现 |
 | --- | --- | --- |
+| 固件特权层（EL2） | RAM 启动时固件从 QHEE 接管 EL2；`CurrentEL = 0x8`，EL2 例外记录器与 HOB 正常 | 写回分区、长期开机与崩溃恢复 |
+| Hyper-V / VBS | Windows 以 Hyper-V 为根分区：`HypervisorPresent = True`、VBS status = 2 (running)、`vmms`/`vmcompute` 运行、8 个逻辑处理器 | HVCI 等个别服务策略、无调试器重现、`MEM_PROTECT` 交握的清记忆体路径 |
 | 内置存储 | 完整 Windows 使用内部 UFS 系统盘，storufs 已启动 | S4 恢复和长期压力测试 |
 | CPU | 任务管理器记录 1 插槽、8 核、8 逻辑处理器 | 每簇 DVFS、温控及持续性能 |
 | GPU / 显示 | Adreno 650 的 D3D11.1 离屏绘制通过，64×64 回读两种颜色各 2048 像素；桌面可显示 | D3D12、长时间负载、HDR 和 SDR 亮度校准 |
