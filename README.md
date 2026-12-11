@@ -15,6 +15,7 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 | 目录 | 内容 | 构建或使用入口 |
 | --- | --- | --- |
 | [edk2](edk2/) | 固定 Mu-Silicium 基线、SY771 交接库、GPU0、PEP/双 SMMU、触摸、PCI0 和 MCFG | [固件组件构建](edk2/README.md) · [ACPI 表清单](edk2/acpi-inventory.md) |
+| [edk2/Op8Pkg](edk2/Op8Pkg/) | 板级 EL2 包：SEC 阶段 EL2 进入、EL2 DXE 驱动、固定 DRAM 记录表与 RAM 测试开关（全部预设关闭） | [整合与建置](edk2/Op8Pkg/README.md) |
 | [acpi/battery](acpi/battery/) | 电量计读取、PMIC 输入状态、供 Windows CmBatt 使用的电池 SSDT | [生成并集成电池表](acpi/battery/README.md) |
 | [driver/input](driver/input/) | SY771 KMDF/VHF 触摸、音量和电源按键相关程序与 ACPI 描述 | [输入构建说明](driver/input/README.md) |
 | [driver/bluetooth](driver/bluetooth/) | QCA6390 H4/UART 传输与 Windows 蓝牙栈接入 | [Op8Bt 构建与所需固件交接](driver/bluetooth/README.md) |

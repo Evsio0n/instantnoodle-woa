@@ -1,0 +1,49 @@
+## @file
+#  Op8SecHookLib: the OnePlus 8 SecPlatformHookLib instance
+#  (SiliciumPkg/Include/Library/SecPlatformHookLib.h; 重構計畫,
+#  開發記錄, 2026-12-11).
+#
+#  The SEC progress words, marker rows, record clear, previous-boot copy, the
+#  probe watchdog, the DXE heap invalidate, the EL2 vector table and the
+#  exception records that used to be written straight from SiliciumPkg Sec.c,
+#  ArchSec.c and Exception.S, MemoryInitPeiLib, QcomPkg PlatformPeiLib,
+#  EmbeddedPkg PrePiLib and UefiCpuPkg ArmMmuLib.  Addresses come from
+#  Include/Op8Records.h.
+#
+#  Why three source files: ArmMmuLib calls SecPlatformHookTrace and
+#  SecPlatformHookRecord, and ArmMmuLib is also linked into DXE drivers
+#  (ArmCpuDxe, RamManagerDxe).  Op8SecHookRecord.c holds exactly those two
+#  and needs nothing else.  Op8SecHook.c calls the marker functions of the
+#  OnePlus 8 PlatformSecLib (QheeMarkAuto, QheeMarkStageRow, QheeForceDump in
+#  QheeEl2.c) and the EL2 vector table in AArch64/Op8SecEl2Vectors.S; only
+#  the SEC module links PlatformSecLib and only SEC code calls the hooks in
+#  Op8SecHook.c, so the linker never pulls that object into a DXE driver.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = Op8SecHookLib
+  FILE_GUID                      = 409FAD58-F8BA-429A-B00A-BCA1BBBFEF6A
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SecPlatformHookLib
+
+[Sources]
+  Op8SecHookInternal.h
+  Op8SecHookRecord.c
+  Op8SecHook.c
+
+[Sources.AArch64]
+  AArch64/Op8SecEl2Vectors.S
+
+[Packages]
+  MdePkg/MdePkg.dec
+  ArmPkg/ArmPkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+  Op8Pkg/Op8Pkg.dec
+
+[LibraryClasses]
+  ArmLib
+  CacheMaintenanceLib
