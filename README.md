@@ -40,4 +40,12 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 
 [上游项目与外部依赖](docs/dependencies.md) · [集成与验证要点](docs/integration.md) · [EL2 接管](docs/el2.md) · [Hyper-V 与 VBS](docs/hyperv.md) · [本次源码构建记录](docs/build-verification.md) · [MIT 许可证](LICENSE)
 
+## 致谢
+
+- [FlintyLemming](https://github.com/FlintyLemming)：提供 DeepSeek token。
+- [gus33000](https://github.com/gus33000)：驱动方面的帮助。
+- [WOA-Project](https://github.com/WOA-Project)：思路与驱动（所用驱动包见[上游项目与外部依赖](docs/dependencies.md)）。
+
+Thanks to FlintyLemming for the DeepSeek token, to gus33000 for help with the drivers, and to WOA-Project for the ideas and the drivers.
+
 本仓库独立于 OnePlus、Qualcomm 和 Microsoft。MIT 适用于贡献者有权授权的原创部分；第三方源码与软件包遵循各自的许可。
