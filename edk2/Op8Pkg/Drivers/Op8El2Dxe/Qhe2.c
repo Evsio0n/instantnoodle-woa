@@ -110,7 +110,7 @@ QheeQhe2Notify (
 }
 
 //
-// : the "PublishQhe2:" tail of QheeEl2SmmuPrepare (Smmu.c), which ran at EL1
+// the "PublishQhe2:" tail of QheeEl2SmmuPrepare (Smmu.c), which ran at EL1
 // and at EL2 when CoreDispatcher started ("Classification build: still install QHE2 so
 // the boot can be classified"); Op8El2DxeEntryPoint calls it right after
 // QheeEl2SmmuPrepare.  CoreCreateEvent / CoreRegisterProtocolNotify are the gBS calls.

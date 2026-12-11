@@ -35,7 +35,7 @@
 #include <Library/DevicePathLib.h>
 
 //
-// : copy of Dispatcher.c's switch (that one stays for CoreDispatcher's stage marks).
+// copy of Dispatcher.c's switch (that one stays for CoreDispatcher's stage marks).
 //
 //
 // Probe-only instrumentation (framebuffer marks, DRAM records).  A normal
@@ -194,7 +194,7 @@ DxeProbeDriver (
 }
 
 //
-// : the arming CoreDispatcher did right after QheeEl2SmmuPrepare and
+// the arming CoreDispatcher did right after QheeEl2SmmuPrepare and
 // QheeEl2ResetStubPrepare (Dispatcher.c), as a function; Op8El2DxeEntryPoint calls it
 // in that place.
 //

@@ -56,7 +56,7 @@
 // variants only, with --el2-wdog, not with --hv-serial) sets it in its staged
 // copy.
 //
-// (: the QHEE_EL2_PSCI_PROBE default is in Op8El2Config.h)
+// (the QHEE_EL2_PSCI_PROBE default is in Op8El2Config.h)
  #if QHEE_EL2_PSCI_PROBE && QHEE_EL2_DBG_UART
   #error QHEE_EL2_PSCI_PROBE and QHEE_EL2_DBG_UART share 0xC0001BE0
  #endif

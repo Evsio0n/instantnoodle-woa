@@ -108,7 +108,7 @@
 // QHEE_GPU_REC_WORDS 256U, QHEE_APPS_REC_WORDS 368U, QHEE_QHE2_LENGTH: Op8El2Internal.h (Qhe2.c uses them too)
 #define QHEE_GPU_WINDOW_WORDS   112U
 
-UINT32          mQheeGpuRec[QHEE_GPU_REC_WORDS];   // : Qhe2.c reads it
+UINT32          mQheeGpuRec[QHEE_GPU_REC_WORDS];   // Qhe2.c reads it
 STATIC UINT64   *mQheeTmpSlot[QHEE_TMP_MAX];
 STATIC UINT64   mQheeTmpOld[QHEE_TMP_MAX];
 STATIC UINT32   mQheeTmpCount;

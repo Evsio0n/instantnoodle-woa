@@ -37,7 +37,7 @@
   build-desktop.py gives every switch to the staged Op8El2Dxe compile only
   (build-op8el2.sh).  One switch was missing above and is added below:
   QHEE_EL2_WDOG_NO_DLOAD     --el2-wdog-no-dload          watchdog bite without the download-mode cookie
-                                                          ('WDG2' status ~0); has no effect (:
+                                                          ('WDG2' status ~0); has no effect (
                                                           TCSR already reads 0x10 before our code)
   The moved files keep their own #error checks too (full texts); the ones
   below stay as well.
@@ -126,8 +126,8 @@
 #endif
 
 #ifndef QHEE_EL2_DSP_STREAMS
-#define QHEE_EL2_DSP_STREAMS  0                 // : bit 0 SLPI, bit 1 ADSP (DspStreams.c); : bit 8 fault-only bank
-                                                // : bit 2 DT audio DMA, bit 3 DT SDSP FastRPC (StreamRoutes.c)
+#define QHEE_EL2_DSP_STREAMS  0                 // bit 0 SLPI, bit 1 ADSP (DspStreams.c); bit 8 fault-only bank
+                                                // bit 2 DT audio DMA, bit 3 DT SDSP FastRPC (StreamRoutes.c)
 #endif
 
 //
@@ -163,9 +163,9 @@
 #if QHEE_EL2_WDOG_NO_DLOAD && !(QHEE_EL2_WDOG_BITE_MS && QHEE_EL2_PON_BOOTLOADER)
   #error QHEE_EL2_WDOG_NO_DLOAD needs QHEE_EL2_WDOG_BITE_MS and QHEE_EL2_PON_BOOTLOADER (the plain reset must stop in fastboot)
 #endif
-// : bit 8 (fault-only bank) added; this check was "& ~3" with the same message
-// : bits 2 and 3 added; the checks were "& ~0x103" (message "takes bit 0 (SLPI) and bit 1 (ADSP) only
-// (and bit 8, fault-only bank, )") and "!(QHEE_EL2_DSP_STREAMS & 3)" (message "bit 8 (fault-only bank)
+// bit 8 (fault-only bank) added; this check was "& ~3" with the same message
+// bits 2 and 3 added; the checks were "& ~0x103" (message "takes bit 0 (SLPI) and bit 1 (ADSP) only
+// (and bit 8, fault-only bank)") and "!(QHEE_EL2_DSP_STREAMS & 3)" (message "bit 8 (fault-only bank)
 // needs bit 0 (SLPI) or bit 1 (ADSP)"); StreamRoutes.c repeats them
 #if (QHEE_EL2_DSP_STREAMS & ~0x10F)
   #error QHEE_EL2_DSP_STREAMS takes bit 0 (SLPI), bit 1 (ADSP), bit 2 (DT: ADSP audio DMA), bit 3 (DT: SDSP FastRPC) and bit 8 (fault-only bank)

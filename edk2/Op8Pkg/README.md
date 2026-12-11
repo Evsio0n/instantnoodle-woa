@@ -7,7 +7,7 @@ post-mortem reading, and the RAM-test build switches used on the development pho
 All switches default to 0, so a build that does not pass them is unchanged. The package
 is board code for a RAM-boot development image, not a complete firmware.
 
-一加 8 IN2010 的 EL2 板级包。全部开预设为 0；不传旗标的建置不会启用任何 EL2 行为。相关实测结果见 [docs/el2.md](../../docs/el2.md) 与 [docs/hyperv.md](../../docs/hyperv.md)。
+一加 8 IN2010 的 EL2 板级包。全部开关预设为 0；不传旗标的建置不会启用任何 EL2 行为。相关实测结果见 [docs/el2.md](../../docs/el2.md) 与 [docs/hyperv.md](../../docs/hyperv.md)。
 
 ## 内容
 
@@ -75,7 +75,7 @@ INF Platforms/OnePlus/Op8Pkg/Drivers/Op8El2Dxe/Op8El2Dxe.inf
 | `QHEE_EL2_DSP_STREAMS` | 由 `Op8DtStreams.h` 重建 OS 端 stream 路由（音讯、FastRPC） |
 | `QHEE_EL2_MEMPROTECT_SCM` | H2 时发送 MEM_PROTECT 交握，并按回传值决定是否清 RAM |
 | `QHEE_EL2_MEMWIPE_FORCE` | 强制清 RAM（仅测试） |
-| `QHEE_EL2_WDOG_BITE_MS` | 武裝 APSS 看门狗，到点以 900E 取回现场 |
+| `QHEE_EL2_WDOG_BITE_MS` | 武装 APSS 看门狗，到点以 900E 取回现场 |
 | `QHEE_EL2_PON_BOOTLOADER` | 下次开机回到 bootloader |
 | `QHEE_EL2_ARM_DLOAD` | 准备 ResetSystem stub |
 | `QHEE_EL2_DBG_UART` | 序列埠除错输出 |
@@ -92,7 +92,7 @@ INF Platforms/OnePlus/Op8Pkg/Drivers/Op8El2Dxe/Op8El2Dxe.inf
 - **RAM 启动的开发用代码**：未经完整平台整合与正式建置验证。
 - **与固件版本相关**：部分常数只适用于本机的 TZ 组合，换版本需重新确认。
 - **不是完整固件**：板级 DSC/FDF 整合、设备树与 RAM 启动封装不在本包内。
-- **预设关闭**：所有开关预均为 0，不传旗标的建置不受影响。
+- **预设关闭**：所有开关预设均为 0，不传旗标的建置不受影响。
 
 ## 授权
 

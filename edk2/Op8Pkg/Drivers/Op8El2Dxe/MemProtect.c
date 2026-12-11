@@ -53,7 +53,7 @@
 // QHEE_EL2_MEMPROTECT_SCM stays 0 here; build-desktop.py --el2-memprotect-scm
 // (RAM variants only, with --el2-wdog) sets it in its staged copy.
 //
-// 2026-12-11 (, after the move): the wipe is implemented now
+// 2026-12-11 (after the move): the wipe is implemented now
 // (MemWipe.c, right after this call), and 0xC0000A00..0xC0000A7F is its 'WIPE'
 // record, the one other writer in the range named above.  The default 0 is
 // in Op8El2Config.h (the #ifndef that stood here); build-desktop.py passes

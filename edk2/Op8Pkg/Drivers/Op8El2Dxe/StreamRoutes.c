@@ -348,9 +348,9 @@
 
  #if QHEE_EL2_DSP_STREAMS
 
-  // : bit 8 (fault-only bank) added; the check below was "& ~3" with the same message
-  // : bits 2 and 3 (DT-generated OS-side streams) added; the two checks were "& ~0x103" (message
-  // "takes bit 0 (SLPI) and bit 1 (ADSP) only (and bit 8, fault-only bank, )") and "!(... & 3)"
+  // bit 8 (fault-only bank) added; the check below was "& ~3" with the same message
+  // bits 2 and 3 (DT-generated OS-side streams) added; the two checks were "& ~0x103" (message
+  // "takes bit 0 (SLPI) and bit 1 (ADSP) only (and bit 8, fault-only bank)") and "!(... & 3)"
   // (message "bit 8 (fault-only bank) needs bit 0 (SLPI) or bit 1 (ADSP)")
   #if (QHEE_EL2_DSP_STREAMS & ~0x10F)
    #error QHEE_EL2_DSP_STREAMS takes bit 0 (SLPI), bit 1 (ADSP), bit 2 (DT: ADSP audio DMA), bit 3 (DT: SDSP FastRPC) and bit 8 (fault-only bank)
@@ -365,8 +365,8 @@
 //
 #include "Op8DtStreams.h"
 
-#define QHEE_DSPS_DT_BITS      0x0CU                          // : switch bits of Op8DtStreams.h entries
-#define QHEE_DSPS_DT_REC       112U                           // : first record word of the 'DTS1' part
+#define QHEE_DSPS_DT_BITS      0x0CU                          // switch bits of Op8DtStreams.h entries
+#define QHEE_DSPS_DT_REC       112U                           // first record word of the 'DTS1' part
 #define QHEE_DSPS_DT_TAG       0x31535444U                    // 'DTS1'
 #define QHEE_DSPS_DT_INDEX     0x80U                          // entry word +0 [23:16]: 0x80 | DT table index
 #define QHEE_DSPS_OVL_CAND     0x40000000U                    // entry word +3: overlap with an earlier candidate
@@ -374,13 +374,13 @@
 STATIC_ASSERT (OP8_DT_STREAMS_COUNT < QHEE_DSPS_DT_INDEX, "DT table index fits [22:16]");
 
 #define QHEE_DSPS_REC          OP8_REC_DSPS_BASE
-#define QHEE_DSPS_WORDS        (OP8_REC_DSPS_SIZE / 4U)       // 112 (: 128)
+#define QHEE_DSPS_WORDS        (OP8_REC_DSPS_SIZE / 4U)       // 112 (was 128)
 #define QHEE_DSPS_ENTRIES      16U                            // entries listed in the record
 #define QHEE_DSPS_ENTRY_WORDS  6U
 #define QHEE_DSPS_BANK_TOP     61U                            // 62: UsbSid0.c, 63: Pcie0Hold.c
 #define QHEE_DSPS_BANK_LOW     57U
 #define QHEE_DSPS_SLOT_LOW     128U                           // past qcsmmu8250's SMRs and the 128-group route code
-                                                              // (: no longer used; QHEE_DSPS_SLOT_FLOOR below)
+                                                              // (no longer used; QHEE_DSPS_SLOT_FLOOR below)
 
 //
 // Iteration 31: qcsmmu8250's import limit (file header, "";
@@ -397,7 +397,7 @@ STATIC_ASSERT (OP8_DT_STREAMS_COUNT < QHEE_DSPS_DT_INDEX, "DT table index fits [
 STATIC_ASSERT (QHEE_DSPS_BANK_TOP < QHEE_DSPS_QCSMMU_CBS, "DSPS bank below qcsmmu8250's 64");
 STATIC_ASSERT (QHEE_DSPS_SLOT_FLOOR + 1U + QHEE_DSPS_SLOT_KEEP < QHEE_DSPS_QCSMMU_SMRS, "DSPS slot range below qcsmmu8250's 128");
 
-// : + the 16-word 'DTS1' part; was
+// + the 16-word 'DTS1' part; was
 // "STATIC_ASSERT (OP8_REC_DSPS_SIZE == 4U * (16U + QHEE_DSPS_ENTRIES * QHEE_DSPS_ENTRY_WORDS), "DSPS record size");"
 STATIC_ASSERT (16U + QHEE_DSPS_ENTRIES * QHEE_DSPS_ENTRY_WORDS == QHEE_DSPS_DT_REC, "DSPS entries end where 'DTS1' starts");
 STATIC_ASSERT (OP8_REC_DSPS_SIZE == 4U * (QHEE_DSPS_DT_REC + 16U), "DSPS record size");
@@ -417,7 +417,7 @@ STATIC_ASSERT (OP8_REC_DSPS_SIZE == 4U * (QHEE_DSPS_DT_REC + 16U), "DSPS record 
 #define QHEE_DSPS_FLT_CBA2R    0x00000001U                    // VA64
 #define QHEE_DSPS_FSR_FAULT    0xC00001FEU                    // Linux ARM_SMMU_CB_FSR_FAULT (write 1 to clear)
 #define QHEE_DSPS_SYNC_POLLS   1000000U                       // sTLBGSTATUS reads before giving up (Linux: 1 s)
-// : the setup words end where 'DTS1' starts; was "4U * (QHEE_DSPS_FLT_REC + 12U) == OP8_REC_DSPS_SIZE"
+// the setup words end where 'DTS1' starts; was "4U * (QHEE_DSPS_FLT_REC + 12U) == OP8_REC_DSPS_SIZE"
 STATIC_ASSERT (QHEE_DSPS_FLT_REC + 12U == QHEE_DSPS_DT_REC, "DSPS fault-bank words");
 STATIC_ASSERT (16U + QHEE_DSPS_LISTED * QHEE_DSPS_ENTRY_WORDS == QHEE_DSPS_FLT_REC, "DSPS listed entries end where the setup words start");
  #else
@@ -708,19 +708,19 @@ QheeEl2StreamRoutes (
   UINT32           Overlap;
   UINT32           NoSlot;
   UINT32           OldSctlr;
-  UINT32           Top;                     // : highest slot taken (min(Num, 128) - 2)
-  UINT32           Need;                    // : entries that need a slot
-  UINT32           Free;                    // : free slots in Top..QHEE_DSPS_SLOT_FLOOR
-  UINT32           Word0;                   // : record entry word +0 from QheeRouteCand
-  UINT32           Earlier;                 // : candidate-candidate overlap test
+  UINT32           Top;                     // highest slot taken (min(Num, 128) - 2)
+  UINT32           Need;                    // entries that need a slot
+  UINT32           Free;                    // free slots in Top..QHEE_DSPS_SLOT_FLOOR
+  UINT32           Word0;                   // record entry word +0 from QheeRouteCand
+  UINT32           Earlier;                 // candidate-candidate overlap test
   UINT32           EarlierNo;
   UINT32           EarlierSmr;
   UINT32           EarlierInfo;
   UINT32           EarlierWord0;
-  UINT32           Pairs;                   // : candidates overlapping an earlier candidate
-  UINT32           TabFound;                // : candidates from QHEE's table
-  UINT32           DtFound;                 // : candidates from Op8DtStreams.h
-  UINT32           Total;                   // : TabNum + OP8_DT_STREAMS_COUNT
+  UINT32           Pairs;                   // candidates overlapping an earlier candidate
+  UINT32           TabFound;                // candidates from QHEE's table
+  UINT32           DtFound;                 // candidates from Op8DtStreams.h
+  UINT32           Total;                   // TabNum + OP8_DT_STREAMS_COUNT
   UINT64           Page;
   UINT64           Cb0;
   BOOLEAN          Routed;
@@ -741,7 +741,7 @@ QheeEl2StreamRoutes (
   Out[0] = OP8_REC_DSPS_TAG;                // 'DSPS'
   Out[1] = 0;                               // entered, no exit recorded
   Out[2] = QHEE_EL2_DSP_STREAMS;
-  Out[QHEE_DSPS_DT_REC + 0] = QHEE_DSPS_DT_TAG;               // : 'DTS1'
+  Out[QHEE_DSPS_DT_REC + 0] = QHEE_DSPS_DT_TAG;               // 'DTS1'
   Out[QHEE_DSPS_DT_REC + 1] = OP8_DT_STREAMS_SOURCE_SHA32;    // which device tree the table came from
   Out[QHEE_DSPS_DT_REC + 2] = OP8_DT_STREAMS_COUNT;
   QheeSmmuClean (QHEE_DSPS_REC, QHEE_DSPS_REC + 4 * QHEE_DSPS_WORDS);
@@ -757,7 +757,7 @@ QheeEl2StreamRoutes (
   Out[12] = Idr0 & 0xFF;
 
   // QHEE's table must be there (QheeEl2SmmuPrepare ran at EL2 before the first driver)
-  // : only when bit 0 or 1 asks for its entries; with DT bits alone it is not read (TabNum 0)
+  // only when bit 0 or 1 asks for its entries; with DT bits alone it is not read (TabNum 0)
   TabNum = 0;
   if ((QHEE_EL2_DSP_STREAMS & 3) != 0) {
     if (Rec[0] != OP8_REC_SMMUE0_MAGIC64) {
@@ -771,7 +771,7 @@ QheeEl2StreamRoutes (
     }
   }
 
-  Total = TabNum + OP8_DT_STREAMS_COUNT;    // : candidate positions (QheeRouteCand)
+  Total = TabNum + OP8_DT_STREAMS_COUNT;    // candidate positions (QheeRouteCand)
 
   // stream matching (sIDR0.SMS), 15-bit SMRs (sCR0.EXIDENABLE clear), groups and banks present (as UsbSid0.c)
   if ((Idr0 == 0xFFFFFFFFU) || ((Idr0 & BIT27) == 0) || ((Gr0[0x00 / 4] & BIT3) != 0) || (Num == 0) ||
@@ -795,12 +795,12 @@ QheeEl2StreamRoutes (
       continue;                             // not valid, TYPE fault, or not in a selected range (DT: bit not selected)
     }
 
-    if (Found < QHEE_DSPS_LISTED) {         // : was QHEE_DSPS_ENTRIES (14 with bit 8)
+    if (Found < QHEE_DSPS_LISTED) {         // was QHEE_DSPS_ENTRIES (14 with bit 8)
       Ent    = Out + 16 + QHEE_DSPS_ENTRY_WORDS * Found;
-      Ent[0] = (5U << 24) | Word0;          // status 5: not reached yet (: Word0 from QheeRouteCand;
+      Ent[0] = (5U << 24) | Word0;          // status 5: not reached yet (Word0 from QheeRouteCand;
                                             // was "(QheeDspRangeOf (Smr) << 8) | Index")
       Ent[1] = Smr;
-      Ent[2] = S2cr;                        // : the owner tag for a DT entry
+      Ent[2] = S2cr;                        // the owner tag for a DT entry
     }
 
     if (Index < TabNum) {
@@ -887,7 +887,7 @@ QheeEl2StreamRoutes (
       EarlierNo++;
     }
 
-    Need++;                                 // : every candidate that overlaps no valid SMR needs a slot
+    Need++;                                 // every candidate that overlaps no valid SMR needs a slot
   }
 
   Out[QHEE_DSPS_DT_REC + 5] = Overlap;      // 
@@ -899,7 +899,7 @@ QheeEl2StreamRoutes (
     Out[4] = 0;
     Out[5] = Overlap + Pairs;
     Out[6] = 0;
-    QheeDspsFinish (Gr0, Num, 9);           // : refused, an overlap (nothing written)
+    QheeDspsFinish (Gr0, Num, 9);           // refused, an overlap (nothing written)
     return;
   }
 
@@ -950,7 +950,7 @@ QheeEl2StreamRoutes (
     return;
   }
 
-  if (Bank >= QHEE_DSPS_QCSMMU_CBS) {       // : qcsmmu8250 limit (cannot happen with 61..57; checked anyway)
+  if (Bank >= QHEE_DSPS_QCSMMU_CBS) {       // qcsmmu8250 limit (cannot happen with 61..57; checked anyway)
     if (MapGr1 == 2) {
       QheeTmpUnmapAll ();
     }
@@ -973,7 +973,7 @@ QheeEl2StreamRoutes (
 
   OldSctlr                                       = QheeRead32 (Cb0 + Page * Bank);   // put back if nothing ends up routed here
  #if (QHEE_EL2_DSP_STREAMS & QHEE_DSPS_FAULT_BANK)
-  QheeDspsFaultBank (Gr0, Page, Cb0 + Page * Bank, Bank, Out);   // : translating, fault-only bank (header)
+  QheeDspsFaultBank (Gr0, Page, Cb0 + Page * Bank, Bank, Out);   // translating, fault-only bank (header)
  #else
   *(volatile UINT32 *)(UINTN)(Cb0 + Page * Bank) = 0x000000E0U;   // SCTLR: M 0, as UsbSid0.c's bank (UEFI's bank 4)
   Gr0[(Page / 4) + Bank]                         = 0x0001F000U;   // GR1 CBAR: S1 translate / S2 bypass, as UsbSid0.c's bank
@@ -997,7 +997,7 @@ QheeEl2StreamRoutes (
       continue;
     }
 
-    Ent = (Listed < QHEE_DSPS_LISTED) ? (Out + 16 + QHEE_DSPS_ENTRY_WORDS * Listed) : NULL;   // : was QHEE_DSPS_ENTRIES
+    Ent = (Listed < QHEE_DSPS_LISTED) ? (Out + 16 + QHEE_DSPS_ENTRY_WORDS * Listed) : NULL;   // was QHEE_DSPS_ENTRIES
     Listed++;
 
     Other = QheeDspOverlap (Gr0, Num, Smr);
@@ -1013,7 +1013,7 @@ QheeEl2StreamRoutes (
 
     Slot = 0xFFFFFFFFU;
     for (Other = Top + 1U; Other-- > QHEE_DSPS_SLOT_FLOOR; ) {   // Num - 2 down to QHEE_DSPS_SLOT_LOW
-                                                                 // (: Top down to QHEE_DSPS_SLOT_FLOOR; was
+                                                                 // (Top down to QHEE_DSPS_SLOT_FLOOR; was
                                                                  // "Other = Num - 1; Other-- > QHEE_DSPS_SLOT_LOW")
       if ((Gr0[(0x800 / 4) + Other] & 0x80000000U) == 0) {
         Slot = Other;
@@ -1034,7 +1034,7 @@ QheeEl2StreamRoutes (
     Gr0[(0xC00 / 4) + Slot] = Bank;                                  // S2CR: TYPE translate, CBNDX bank
     __asm__ volatile ("dsb sy" ::: "memory");
     Gr0[(0x800 / 4) + Slot] = Smr;                                   // SMR last: QHEE's valid, ID, MASK
-                                                                     // (: or the DT entry's SID, mask)
+                                                                     // (or the DT entry's SID, mask)
     __asm__ volatile ("dsb sy\n isb" ::: "memory");
 
     if ((Gr0[(0x800 / 4) + Slot] & 0x80000000U) != 0) {

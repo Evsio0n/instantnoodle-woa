@@ -12,7 +12,7 @@
 
 //
 // Moved here from SiliciumPkg Sec.c and UefiCpuPkg ArmMmuLibCore.c
-// (2026-12-11, ), where each file carried this switch:
+// (2026-12-11), where each file carried this switch:
 //
 // Probe-only instrumentation (DRAM trace words, framebuffer marks).  A normal
 // firmware must not write reserved DRAM or paint over the boot display; enable

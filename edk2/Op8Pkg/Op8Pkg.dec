@@ -29,7 +29,7 @@
   #  Module-private headers stay next to their sources (Op8El2Internal.h,
   #  Op8SecHookInternal.h, PlatformRegisters.h).  Outside the tree,
   #  build-desktop.py --usb-sid0 puts this directory on the compile line of
-  #  Pcie0Hold.c (Op8Records.h only, ).
+  #  Pcie0Hold.c (Op8Records.h only).
   Include
 
 [LibraryClasses]

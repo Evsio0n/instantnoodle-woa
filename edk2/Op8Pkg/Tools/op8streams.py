@@ -12,8 +12,8 @@ takes from the device tree's `iommus` (the Windows analogue of Linux's lemans-el
   op8streams.py [--dts DTS] [--out H] --check  exit 1 if the checked-in header is not what the DTS gives
   op8streams.py [--dts DTS] --list             print the entries and the notes, write nothing
 
-DTS: the phone's vendor device tree as dtc decompiles it (default: r10-board.dts of the instantnoodle-uefi-windows-
-arm64-ram-winpe work tree, `dtc -I dtb -O dts` with labels).  Only the dtc output form is parsed: one property per
+DTS: the phone's vendor device tree as dtc decompiles it (default: r10-board.dts in the current directory, or OP8_DTS;
+`dtc -I dtb -O dts` with labels).  Only the dtc output form is parsed: one property per
 statement, cells as plain numbers (no &label references), `label: name {` node openings.
 
 Selection (RULES below): a node is taken by its `compatible` and, where the DT has several nodes of that compatible,

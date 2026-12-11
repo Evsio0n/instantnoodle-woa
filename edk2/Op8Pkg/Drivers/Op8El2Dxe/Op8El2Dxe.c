@@ -94,7 +94,7 @@ Op8El2DriverStart (
   IN EFI_DEVICE_PATH_PROTOCOL  *FilePath
   )
 {
-  DxeProbeDriver (FilePath);                   // : CoreDispatcher called it right before H1 (Probe.c)
+  DxeProbeDriver (FilePath);                   // CoreDispatcher called it right before H1 (Probe.c)
 }
 
 STATIC
@@ -128,7 +128,7 @@ Op8El2EbsBegin (
   VOID
   )
 {
-  // : DxeMain.c CoreExitBootServices made this call right before H3 (UsbProbe.c)
+  // DxeMain.c CoreExitBootServices made this call right before H3 (UsbProbe.c)
   // el2k11 (2026-12-10): no-op unless QHEE_EL2_USB_PROBE (Dispatcher.c); USB state before the EBS handlers
   QheeEl2UsbProbe (0);
 }
@@ -144,7 +144,7 @@ Op8El2EbsLast (
   // EL2 Windows boot (2026-12-09, el2c): hand Windows an APPS SMMU without
   // QHEE's stream mappings.  See QheeEl2SmmuHandoff in Dispatcher.c.
   //
-  // : DxeMain.c CoreExitBootServices made this call right before
+  // DxeMain.c CoreExitBootServices made this call right before
   // H4; QheeEl2SmmuHandoff (now Smmu.c) returned at once at EL1 and otherwise
   // ended with the calls after it here, so they run at EL2 only, in its order.
   //
@@ -161,8 +161,8 @@ Op8El2EbsLast (
   QheeEl2UsbSid0Route ();                   // el2k17 (開發記錄): SID-0 route for USB KD, after the watchdog is armed
  #endif
  #if QHEE_EL2_DSP_STREAMS
-  QheeEl2StreamRoutes ();                   // : QHEE's SLPI (bit 0) / ADSP (bit 1) stream entries re-created after the handoff (DspStreams.c)
-                                            // : + DT-generated OS-side streams (bits 2, 3); StreamRoutes.c, was QheeEl2DspStreams ()
+  QheeEl2StreamRoutes ();                   // QHEE's SLPI (bit 0) / ADSP (bit 1) stream entries re-created after the handoff (DspStreams.c)
+                                            // + DT-generated OS-side streams (bits 2, 3); StreamRoutes.c, was QheeEl2DspStreams ()
  #endif
   QheeEl2UsbProbe (1);                      // el2k11: no-op unless QHEE_EL2_USB_PROBE; USB state after the EBS handlers
   QheeEl2DbgUart ();                        // el2k9: no-op unless QHEE_EL2_DBG_UART; after the watchdog is armed
@@ -186,7 +186,7 @@ Op8El2DxeEntryPoint (
   )
 {
   //
-  // : what CoreDispatcher did when it started (Dispatcher.c), in its
+  // what CoreDispatcher did when it started (Dispatcher.c), in its
   // order.  QheeEl2SmmuPrepare skips the SMMU work at EL1; QHE2 is registered at
   // EL1 too ("Classification build", the tail of QheeEl2SmmuPrepare before).
   //
@@ -196,7 +196,7 @@ Op8El2DxeEntryPoint (
   QheeDispatchWatchdogArm ();                  // no-op unless QHEE_DISPATCH_WATCHDOG (Probe.c)
 
   //
-  // : installed at EL1 too (it was "if (!Op8IsEl2 ()) return
+  // installed at EL1 too (it was "if (!Op8IsEl2 ()) return
   // EFI_SUCCESS;" here): DriverStart's probe marks ran at EL1 before the move.
   //
   return gBS->InstallMultipleProtocolInterfaces (

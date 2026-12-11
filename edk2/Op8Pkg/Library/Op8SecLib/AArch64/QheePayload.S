@@ -5,7 +5,19 @@
   NOTE: an earlier attempt built its own EL2 identity map here and enabled the
   MMU before jumping.  That reliably hung at the TLBI step, so the takeover never
   completed; this is the known-good variant that does reach the firmware at EL2.
-  See 開發記錄, #((\va) >> 16), lsl #16
+  See 開發記錄 for that history.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include <AsmMacroLib.h>
+
+//
+// Patches the L2 block descriptor for the 2 MiB block containing \va so the
+// firmware can execute from QHEE's page tables.  Clobbers x2..x8.
+//
+.macro QHEE_PATCH_BLOCK va
+  movz  x3, #((\va) >> 16), lsl #16
   movk  x3, #((\va) & 0xFFFF)
   mrs   x2, ttbr0_el2
   ubfx  x2, x2, #12, #36

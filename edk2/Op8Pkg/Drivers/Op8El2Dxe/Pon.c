@@ -54,7 +54,7 @@
 // bits).  That is also why el2k..el2k5 lost the download-mode cookie.  So this
 // flag only serves to stop a failed EL2 boot in fastboot; it reads no state.
 //
-// (: the QHEE_EL2_PON_BOOTLOADER default is in Op8El2Config.h)
+// (the QHEE_EL2_PON_BOOTLOADER default is in Op8El2Config.h)
 
  #if QHEE_EL2_ARM_DLOAD || QHEE_EL2_PON_BOOTLOADER
 VOID

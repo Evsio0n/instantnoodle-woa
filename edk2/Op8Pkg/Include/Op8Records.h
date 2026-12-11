@@ -43,7 +43,7 @@
     - other fixed areas (not records) are OP8_<AREA>_BASE / OP8_<AREA>_SIZE.
   The C literals carry ULL / U suffixes, so this header is for C only; an
   assembly user needs its own copy of a value (as Exception.S has today).
-  2026-12-11 (): the EL2 vector recorder moved from Exception.S
+  2026-12-11: the EL2 vector recorder moved from Exception.S
   to Op8SecHookLib/AArch64/Op8SecEl2Vectors.S, which includes this header.
   The values that file uses carry no suffix (comment "asm"), so the
   assembler can read them; a C user of one of them casts it.
@@ -150,7 +150,7 @@
 // Planned (重構計畫, RAM wipe): 'WIPE' record.  Nothing writes
 // 0xC0000A00..0xC00012FF today (the marker rows end at 0xC00009FF).
 //
-// 2026-12-11 (): written by Op8El2Dxe MemWipe.c
+// 2026-12-11: written by Op8El2Dxe MemWipe.c
 // (QHEE_EL2_MEMPROTECT_SCM, QHEE_EL2_MEMWIPE_FORCE) in early DXE right after
 // SIP SCM 6/8, when RamManagerDxe returns.  Still the only writer of
 // 0xC0000A00..0xC0000A8F.  SEC does not clear it (its clear ends at
@@ -172,7 +172,7 @@
 //   because a 2 MiB chunk's first page did not translate to Normal memory
 //   [29] page number (address >> 12) of the first sample still non-zero
 //   after  [30] CNTPCT at entry (low 32 bits)  [31] 0x600D0000 done.
-// 2026-12-11 (): grown from 0x80 to 0x90 (36 x u32; there was
+// 2026-12-11: grown from 0x80 to 0x90 (36 x u32; there was
 // no spare word, 0xC0000A80..0xC0000A8F was unused) for the cache clean
 // MemWipe.c does after the zeroing (CacheMaintenanceLib
 // WriteBackDataCacheRange over the zeroed chunks, so a reset right after
@@ -226,7 +226,7 @@
 // Dispatcher.c QheeEl2MemProtectScm (QHEE_EL2_MEMPROTECT_SCM): 'MPSC', 16 x
 // u32: [1] 0 issued / 1 returned, [2..9] x0..x3 (lo, hi), [10] function ID,
 // [15] OP8_REC_DONE.
-// 2026-12-11 (): the function moved to Op8El2Dxe MemProtect.c and
+// 2026-12-11: the function moved to Op8El2Dxe MemProtect.c and
 // runs when RamManagerDxe returns (early DXE) instead of at EBS; same format.
 //
 #define OP8_REC_MPSC_BASE                 0xC0001380ULL
@@ -276,7 +276,7 @@
 //
 // Pcie0Hold.c usbs_publish (outside this tree; build-desktop.py --usb-sid0):
 // 'USBS', 16 x u32.
-// 2026-12-11 (, plan step 8): Pcie0Hold.c includes this header
+// 2026-12-11 (plan step 8): Pcie0Hold.c includes this header
 // for the address and the tag (build-desktop.py --usb-sid0 adds
 // -I"$mu/Platforms/OnePlus/Op8Pkg/Include"); its object is byte-identical.
 //
@@ -407,7 +407,7 @@
 #define OP8_FB_BASE                       0x9C000000ULL
 #define OP8_FB_WIDTH                      1080U
 #define OP8_FB_HEIGHT                     2400U
-#define OP8_FB_SIZE                       0x02400000U    // the whole "Display Reserved" region (, MemWipe.c)
+#define OP8_FB_SIZE                       0x02400000U    // the whole "Display Reserved" region (MemWipe.c)
 //
 // Start of the red bar Op8SecEl2Vectors.S SecEl2SyncException paints on an
 // EL2 fault (60 rows of 800 px, 1080 px stride).  The recorder's comments
@@ -433,7 +433,7 @@
 #define OP8_STACK_SIZE                    0x00040000U
 
 //
-// MemoryMapLib.c regions the RAM wipe (Op8El2Dxe MemWipe.c, )
+// MemoryMapLib.c regions the RAM wipe (Op8El2Dxe MemWipe.c)
 // never touches, even if a descriptor of free memory overlapped them (none
 // is EfiConventionalMemory today; they are the safety list):
 //   OP8_FW_REGION       "FV Region" .. "Info Blk": FV, ABOOT FV, the UEFI FD

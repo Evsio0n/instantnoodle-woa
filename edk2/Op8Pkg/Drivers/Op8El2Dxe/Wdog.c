@@ -57,13 +57,13 @@
 // --el2-wdog=N still takes seconds): the record's second u32 is milliseconds
 // and its tag is 'WDG2'.
 //
-// (: the QHEE_EL2_WDOG_BITE_MS default is in Op8El2Config.h)
+// (the QHEE_EL2_WDOG_BITE_MS default is in Op8El2Config.h)
  #if QHEE_EL2_ARM_DLOAD && QHEE_EL2_WDOG_BITE_MS
   #error QHEE_EL2_ARM_DLOAD and QHEE_EL2_WDOG_BITE_MS share 0xC0001BC0
  #endif
 
 //
-// 開發記錄, RAM test only): QHEE_EL2_WDOG_NO_DLOAD
+// 2026-12-11 (RAM test only): QHEE_EL2_WDOG_NO_DLOAD
 // turns the bite above into a plain hardware reset.  QheeEl2WdogBite then
 // skips the download-mode cookie (the TCSR_BOOT_MISC_DETECT 0x10 IO write);
 // it still reads TCSR back and arms the watchdog exactly as before.  Without
@@ -80,7 +80,7 @@
 // TCSR_BOOT_MISC_DETECT already reads 0x10 (download mode) before this code runs, so
 // the bite still lands in 900E.
 //
-// (: the QHEE_EL2_WDOG_NO_DLOAD default is in Op8El2Config.h)
+// (the QHEE_EL2_WDOG_NO_DLOAD default is in Op8El2Config.h)
  #if QHEE_EL2_WDOG_NO_DLOAD && !(QHEE_EL2_WDOG_BITE_MS && QHEE_EL2_PON_BOOTLOADER)
   #error QHEE_EL2_WDOG_NO_DLOAD needs QHEE_EL2_WDOG_BITE_MS and QHEE_EL2_PON_BOOTLOADER (the plain reset must stop in fastboot)
  #endif
@@ -108,7 +108,7 @@ QheeEl2WdogBite (
   Tcsr   = 0;
   #if QHEE_EL2_WDOG_NO_DLOAD
   (VOID)Res;
-  Raw[0] = ~0ULL;                                                              // : no cookie, the bite is a plain hardware reset
+  Raw[0] = ~0ULL;                                                              // no cookie, the bite is a plain hardware reset
   #else
   Raw[0] = QheeScmFast (0xC2000502ULL, 2, QHEE_TCSR_BOOT_MISC, 0x10, &Res);   // IO write TCSR_BOOT_MISC_DETECT
   #endif

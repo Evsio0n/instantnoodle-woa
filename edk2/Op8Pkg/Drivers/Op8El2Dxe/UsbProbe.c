@@ -72,7 +72,7 @@
 // variants only, with --el2-wdog, not with --hv-serial) sets it in its staged
 // copy.
 //
-// (: the QHEE_EL2_USB_PROBE default is in Op8El2Config.h)
+// (the QHEE_EL2_USB_PROBE default is in Op8El2Config.h)
  #if QHEE_EL2_USB_PROBE && !QHEE_EL2_WDOG_BITE_MS
   #error QHEE_EL2_USB_PROBE needs QHEE_EL2_WDOG_BITE_MS (stage 0 arms the watchdog, and the bite is how the record is read)
  #endif

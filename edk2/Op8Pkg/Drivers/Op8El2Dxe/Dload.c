@@ -96,7 +96,7 @@
 //              PS_HOLD_RST_CTL and [31:24] CTL2 after
 //   0xC0001BC0 (not in QHE2): x0/x1 of INFO, of the arming call, of IO read
 //
-// (: the QHEE_EL2_ARM_DLOAD default is in Op8El2Config.h)
+// (the QHEE_EL2_ARM_DLOAD default is in Op8El2Config.h)
 // QHEE_TCSR_BOOT_MISC 0x01FD3000ULL: Op8El2Internal.h (Wdog.c uses it too)
 
  #if QHEE_EL2_ARM_DLOAD || QHEE_EL2_WDOG_BITE_MS
@@ -129,7 +129,7 @@ QheeScmFast (
 
  #if QHEE_EL2_ARM_DLOAD
 //
-// : DxeMain.c CalculateEfiHdrCrc (upstream DxeCore), which QheeEl2ArmDload
+// DxeMain.c CalculateEfiHdrCrc (upstream DxeCore), which QheeEl2ArmDload
 // used on gDxeCoreRT; the same steps on gRT (the same table).
 //
 STATIC

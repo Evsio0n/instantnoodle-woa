@@ -72,7 +72,7 @@
 // QHEE_EL2_DBG_UART stays 0 here; build-desktop.py --hv-serial (RAM variants
 // only, with --el2-wdog) sets it in its staged copy.
 //
-// (: the QHEE_EL2_DBG_UART default is in Op8El2Config.h)
+// (the QHEE_EL2_DBG_UART default is in Op8El2Config.h)
  #if QHEE_EL2_DBG_UART && !QHEE_EL2_WDOG_BITE_MS
   #error QHEE_EL2_DBG_UART needs QHEE_EL2_WDOG_BITE_MS (the way out if the SE stalls)
  #endif

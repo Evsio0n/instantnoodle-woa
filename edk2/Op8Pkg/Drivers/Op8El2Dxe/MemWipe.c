@@ -55,7 +55,7 @@
     OP8_RAMESP          the compressed RAM ESP (EspCodec.c expands it in BDS;
                         zeroing it would stop the RAM boot)
 
-  Cache clean (, 2026-12-11).  DC ZVA and STP write the zeros
+  Cache clean (2026-12-11).  DC ZVA and STP write the zeros
   into the data cache, not into DRAM.  While the 7 GiB stream through a few
   MiB of cache most lines are evicted (written back) on the way, but the
   last ones zeroed can still be dirty in L1/L2/L3 when the wipe returns.
@@ -102,7 +102,7 @@
 //
 #define WIPE_PASS_SAMPLE  0U                  // count, pick the sample pages
 #define WIPE_PASS_ZERO    1U                  // Op8ZeroRange
-#define WIPE_PASS_CLEAN   2U                  // : WriteBackDataCacheRange of what pass ZERO zeroed
+#define WIPE_PASS_CLEAN   2U                  // WriteBackDataCacheRange of what pass ZERO zeroed
 
 typedef struct {
   UINT64    Base;
@@ -483,7 +483,7 @@ Op8El2MemWipe (
   Op8RecordPut (WIPE_REC, 2, 5);
 
   //
-  // Pass 3 (): write the zeros back to DRAM.  The last lines
+  // Pass 3: write the zeros back to DRAM.  The last lines
   // zeroed can still be dirty in the data cache; a reset right after this
   // (bite, PMIC reset) would drop them and leave the old contents in DRAM.
   // CacheMaintenanceLib by VA (DC CVAC to the point of coherency) over the

@@ -27,7 +27,7 @@
 #include "Op8El2Internal.h"
 
 //
-// 2026-12-10 (開發記錄, 開發記錄): UEFI's own SID-0 route
+// 2026-12-10 (開發記錄): UEFI's own SID-0 route
 // (SMR 3 -> bank 4) is removed before EBS; re-create it here so the USB stream
 // (kernel debugging over USB) survives qcsmmu8250 setting USFCFG.
 // Iteration 11 (啟動工具 #2152) read in BDS: SMR 3 = 0x80000000 (SID 0, mask 0),
@@ -63,7 +63,7 @@
 // variants only, with --el2-wdog, not with --usb-sid0) sets it in its staged
 // copy.
 //
-// (: the QHEE_EL2_USB_SID0_ROUTE default is in Op8El2Config.h)
+// (the QHEE_EL2_USB_SID0_ROUTE default is in Op8El2Config.h)
  #if QHEE_EL2_USB_SID0_ROUTE && !QHEE_EL2_WDOG_BITE_MS
   #error QHEE_EL2_USB_SID0_ROUTE needs QHEE_EL2_WDOG_BITE_MS (it runs after the watchdog is armed, and the bite is how the record is read)
  #endif

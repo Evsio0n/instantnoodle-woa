@@ -116,7 +116,7 @@ QheeEl2SmmuPrepare (
     // Classification build: still install QHE2 so the boot can be classified.
     // The SMMU work below is EL2-only, so skip it.
     //
-    return;                                 // : Op8El2DxeEntryPoint then registers QHE2 (Qhe2.c)
+    return;                                 // Op8El2DxeEntryPoint then registers QHE2 (Qhe2.c)
   }
 
   Gr0 = (volatile UINT32 *)(UINTN)QHEE_SMMU_GR0;
@@ -282,7 +282,7 @@ QheeEl2SmmuHandoff (
   QheeSmmuClean (0xC0001B40ULL, 0xC0001BC0ULL);
 
   //
-  // : the calls that followed here (QheeEl2GpuSmmuRecord ...
+  // the calls that followed here (QheeEl2GpuSmmuRecord ...
   // QheeEl2PublishQhe2) are made by Op8El2Dxe.c's EbsLast callback right after
   // this function returns, in the same order and also at EL2 only.
   //
