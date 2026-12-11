@@ -20,6 +20,7 @@
 #define I16_FIELD(u, exp, main_item) \
     USAGE(u), 0x16, LOW16(-32767), 0x26, LOW16(32767), 0x55, exp, 0x75, 16, 0x95, 1, main_item
 #define BOOL_FIELD(u) USAGE(u), 0x15, 0, 0x25, 1, 0x55, 0, 0x75, 8, 0x95, 1, INPUT_VALUE
+#define BOOL_FEATURE(u) USAGE(u), 0x15, 0, 0x25, 1, 0x55, 0, 0x75, 8, 0x95, 1, FEATURE_VALUE
 #define INTERVAL USAGE(0x30e), 0x15, 0, 0x27, 255, 255, 255, 255, 0x55, 0, 0x75, 32, 0x95, 1, FEATURE_VALUE
 #define COMMON_FEATURES \
     SELECTOR(0x309, 0x830, 3, FEATURE_ARRAY), /* Connection */ \
@@ -37,10 +38,13 @@ static const UCHAR Desc[] = {
     PHYSICAL(1, 0x73), COMMON_FEATURES, SIGNED_FEATURES(0x452, 14),
         STATE_EVENT, I16_FIELD(0x453, 14, INPUT_VALUE), I16_FIELD(0x454, 14, INPUT_VALUE),
         I16_FIELD(0x455, 14, INPUT_VALUE), BOOL_FIELD(0x451), END,
+    /* Ambient light. 0x4E2 (auto-brightness preferred, always 1) closes the feature report: Microsoft's ALS guidelines
+       require it on the sensor that drives display auto-brightness. The input is illuminance only; colour
+       temperature and chromaticity are not declared because the producer has none, and a light sensor that declares
+       them is treated as colour-capable. Windows auto-brightness only followed the light once both held (2026-12-11). */
     PHYSICAL(2, 0x41), COMMON_FEATURES, U16_FIELD(0xe4d1, 10000, 14, FEATURE_VALUE),
-        U16_FIELD(0x24d1, 65535, 15, FEATURE_VALUE), U16_FIELD(0x34d1, 65535, 15, FEATURE_VALUE),
-        STATE_EVENT, U16_FIELD(0x4d1, 65535, 15, INPUT_VALUE), U16_FIELD(0x4d2, 65535, 0, INPUT_VALUE),
-        U16_FIELD(0x4d4, 65535, 12, INPUT_VALUE), U16_FIELD(0x4d5, 65535, 12, INPUT_VALUE), END,
+        U16_FIELD(0x24d1, 65535, 15, FEATURE_VALUE), U16_FIELD(0x34d1, 65535, 15, FEATURE_VALUE), BOOL_FEATURE(0x4e2),
+        STATE_EVENT, U16_FIELD(0x4d1, 65535, 15, INPUT_VALUE), END,
     PHYSICAL(3, 0x76), COMMON_FEATURES, SIGNED_FEATURES(0x456, 14),
         STATE_EVENT, I16_FIELD(0x457, 14, INPUT_VALUE), I16_FIELD(0x458, 14, INPUT_VALUE),
         I16_FIELD(0x459, 14, INPUT_VALUE), END,
