@@ -1,0 +1,40 @@
+##
+#  Copyright (c) 2011-2012, ARM Limited. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#  Op8SecLib: the OnePlus 8 PlatformSecLib instance (重構計畫,
+#  開發記錄, 2026-12-11).  PlatformSec.c, QheeEl2.c,
+#  PlatformRegisters.h, AArch64/PlatformHelper.S and AArch64/QheePayload.S
+#  were KonaPkg/Library/PlatformSecLib (shared by every Kona device), moved
+#  here unchanged; KonaPkg's PlatformSecLib is upstream again.  Only
+#  instantnoodle.dsc maps PlatformSecLib to this instance.
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = Op8SecLib
+  FILE_GUID                      = F34CE6DA-3155-4CB1-84B5-F3FC76BE43CF
+  MODULE_TYPE                    = SEC
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = PlatformSecLib
+
+[Sources]
+  PlatformSec.c
+  QheeEl2.c
+
+[Sources.AArch64]
+  AArch64/PlatformHelper.S
+  AArch64/QheePayload.S
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+  QcomPkg/QcomPkg.dec
+  Op8Pkg/Op8Pkg.dec
+
+[LibraryClasses]
+  IoLib
+  MemoryMapHelperLib
+  ArmSmmuDetachLib
+

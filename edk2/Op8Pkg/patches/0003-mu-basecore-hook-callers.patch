@@ -1,0 +1,208 @@
+diff --git a/EmbeddedPkg/Library/PrePiLib/PrePiLib.c b/EmbeddedPkg/Library/PrePiLib/PrePiLib.c
+index f50efc7..0e5ff65 100644
+--- a/EmbeddedPkg/Library/PrePiLib/PrePiLib.c
++++ b/EmbeddedPkg/Library/PrePiLib/PrePiLib.c
+@@ -7,6 +7,15 @@
+ **/
+ 
+ #include <PrePi.h>
++#include <Library/SecPlatformHookLib.h>
++
++//
++// DXE Core loading checkpoints (SecPlatformHookCheckpoint, group
++// SEC_HOOK_GROUP_DXE_LOAD; Silicium SecPlatformHookLib, default instance
++// does nothing).  The OnePlus 8 marker calls and their probe switch that were
++// here moved to its instance (Op8Pkg Op8SecHookLib, 2026-12-11), comments
++// included.
++//
+ 
+ //
+ // Hack to work in NT32
+@@ -131,12 +140,16 @@ LoadDxeCoreFromFfsFile (
+   VOID                  *Hob;
+   EFI_FV_FILE_INFO      FvFileInfo;
+ 
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_DXE_LOAD, 0);   // DXE loader entered
++
+   Status = FfsFindSectionDataWithHook (EFI_SECTION_PE32, NULL, FileHandle, &PeCoffImage, NULL);
+   if (EFI_ERROR (Status)) {
+     return Status;
+   }
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_DXE_LOAD, 1);   // DxeCore PE32 section found
+ 
+   Status = LoadPeCoffImage (PeCoffImage, &ImageAddress, &ImageSize, &EntryPoint);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_DXE_LOAD, 2);   // DxeCore relocated and loaded
+   // For NT32 Debug  Status = SecWinNtPeiLoadFile (PeCoffImage, &ImageAddress, &ImageSize, &EntryPoint);
+   ASSERT_EFI_ERROR (Status);
+ 
+@@ -150,10 +163,13 @@ LoadDxeCoreFromFfsFile (
+ 
+   DEBUG ((DEBUG_INFO | DEBUG_LOAD, "Loading DxeCore at 0x%10p EntryPoint=0x%10p\n", (VOID *)(UINTN)ImageAddress, (VOID *)(UINTN)EntryPoint));
+ 
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_DXE_LOAD, 3);   // Module HOB built
++
+   Hob = GetHobList ();
+   if (StackSize == 0) {
+     // User the current stack
+ 
++    SecPlatformHookCheckpoint (SEC_HOOK_GROUP_DXE_LOAD, 4);   // about to call DxeCore entry
+     ((DXE_CORE_ENTRY_POINT)(UINTN)EntryPoint)(Hob);
+   } else {
+     //
+@@ -174,6 +190,7 @@ LoadDxeCoreFromFfsFile (
+     //
+     UpdateStackHob ((EFI_PHYSICAL_ADDRESS)(UINTN)BaseOfStack, StackSize);
+ 
++    SecPlatformHookCheckpoint (SEC_HOOK_GROUP_DXE_LOAD, 4);   // about to switch stack into DxeCore
+     SwitchStack (
+       (SWITCH_STACK_ENTRY_POINT)(UINTN)EntryPoint,
+       Hob,
+diff --git a/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf b/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
+index 090bfe8..91f47b6 100644
+--- a/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
++++ b/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
+@@ -35,6 +35,7 @@
+   MdePkg/MdePkg.dec
+   EmbeddedPkg/EmbeddedPkg.dec
+   MdeModulePkg/MdeModulePkg.dec
++  SiliciumPkg/SiliciumPkg.dec
+ 
+ [LibraryClasses]
+   BaseLib
+@@ -49,6 +50,7 @@
+   TimerLib
+   PerformanceLib
+   HobLib
++  SecPlatformHookLib
+ 
+ [Guids]
+   gEfiMemoryTypeInformationGuid
+diff --git a/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c b/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
+index 7d81c58..89431e9 100644
+--- a/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
++++ b/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
+@@ -30,6 +30,17 @@
+ #include <Library/DebugLib.h>
+ #include <Library/HobLib.h>
+ #include "ArmMmuLibInternal.h"
++#include <Library/SecPlatformHookLib.h>
++
++//
++// Progress word and records for after-the-fact reads (Silicium
++// SecPlatformHookLib; the default instance does nothing).  This library also
++// runs in DXE drivers (ArmCpuDxe, RamManagerDxe), so the instance must work
++// there too.  The OnePlus 8 stores and their probe switch that were here moved
++// to its instance (Op8Pkg Op8SecHookLib, 2026-12-11), comments included.
++//
++#define QMMUTRACE(v)  SecPlatformHookTrace ((UINT64)(v))
++
+ 
+ STATIC  ARM_REPLACE_LIVE_TRANSLATION_ENTRY  mReplaceLiveEntryFunc = ArmReplaceLiveTranslationEntry;
+ 
+@@ -323,6 +334,13 @@ UpdateRegionMappingRecursive (
+ 
+   for ( ; RegionStart < RegionEnd; RegionStart = BlockEnd) {
+     BlockEnd = MIN (RegionEnd, (RegionStart | BlockMask) + 1);
++
++    //
++    // Progress record: if this recursive fill never returns, the last values
++    // here identify the exact level and address range it is spinning on.
++    // Written uncached so they survive regardless of MMU/cache state.
++    //
++    SecPlatformHookRecord (SEC_HOOK_RECORD_MMU_BLOCK, (UINT64)(UINTN)Level, RegionStart, RegionEnd, BlockEnd);
+     Entry    = &PageTable[(RegionStart >> (64 - BlockShift)) & (TT_ENTRY_COUNT - 1)];
+ 
+     //
+@@ -724,6 +742,7 @@ ArmConfigureMmu (
+   UINTN       RootTableEntryCount;
+   UINT64      TCR;
+   EFI_STATUS  Status;
++  UINTN       DbgIter;
+ 
+   ASSERT (ArmReadCurrentEL () < AARCH64_EL3);
+   if (ArmReadCurrentEL () == AARCH64_EL3) {
+@@ -827,9 +846,13 @@ ArmConfigureMmu (
+          TCR_RGN_OUTER_WRITE_BACK_ALLOC |
+          TCR_RGN_INNER_WRITE_BACK_ALLOC;
+ 
++  QMMUTRACE (0x50);
++
+   // Set TCR
+   ArmSetTCR (TCR);
+ 
++  QMMUTRACE (0x51);
++
+   // Allocate pages for translation table
+   TranslationTable = AllocatePages (1);
+   if (TranslationTable == NULL) {
+@@ -857,7 +880,14 @@ ArmConfigureMmu (
+ 
+   ZeroMem (TranslationTable, RootTableEntryCount * sizeof (UINT64));
+ 
++  QMMUTRACE (0x52);
++  DbgIter = 0;
++
+   while (MemoryTable->Length != 0) {
++    SecPlatformHookRecord (SEC_HOOK_RECORD_MMU_REGION, MemoryTable->PhysicalBase, MemoryTable->Length, 0, 0);
++    QMMUTRACE (0x1000 + DbgIter);
++    DbgIter++;
++
+     Status = FillTranslationTable (TranslationTable, MemoryTable, ArmLpa2Enabled ());
+     if (EFI_ERROR (Status)) {
+       goto FreeTranslationTable;
+@@ -889,13 +919,17 @@ ArmConfigureMmu (
+     ArmSetTTBR0 (TranslationTable);
+   }
+ 
++  QMMUTRACE (0x53);
++
+   if (!ArmMmuEnabled ()) {
+     ArmDisableAlignmentCheck ();
+     ArmEnableStackAlignmentCheck ();
+     ArmEnableInstructionCache ();
+     ArmEnableDataCache ();
+ 
++    QMMUTRACE (0x54);
+     ArmEnableMmu ();
++    QMMUTRACE (0x55);
+   }
+ 
+   return EFI_SUCCESS;
+diff --git a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
+index ab32d45..3ed2c63 100644
+--- a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
++++ b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
+@@ -24,12 +24,14 @@
+ [Packages]
+   MdePkg/MdePkg.dec
+   UefiCpuPkg/UefiCpuPkg.dec
++  SiliciumPkg/SiliciumPkg.dec
+ 
+ [LibraryClasses]
+   ArmLib
+   CacheMaintenanceLib
+   HobLib
+   MemoryAllocationLib
++  SecPlatformHookLib
+ 
+ [Guids]
+   gArmMmuReplaceLiveTranslationEntryFuncGuid
+diff --git a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf
+index ae7dbe9..15d3c76 100644
+--- a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf
++++ b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf
+@@ -25,12 +25,14 @@
+ [Packages]
+   MdePkg/MdePkg.dec
+   UefiCpuPkg/UefiCpuPkg.dec
++  SiliciumPkg/SiliciumPkg.dec
+ 
+ [LibraryClasses]
+   ArmLib
+   CacheMaintenanceLib
+   HobLib
+   MemoryAllocationLib
++  SecPlatformHookLib
+ 
+ [Guids]
+   gArmMmuReplaceLiveTranslationEntryFuncGuid

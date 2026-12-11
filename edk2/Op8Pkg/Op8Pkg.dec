@@ -1,0 +1,58 @@
+## @file
+#  Op8Pkg: OnePlus 8 (instantnoodle, SM8250) EL2 code kept out of the edk2/Mu
+#  core.  See work/重構計畫).
+#
+#  Only instantnoodle.dsc includes Op8Pkg.dsc.inc.
+#
+#  2026-12-11 (開發記錄): README.md describes the package.
+#  Checked against every module and header of the package: the include path,
+#  the library class, the GUID and the protocol below are all the modules take
+#  from this DEC (no PCDs).  What they use from other packages is noted in the
+#  section it belongs to.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  DEC_SPECIFICATION              = 0x00010005
+  PACKAGE_NAME                   = Op8Pkg
+  PACKAGE_GUID                   = BEBE6A67-3BBA-4C04-9902-BB3E2ED532AC
+  PACKAGE_VERSION                = 0.1
+
+[Includes]
+  ## Public headers:
+  #    Op8Records.h               fixed DRAM records: addresses, sizes, tags (C; the "asm" values also for .S)
+  #    Op8El2Config.h             QHEE_EL2_* switch defaults and their exclusions
+  #    Op8Hob.h                   SEC -> DXE HOB layout (gOp8HobGuid)
+  #    Library/Op8Lib.h           the Op8Lib class
+  #    Protocol/Op8DxeCoreHook.h  the DxeCore hook protocol (gOp8DxeCoreHookProtocolGuid)
+  #  Module-private headers stay next to their sources (Op8El2Internal.h,
+  #  Op8SecHookInternal.h, PlatformRegisters.h).  Outside the tree,
+  #  build-desktop.py --usb-sid0 puts this directory on the compile line of
+  #  Pcie0Hold.c (Op8Records.h only, ).
+  Include
+
+[LibraryClasses]
+  ##  @libraryclass  SMC helper, EL check, fixed DRAM record writes, range zeroing.
+  Op8Lib|Include/Library/Op8Lib.h
+  #  The other two libraries are instances of SiliciumPkg classes and are not
+  #  declared here: Op8SecLib = PlatformSecLib (SiliciumPkg
+  #  Include/Library/PlatformSecLib.h), Op8SecHookLib = SecPlatformHookLib
+  #  (SiliciumPkg Include/Library/SecPlatformHookLib.h).  instantnoodle.dsc
+  #  maps both.
+
+[Guids]
+  ## SEC -> DXE data (Include/Op8Hob.h); defined only, nothing builds it yet.
+  gOp8HobGuid                    = { 0xb1ad78b6, 0x6154, 0x47b2, { 0xb9, 0x93, 0x48, 0x21, 0x0b, 0x5d, 0x00, 0xf6 } }
+  #  GUIDs Op8El2Dxe keeps as local constants (moved with the code, not taken
+  #  from a DEC): Qhe2.c mQheeAcpiTableProtocolGuid (= MdePkg
+  #  gEfiAcpiTableProtocolGuid) and mQheeAcpi20TableGuid (= MdePkg
+  #  gEfiAcpi20TableGuid); Op8El2Dxe.c mOp8RamManagerDxeFile (RamManagerDxe's
+  #  FILE_GUID F4C010C0-96F1-4B49-BFDA-E982B807F44E, compared, not located).
+
+[Protocols]
+  ## DxeCore -> Op8El2Dxe call-outs (Include/Protocol/Op8DxeCoreHook.h).
+  #  Dispatcher.c repeats this GUID locally (no DEC/INF change in the core).
+  gOp8DxeCoreHookProtocolGuid    = { 0x9658cec9, 0xe689, 0x44e4, { 0x96, 0xeb, 0x53, 0x2d, 0xcd, 0xf2, 0x4e, 0x7a } }
+  #  Produced by Op8El2Dxe (Op8El2Dxe.inf [Protocols], at EL1 and EL2 since
+  #  ); located by Dispatcher.c Op8CoreHook (mOp8CoreHookGuid).

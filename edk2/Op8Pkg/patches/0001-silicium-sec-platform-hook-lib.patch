@@ -1,0 +1,575 @@
+diff --git a/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPei.c b/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPei.c
+index 0e685f4..67c0eae 100644
+--- a/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPei.c
++++ b/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPei.c
+@@ -11,6 +11,7 @@
+ #include <Library/MemoryMapHelperLib.h>
+ #include <Library/PrintLib.h>
+ #include <Library/HobLib.h>
++#include <Library/SecPlatformHookLib.h>
+ 
+ #include <Protocol/EFIKernelInterface.h>
+ 
+@@ -19,6 +20,14 @@
+ 
+ #include "PlatformPei.h"
+ 
++//
++// PlatformPeim checkpoints (SecPlatformHookCheckpoint, group
++// SEC_HOOK_GROUP_PLATFORM_PEIM): 0 = entry, 1 = BuildFvHob, 2 =
++// GetXblHobAddresses, 3 = BuildXblHobs.  The OnePlus 8 marker calls and their
++// probe switch that were here moved to its SecPlatformHookLib instance
++// (Op8Pkg Op8SecHookLib, 2026-12-11), comments included.
++//
++
+ //
+ // Shim Library Loader
+ //
+@@ -129,14 +138,19 @@ PlatformPeim ()
+   EFI_PHYSICAL_ADDRESS SchedulerInterfaceAddr = 0;
+   EFI_PHYSICAL_ADDRESS DtbExtensionAddr       = 0;
+ 
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_PLATFORM_PEIM, 0);   // PlatformPeim entered
++
+   // Build FV HOB
+   BuildFvHob (PcdGet64 (PcdFvBaseAddress), PcdGet32 (PcdFvSize));
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_PLATFORM_PEIM, 1);   // BuildFvHob done
+ 
+   // Get XBL HOB Addresses
+   GetXblHobAddresses (&SchedulerInterfaceAddr, &DtbExtensionAddr);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_PLATFORM_PEIM, 2);   // GetXblHobAddresses done
+ 
+   // Build XBL HOBs
+   BuildXblHobs (SchedulerInterfaceAddr, DtbExtensionAddr);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_PLATFORM_PEIM, 3);   // BuildXblHobs done
+ 
+   return EFI_SUCCESS;
+ }
+diff --git a/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPeiLib.inf b/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPeiLib.inf
+index 0c4084c..2d519c3 100644
+--- a/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPeiLib.inf
++++ b/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/PlatformPeiLib.inf
+@@ -36,6 +36,7 @@
+   SerialPortLib
+   PrintLib
+   HobLib
++  SecPlatformHookLib
+ 
+ [FixedPcd]
+   gArmTokenSpaceGuid.PcdFvBaseAddress
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPei.c b/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPei.c
+index 035254a..2c7d0a0 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPei.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPei.c
+@@ -10,6 +10,15 @@
+ #include <Library/MemoryMapLib.h>
+ #include <Library/DebugLib.h>
+ #include <Library/HobLib.h>
++#include <Library/SecPlatformHookLib.h>
++
++//
++// Progress word for after-the-fact reads (SecPlatformHookTrace).  QTRACE used
++// to be a raw store to the OnePlus 8 trace word here; the store is now in that
++// platform's SecPlatformHookLib instance (Op8SecHookLib, 2026-12-11).
++//
++#define QTRACE(v)  SecPlatformHookTrace ((UINT64)(v))
++
+ 
+ VOID
+ BuildMemoryTypeInformationHob ();
+@@ -51,8 +60,12 @@ ValidateMemoryMap (
+ 
+   // Sort Memory Regions
+   PerformQuickSort (MemoryDescriptor, MemoryDescriptorCount, sizeof (EFI_MEMORY_REGION_DESCRIPTOR), CompareMemoryRegions);
++  SecPlatformHookRecord (SEC_HOOK_RECORD_MEMMAP_SORTED, (UINT64)MemoryDescriptorCount, (UINT64)(UINTN)MemoryDescriptor, (UINT64)MemoryDescriptor[0].Address, 0);
++  QTRACE (0x41);
+ 
+   // Go thru each Memory Region
++  QTRACE (0x50);
++
+   for (UINT8 i = 0; i < MemoryDescriptorCount - 1; i++) {
+     // Get Current & Next Memory Region
+     EFI_MEMORY_REGION_DESCRIPTOR *CurrentRegion = &MemoryDescriptor[i];
+@@ -61,12 +74,16 @@ ValidateMemoryMap (
+     // Calculate Current End Address
+     EFI_PHYSICAL_ADDRESS EndAddress = CurrentRegion->Address + CurrentRegion->Length;
+ 
++    // Record progress before any early-out so the dump always shows the index.
++    QTRACE (0x300 + i);
++
+     // Skip Register Regions
+     if (CurrentRegion->Address < FixedPcdGet64 (PcdSystemMemoryBase)) {
+       continue;
+     }
+ 
+     // Check for Overlap
++    SecPlatformHookRecord (SEC_HOOK_RECORD_MEMMAP_PAIR, CurrentRegion->Address, CurrentRegion->Length, NextRegion->Address, NextRegion->Length);
+     if (EndAddress > NextRegion->Address) {
+       DEBUG ((EFI_D_ERROR, "\"%a\" (0x%llx) and \"%a\" (0x%llx) Overlap!\n", CurrentRegion->Name, CurrentRegion->Address, NextRegion->Name, NextRegion->Address));
+ 
+@@ -76,7 +93,10 @@ ValidateMemoryMap (
+   }
+ 
+   // Check Memory Map State
++  QTRACE (0x42);
+   if (IsInvalid) {
++    QTRACE (0xBAD1);
++    SecPlatformHookRecord (SEC_HOOK_RECORD_MEMMAP_INVALID, 0, 0, 0, 0);
+     CpuDeadLoop ();
+   }
+ }
+@@ -106,25 +126,40 @@ MemoryPeim (
+   IN UINT64               UefiMemorySize)
+ {
+   EFI_STATUS                    Status                                              = EFI_SUCCESS;
+-  ARM_MEMORY_REGION_DESCRIPTOR  MemoryTable[MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT] = {0};
++  ARM_MEMORY_REGION_DESCRIPTOR  MemoryTable[MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT];
+   EFI_MEMORY_REGION_DESCRIPTOR *MemoryDescriptor                                    = NULL;
+   VOID                         *TranslationTableBase                                = NULL;
+   UINTN                         TranslationTableSize                                = 0;
+   UINT8                         MemoryDescriptorCount                               = 0;
+   UINTN                         Index                                               = 0;
+ 
++  // Explicitly zero the table: at EL2 the "= {0}" stack initializer is not
++  // reliable here, and ArmConfigureMmu's while (Length != 0) loop depends on a
++  // zero terminator being present.
++  for (UINTN Z = 0; Z < MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT; Z++) {
++    MemoryTable[Z].PhysicalBase = 0;
++    MemoryTable[Z].VirtualBase  = 0;
++    MemoryTable[Z].Length       = 0;
++    MemoryTable[Z].Attributes   = 0;
++  }
++
+   // Show Entry Message
+   DEBUG ((EFI_D_WARN, "MMU In\r"));
+ 
++  QTRACE (0x30);
++
+   // Get Memory Map
+   GetMemoryMap (&MemoryDescriptor, &MemoryDescriptorCount);
++  QTRACE (0x31);
+ 
+   // Validate Memory Map
+   ValidateMemoryMap (MemoryDescriptor, MemoryDescriptorCount);
++  QTRACE (0x32);
+ 
+   // Go thru each Memory Region
+   for (UINT8 i = 0; i < MemoryDescriptorCount; i++) {
+     // Add HOB
++    QTRACE (0x100 + i);
+     AddHob (MemoryDescriptor[i]);
+ 
+     // Verify Memory Region HOB Option
+@@ -132,6 +167,23 @@ MemoryPeim (
+       continue;
+     }
+ 
++    // Speed: SEC only needs the memory regions mapped.  Device/register regions
++    // (AddDev / MMAP_IO) require fine-grained page mappings which are very slow
++    // with the caches off, and the watchdog fires before the table is finished.
++    // They are still added as HOBs so DXE maps them later.
++    //
++    // v206 (2026-12-09): no longer skipped.  Nothing in DXE maps these later --
++    // the HOBs only reach the GCD -- so every MMIO access in DXE at EL2 took a
++    // translation fault into the DXE default handler and CpuDeadLoop (v204: the
++    // first APSS_WDT write in CoreDispatcher never completed, no driver ran).
++    // The speed argument is gone too: the "13 s watchdog" was the payload's own
++    // fault, and the payload now enters SEC with the EL2 MMU
++    // and caches on.
++    //
++    if (FALSE && (MemoryDescriptor[i].HobOption == AddDev)) {
++      continue;
++    }
++
+     // Save Attributes
+     MemoryTable[Index].PhysicalBase = MemoryDescriptor[i].Address;
+     MemoryTable[Index].VirtualBase  = MemoryDescriptor[i].Address;
+@@ -142,6 +194,8 @@ MemoryPeim (
+     Index++;
+   }
+ 
++  QTRACE (0x33);
++
+   // Configure MMU
+   Status = ArmConfigureMmu (MemoryTable, &TranslationTableBase, &TranslationTableSize);
+   if (EFI_ERROR (Status)) {
+@@ -149,10 +203,14 @@ MemoryPeim (
+     return Status;
+   }
+ 
++  QTRACE (0x34);
++
+   // Build Memory Type Info HOB
+   if (FeaturePcdGet (PcdPrePiProduceMemoryTypeInformationHob)) {
+     BuildMemoryTypeInformationHob ();
+   }
+ 
++  QTRACE (0x35);
++
+   return EFI_SUCCESS;
+ }
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf b/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf
+index 0ddd88c..e477c6d 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf
++++ b/Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPeiLib.inf
+@@ -30,6 +30,7 @@
+   MemoryMapLib
+   DebugLib
+   HobLib
++  SecPlatformHookLib
+ 
+ [FeaturePcd]
+   gEmbeddedTokenSpaceGuid.PcdPrePiProduceMemoryTypeInformationHob
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c
+index deb5647..cf513af 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c
++++ b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c
+@@ -5,6 +5,7 @@
+ 
+ #include <Library/PrintLib.h>
+ #include <Library/SerialPortLib.h>
++#include <Library/SecPlatformHookLib.h>
+ 
+ #include "Sec.h"
+ 
+@@ -16,6 +17,14 @@ SecCommonExceptionEntry (
+   CHAR8 Buffer[100];
+   UINTN CharCount;
+ 
++  //
++  // Platform hook first, before the message: a platform that records the
++  // exception for an after-the-fact read (the OnePlus 8 writes ESR/FAR/SPSR
++  // and CurrentEL to fixed DRAM, Op8SecHookLib, moved from here 2026-12-11)
++  // does it while the state is still intact.
++  //
++  SecPlatformHookException (Type, LR);
++
+   // Set Exception Message
+   switch (Type) {
+     case EXCEPT_AARCH64_SYNCHRONOUS_EXCEPTIONS:
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S
+index 053012d..8485127 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S
++++ b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S
+@@ -13,34 +13,71 @@
+ .set HCR_FIQ_BIT,    (1 << 3)
+ .set HCR_IRQ_BIT,    (1 << 4)
+ .set HCR_SERROR_BIT, (1 << 5)
++.set HCR_TGE_BIT,    (1 << 27)
++.set HCR_RW_BIT,     (1 << 31)
++
++//
++// SCTLR_EL2 with the architectural RES1 bits kept, MMU/caches off and WXN=0.
++// Writing xzr here (the old code) cleared the RES1 bits, which is
++// CONSTRAINED UNPREDICTABLE on Cortex-A77 and poisons the later
++// read-modify-write in ArmEnableMmu().
++//
++.set SCTLR_EL2_INIT, 0x30C50830
+ 
+ ASM_FUNC (SetupExceptionLevel1)
+   // Re-Configure Access Control
+   mov   x0, #CPACR_DEFAULT
+   b     ASM_PFX (ArmWriteCpacr)
+ 
++//
++// Why this EL2 set-up stays here in SiliciumPkg (2026-12-11):
++// step 4, when the OnePlus 8 EL2 code moved to Op8Pkg): _ModuleEntryPoint calls
++// it before there is a stack, so no library hook could take its place, and
++// nothing in it belongs to one platform.  Keeping the SCTLR_EL2 RES1 bits, a
++// plain RW|TGE|AMO|IMO|FMO HCR_EL2 and cleared virtualization registers is what
++// any firmware entered at EL2 needs when an earlier stage (a hypervisor such as
++// the OnePlus 8 QHEE takeover, or a boot loader) left EL2 state behind.  The
++// platform-specific EL2 pieces (the recording vector table, the takeover) are
++// in the platform's SecPlatformHookLib / PlatformSecLib instances.
++//
+ ASM_FUNC (SetupExceptionLevel2)
+-  // Clear SCTRL_EL2
+-  msr   sctlr_el2, xzr
++  // SCTLR_EL2: RES1 bits, M=0, C=0, I=0, WXN=0.
++  // M MUST be 0 here: ArmConfigureMmu() branches on ArmMmuEnabled().  With M=1
++  // it skips ArmEnableMmu() but still swaps TTBR0_EL2 to the brand-new table,
++  // which silently hangs because the new table does not yet cover the live PC.
++  movz  x0, #(SCTLR_EL2_INIT & 0xFFFF)
++  movk  x0, #((SCTLR_EL2_INIT >> 16) & 0xFFFF), lsl #16
++  movk  x0, #((SCTLR_EL2_INIT >> 32) & 0xFFFF), lsl #32
++  msr   sctlr_el2, x0
++  isb
+ 
+-  // Get current Hypervisor Configuration
+-  mrs   x0, hcr_el2
++  // HCR_EL2: RW | TGE | AMO | IMO | FMO, with QHEE's VM/TSC/TVM bits gone.
++  movz  x0, #(HCR_FIQ_BIT | HCR_IRQ_BIT | HCR_SERROR_BIT)
++  movk  x0, #((HCR_TGE_BIT | HCR_RW_BIT) >> 16), lsl #16
++  msr   hcr_el2, x0
++  isb
+ 
+-  // Redirect Interrupts to EL2
+-  orr   x0, x0, #HCR_FIQ_BIT
+-  orr   x0, x0, #HCR_IRQ_BIT
+-  orr   x0, x0, #HCR_SERROR_BIT
++  // Clear the virtualization state QHEE left behind.
++  msr   hstr_el2, xzr
++  msr   vttbr_el2, xzr
++  msr   vtcr_el2, xzr
++  msr   cntvoff_el2, xzr
++  msr   cnthp_ctl_el2, xzr
++  msr   ich_hcr_el2, xzr
+ 
+-  // Write new Hypervisor Configuration
+-  msr   hcr_el2, x0
++  // Allow physical timer/counter access from EL1 (upstream ArchPrePi.c).
++  mov   x0, #3                       // CNTHCTL_EL2_EL1PCTEN | CNTHCTL_EL2_EL1PCEN
++  msr   cnthctl_el2, x0
+ 
+-  // Setup EL1 Exceptions
++  // Setup EL1 Exceptions if E2H
++  mrs   x0, hcr_el2
+   tst   x0, #ARM_HCR_E2H
+   b.ne  SetupExceptionLevel1
+ 
+-  // Enable Architectural Features
++  // Enable Architectural Features (TFP=0)
+   mov   x0, #AARCH64_CPTR_DEFAULT
+   msr   cptr_el2, x0
++  isb
+ 
+   ret
+ 
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S
+index 0c05ffa..6bcc8bc 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S
++++ b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S
+@@ -13,6 +13,31 @@
+ .set CTRL_SPAN_BIT, BIT23
+ 
+ ASM_FUNC (_ModuleEntryPoint)
++#if defined(QHEE_PROBE_MARKS) && QHEE_PROBE_MARKS
++  //
++  // Probe-only: records that the firmware entry point was reached, and, when the
++  // takeover re-entered us at EL2, leaves a cleaned marker before continuing.
++  // This writes into what becomes the DXE heap, so it stays out of normal builds.
++  //
++  movz  x9, #0xB2C0, lsl #16
++  movk  x9, #0x1100
++  movz  x10, #0xAA55
++  str   x10, [x9]
++
++  mrs   x9, currentel
++  lsr   x9, x9, #2
++  and   x9, x9, #3
++  cmp   x9, #2
++  b.ne  1f
++  movz  x9, #0xB2C0, lsl #16
++  movk  x9, #0x1100
++  movz  x10, #0xAA55
++  str   x10, [x9]
++  dc    civac, x9
++  dsb   sy
++1:
++#endif
++
+   // Do Platform Specific Initialization
+   bl    ASM_PFX (PlatformAssemblyInitialize)
+ 
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
+index 8d586b3..31223b2 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
++++ b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
+@@ -15,9 +15,20 @@
+ #include <Library/MemoryMapHelperLib.h>
+ #include <Library/TimerLib.h>
+ #include <Library/HobLib.h>
++#include <Library/SecPlatformHookLib.h>
+ 
+ #include "Sec.h"
+ 
++//
++// Platform call-outs (SecPlatformHook*, Include/Library/SecPlatformHookLib.h):
++// progress words, checkpoints and records for platforms that read them after
++// the fact.  The default instance (SiliciumNullPkg SecPlatformHookLibNull) does
++// nothing.  The OnePlus 8 EL2 instrumentation that used to be written straight
++// from this file (record clear, epoch and pass words, marker rows, the probe
++// watchdog, the DXE heap invalidate, VBAR_EL2) is in its instance,
++// Op8Pkg/Library/Op8SecHookLib, with its comments (2026-12-11).
++//
++
+ #ifndef MDEPKG_NDEBUG
+ STATIC
+ VOID
+@@ -58,9 +69,14 @@ InitializeMemory (VOID)
+   EFI_MEMORY_REGION_DESCRIPTOR  UefiMemoryRegion;
+   EFI_HOB_HANDOFF_INFO_TABLE   *HobList;
+ 
++  SecPlatformHookTrace (0x20);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_INIT_MEMORY, 0);   // InitializeMemory entered
++
+   // Locate "DXE Heap" Memory Region
+   LocateMemoryRegionByName ("DXE Heap", &UefiMemoryRegion);
+   LocateMemoryRegionByName ("DXE_Heap", &UefiMemoryRegion);
++  SecPlatformHookTrace (0x21);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_INIT_MEMORY, 1);   // DXE Heap located
+ 
+   // Save UEFI Memory Details
+   UINTN UefiMemoryBase = UefiMemoryRegion.Address;
+@@ -74,16 +90,24 @@ InitializeMemory (VOID)
+ 
+   // Initialize HOB List
+   HobList = HobConstructor ((VOID *)UefiMemoryBase, UefiMemorySize, (VOID *)UefiMemoryBase, (VOID *)(UefiMemoryBase + UefiMemorySize));
++  SecPlatformHookTrace (0x22);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_INIT_MEMORY, 2);   // HobConstructor done
+   PrePeiSetHobList (HobList);
++  SecPlatformHookTrace (0x23);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_INIT_MEMORY, 3);   // HobList published
+ 
+   // Initialize MMU & Memory HOBs
+   Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);
++  SecPlatformHookTrace (0x24);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_INIT_MEMORY, 4);   // MemoryPeim done (MMU up)
+   if (EFI_ERROR (Status)) {
+     return Status;
+   }
+ 
+   // Build Stack HOB
+   BuildStackHob (FixedPcdGet64 (PcdCPUCoresStackBase), FixedPcdGet32 (PcdCPUCorePrimaryStackSize));
++  SecPlatformHookTrace (0x25);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_INIT_MEMORY, 5);   // Stack HOB built
+ 
+   return EFI_SUCCESS;
+ }
+@@ -94,8 +118,15 @@ SecMain (VOID)
+ {
+   EFI_STATUS Status;
+ 
+-  // Do Platform Specific Initialization
++  SecPlatformHookTrace (0x10);
++  SecPlatformHookMainEntry ();   // SecMain entered
++
++  // Do Platform Specific Initialization (runs the EL1 -> EL2 handoff)
+   PlatformInitialize ();
++  SecPlatformHookTrace (0x11);
++
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 7);    // PlatformInitialize (incl. the handoff) returned
++
+ 
+ #ifndef MDEPKG_NDEBUG
+   // Initialize Serial Port
+@@ -114,26 +145,39 @@ SecMain (VOID)
+ 
+   // Initialize Memory
+   Status = InitializeMemory ();
++  SecPlatformHookTrace (0x12);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 8);    // InitializeMemory returned
++
+   if (EFI_ERROR (Status)) {
+     return;
+   }
+ 
+   // Build CPU HOB
++  SecPlatformHookTrace (0x13);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 9);
+   BuildCpuHob (ArmGetPhysicalAddressBits (), PcdGet8 (PcdPrePiCpuIoSize));
+ 
+   // Set the Boot Mode
++  SecPlatformHookTrace (0x14);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 10);
+   SetBootMode (BOOT_WITH_DEFAULT_SETTINGS);
+ 
+   // Initialize Platform HOBs
++  SecPlatformHookTrace (0x15);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 11);
+   Status = PlatformPeim ();
+   if (EFI_ERROR (Status)) {
+     return;
+   }
+ 
+   // Run Library Cconstructors
++  SecPlatformHookTrace (0x16);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 12);
+   ProcessLibraryConstructorList ();
+ 
+   // Decompress all FVs
++  SecPlatformHookTrace (0x17);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 13);
+   Status = DecompressFirstFv ();
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR, "Failed to Decompress FV! Status = %r\n", Status));
+@@ -141,33 +185,54 @@ SecMain (VOID)
+   }
+ 
+   // Load DXE Core
++  SecPlatformHookTrace (0x18);
++  SecPlatformHookCheckpoint (SEC_HOOK_GROUP_SEC_MAIN, 14);
+   Status = LoadDxeCoreFromFv (NULL, 0);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR, "Failed to Load DXE Core! Status = %r\n", Status));
+   }
++
+ }
+ 
++
+ VOID
+ SecEntry (VOID)
+ {
++  // Platform entry hook, before the caches are touched (record areas, boot
++  // markers).
++  SecPlatformHookEntry ();
++
+   // Disable Data Cache
+   ArmDisableDataCache ();
++  SecPlatformHookTrace (1);
+ 
+   // Invalidate Instruction Cache
+   ArmInvalidateInstructionCache ();
++  SecPlatformHookTrace (2);
+ 
+   // Enable Instruction Cache
+   ArmEnableInstructionCache ();
++  SecPlatformHookTrace (3);
+ 
+   // Invalidate Stack & UEFI FD D-Cache
+   InvalidateDataCacheRange ((VOID *)FixedPcdGet64 (PcdCPUCoresStackBase), FixedPcdGet32 (PcdCPUCorePrimaryStackSize));
++  SecPlatformHookTrace (4);
++
++  // Platform cache hook: ranges an earlier boot stage may have left stale
++  // lines for (for example the region the HOB list is built in).
++  SecPlatformHookCacheMaintenance ();
+   InvalidateDataCacheRange ((VOID *)FixedPcdGet64 (PcdFdBaseAddress),     FixedPcdGet32 (PcdFdSize));
++  SecPlatformHookTrace (5);
+ 
+   // Verify Exception Vector Table
+   ASSERT (((UINTN)SecVectorTable & ARM_VECTOR_TABLE_ALIGNMENT) == 0);
+ 
+   // Enable new Exception Vector Table
+   ArmWriteVBar ((UINTN)SecVectorTable);
++  SecPlatformHookTrace (6);
++
++  // Platform vector hook: a platform's own vectors for the EL SEC runs at.
++  SecPlatformHookExceptionVectors ();
+ 
+   // Enter Main SEC Function
+   SecMain ();
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/Sec.inf b/Silicon/Silicium/SiliciumPkg/Sec/Sec.inf
+index 79afd19..4f1c013 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/Sec.inf
++++ b/Silicon/Silicium/SiliciumPkg/Sec/Sec.inf
+@@ -37,6 +37,7 @@
+   DebugAgentLib
+   BaseMemoryLib
+   PlatformSecLib
++  SecPlatformHookLib
+   PrePiHobListPointerLib
+   CacheMaintenanceLib
+   MemoryMapHelperLib
+diff --git a/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc b/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc
+index 00ec09e..1dd8941 100644
+--- a/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc
++++ b/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc
+@@ -195,6 +195,8 @@
+   PlatformPeiLib|SiliciumNullPkg/Library/PlatformPeiLibNull/PlatformPeiLibNull.inf
+   PrePiLib|EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
+   PlatformSecLib|SiliciumNullPkg/Library/PlatformSecLibNull/PlatformSecLibNull.inf
++  # SEC call-outs (Include/Library/SecPlatformHookLib.h); also used by ArmMmuLib in DXE drivers.
++  SecPlatformHookLib|SiliciumNullPkg/Library/SecPlatformHookLibNull/SecPlatformHookLibNull.inf
+ 
+   #
+   # UEFI Libraries
