@@ -8,13 +8,13 @@
 | Hyper-V / VBS | Windows 以 Hyper-V 为根分区：`HypervisorPresent = True`、VBS status = 2 (running)、`vmms`/`vmcompute` 运行、8 个逻辑处理器；不挂调试器同样成立（2026-12-11），为开发机日用配置 | HVCI 等个别服务策略、`MEM_PROTECT` 交握的清记忆体路径 |
 | 内置存储 | 完整 Windows 使用内部 UFS 系统盘，storufs 已启动 | S4 恢复和长期压力测试 |
 | CPU | 任务管理器记录 1 插槽、8 核、8 逻辑处理器 | 每簇 DVFS、温控及持续性能 |
-| GPU / 显示 | Adreno 650 的 D3D11.1 离屏绘制通过，64×64 回读两种颜色各 2048 像素；桌面可显示；亮度滑杆 0–100 单调（GPU0 `BLCP`，2026-12-11） | D3D12、长时间负载、HDR；EL2 下使用驱动的非安全模式回退 |
-| 硬件视频解码 | 当前图形配置关闭独立 VIDEO 引擎 | Venus 固件、电源、视频 SMMU 和实际解码出帧 |
+| GPU / 显示 | Adreno 650 的 D3D11.1 离屏绘制通过，64×64 回读两种颜色各 2048 像素；D3D12 完成 24 帧绘制、运算与桌面 Present，像素和运算结果全部吻合；桌面可显示；亮度滑杆 0–100 单调（GPU0 `BLCP`，2026-12-11） | 长时间负载、HDR；EL2 下使用驱动的非安全模式回退 |
+| 硬件视频解码 | Venus 已启动；H.264 首帧与软解逐字节一致，Edge 中 H.264 走硬件解码（2026-12-07）；VP9 在 Edge 中目前为软件解码 | VP9/AV1 进入浏览器硬解、长时间播放 |
 | Wi-Fi | QCA6390，5 GHz 实网测速约 440 Mbps 下行、100 Mbps 上行；轮次 1313 | 其他频段、重连、板级 MAC 与睡眠恢复 |
 | 蓝牙 | 通过 Windows 蓝牙文件接收完成传输 | 音频、BLE 与电源转换 |
-| USB / OTG | 固件识别 USB 存储并读取文件 | Windows 主机端枚举和文件读写 |
-| Type-C PD | 电池图标能响应插拔 | PD 合同、协商电压与电流实测 |
-| 外接 DisplayPort | 设备树有 PHY 与 AUX 开关 | Alt Mode、链路训练与外屏出图 |
+| USB / OTG | Windows 经 OTG 枚举 U 盘并只读挂载，3 个文件哈希与电脑一致（USB 2.0，约 34 MB/s）；主机模式需手动切换 | 自动角色切换、写入、EL2 下验证 |
+| Type-C PD | 与 USB-C 转 HDMI 转接器协商 5 V / 900 mA 合同并进入 DP Alt Mode（Pin C），HPD 拉高；电池图标能响应插拔 | 充电方向的更高电压合同与电流实测 |
+| 外接 DisplayPort | Alt Mode 与 HPD 已建立，显示驱动收到热插拔并建立外接目标；DPCD AUX 没有回应，外屏尚未出图 | USB3/DP 共用 PHY 的通道模式与供电、AUX、链路训练与出图 |
 | I²C | SE11 的 GENI 事务在 Windows 完成；触摸有独立软件 I²C 路径 | 通用 Windows SPB 的逐控制器验证 |
 | 触摸与按键 | 内置触摸、音量及电源键事件在桌面实测 | 睡眠和唤醒回归 |
 | 振动 | SE11 上的 AW8697 返回 ID 0x97，波形 RAM 回读、播放短振与回待机通过 | 作为 Windows 应用反馈设备的集成 |
