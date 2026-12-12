@@ -1,0 +1,60 @@
+; op8pep.inf - OnePlus 8 (SM8250) platform extension plug-in, stage 1 (12-11).
+; Matches only ACPI\OP8P2519: the PEP0 _HID that the RAM test image uses (--pep-hid=OP8P2519). The daily
+; firmware keeps QCOM2519, so on the daily system no device matches and this package stays unused in the store.
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+; 1.0.2.0 (12-11): PEP_Wd.c joins the EL2 test image's APSS watchdog (pets only a watchdog that is on, 12 min at most)
+; 1.1.0.0 (12-11 stage 2): null owner of \_SB.GPU0/MMU0/MMU1 when PEP8.OP8A = 1 (PEP0 hidden); OwnDevices = 0 turns it off
+DriverVer=12/11/2026,1.1.0.0
+CatalogFile=op8pep.cat
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir=13
+
+[SourceDisksNames]
+1=%Disk%,,,
+
+[SourceDisksFiles]
+op8pep.sys=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0...26100
+
+[Models.NTarm64.10.0...26100]
+%Device%=Op8Pep,ACPI\OP8P2519
+
+[Op8Pep.NT]
+CopyFiles=Files
+
+[Files]
+op8pep.sys
+
+[Op8Pep.NT.Services]
+AddService=op8pep,0x00000002,Service
+
+[Service]
+DisplayName=%Device%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\op8pep.sys
+AddReg=Params
+
+[Params]
+HKR,Parameters,AcceptDevices,0x00010001,0
+HKR,Parameters,EvaluateStnd,0x00010001,1
+
+[Op8Pep.NT.Wdf]
+KmdfService=op8pep,Wdf
+
+[Wdf]
+KmdfLibraryVersion=1.15
+
+[Strings]
+Provider="IN2010 Board Support"
+Disk="IN2010 PEP"
+Device="OnePlus 8 platform extension plug-in (op8pep)"
