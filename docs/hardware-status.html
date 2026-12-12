@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IN2010 Hardware Status</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+  OnePlus 8 IN2010 Windows ARM64 hardware status, drawn as the layer stack it runs on.
+  This file is the source of the README picture: docs/images/hardware-status-{light,dark}.png are screenshots of it
+  (1200 px wide, device scale 2; open it with #light or #dark to force a theme). Keep each tile in step with
+  docs/hardware.md, which holds the evidence and the open items for every row.
+-->
+<style>
+  :root {
+    --bg: #f4f3ee; --panel: #fbfaf7; --fg: #1a1d1f; --muted: #5b6168; --line: #d8d5cb; --rail: #3d4bb8; --rail-tint: #e9ebf8;
+    --pass: #1d7448; --pass-tint: #e5f1ea; --pass-edge: #93c6aa;
+    --part: #8a5800; --part-tint: #faf0da; --part-edge: #dcb465;
+    --stuck: #ad3428; --stuck-tint: #fae6e2; --stuck-edge: #e09a8f;
+    --off: #575d64; --off-tint: #ebeae5; --off-edge: #bfbcb2;
+    --unv: #5b6168; --unv-edge: #a7a397;
+    --tz: #6b6658; --tz-tint: #ecebe4;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #0e1113; --panel: #14181b; --fg: #e6e8e9; --muted: #98a1a9; --line: #283036; --rail: #9aa6ff; --rail-tint: #191d33;
+    --pass: #72d39f; --pass-tint: #11241a; --pass-edge: #2d6847;
+    --part: #f1bb5f; --part-tint: #271f10; --part-edge: #765822;
+    --stuck: #f2897c; --stuck-tint: #2a1513; --stuck-edge: #7a3830;
+    --off: #a3abb2; --off-tint: #1a1e22; --off-edge: #3a4248;
+    --unv: #98a1a9; --unv-edge: #4b545c;
+    --tz: #b3ad9c; --tz-tint: #1b1a16; color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #0e1113; --panel: #14181b; --fg: #e6e8e9; --muted: #98a1a9; --line: #283036; --rail: #9aa6ff; --rail-tint: #191d33;
+    --pass: #72d39f; --pass-tint: #11241a; --pass-edge: #2d6847;
+    --part: #f1bb5f; --part-tint: #271f10; --part-edge: #765822;
+    --stuck: #f2897c; --stuck-tint: #2a1513; --stuck-edge: #7a3830;
+    --off: #a3abb2; --off-tint: #1a1e22; --off-edge: #3a4248;
+    --unv: #98a1a9; --unv-edge: #4b545c;
+    --tz: #b3ad9c; --tz-tint: #1b1a16; color-scheme: dark }
+
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 400 14px/1.4 Inter, "SF Pro Text", -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .sheet { max-width: 1200px; margin: 0 auto; box-sizing: border-box;
+    padding-block: 28px 24px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px));
+    display: grid; gap: 18px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+  .eyebrow { font: 600 11px/1.2 "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 6px 0 0; font: 700 28px/1.1 "Space Grotesk", Inter, system-ui, sans-serif; letter-spacing: -.01em; text-wrap: balance; }
+  .when { margin-top: 6px; color: var(--muted); font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--panel); font: 600 11px/1 "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .legend i { width: 9px; height: 9px; border-radius: 2px; }
+
+  .stack { display: grid; gap: 8px; }
+  .band { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+  .rail { border-left: 3px solid var(--line); padding: 6px 0 6px 10px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .rail b { font: 600 14px/1.15 "Space Grotesk", Inter, system-ui, sans-serif; }
+  .rail small { font: 600 10.5px/1.2 "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .band.el2 .rail { border-left-color: var(--rail); }
+  .band.el2 .rail small { color: var(--rail); }
+
+  .tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .t { min-width: 0; border-radius: 8px; border: 1px solid; padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .t b { font: 600 14.5px/1.15 "Space Grotesk", Inter, system-ui, sans-serif; color: var(--fg); }
+  .t em { font: 600 10px/1 "JetBrains Mono", ui-monospace, Menlo, monospace; font-style: normal; letter-spacing: .07em; text-transform: uppercase; }
+  .t span { font-size: 12px; line-height: 1.32; color: var(--muted); }
+  .t.wide { grid-column: span 3; } .t.w2 { grid-column: span 2; } .t.full { grid-column: 1 / -1; flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+  .t.full span { flex: 1 1 320px; }
+
+  .pass  { background: var(--pass-tint);  border-color: var(--pass-edge); }  .pass em  { color: var(--pass); }
+  .part  { background: var(--part-tint);  border-color: var(--part-edge); }  .part em  { color: var(--part); }
+  .stuck { background: var(--stuck-tint); border-color: var(--stuck-edge); } .stuck em { color: var(--stuck); }
+  .off   { background: var(--off-tint);   border-color: var(--off-edge); }   .off em   { color: var(--off); }
+  .unv   { background: transparent; border-style: dashed; border-color: var(--unv-edge); } .unv em { color: var(--unv); }
+  .tz    { background: repeating-linear-gradient(135deg, var(--tz-tint) 0 8px, transparent 8px 16px); border-color: var(--off-edge); } .tz em { color: var(--tz); }
+  .new::after { content: "new 12-11"; align-self: flex-start; margin-top: 2px; padding: 2px 6px; border-radius: 4px; background: var(--rail-tint); color: var(--rail);
+    font: 600 9.5px/1.2 "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: .05em; text-transform: uppercase; }
+  .t.full.new::after { margin-top: 0; align-self: center; }
+
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  footer code { font: 500 11.5px "JetBrains Mono", ui-monospace, Menlo, monospace; }
+
+  @media (max-width: 860px) {
+    .band { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .rail { flex-direction: row; align-items: baseline; gap: 10px; }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .t.wide, .t.w2 { grid-column: span 1; } .t.full { grid-column: 1 / -1; }
+  }
+</style>
+
+</head>
+<body>
+<main class="sheet">
+  <header>
+    <div>
+      <div class="eyebrow">OnePlus 8 · IN2010 · SM8250 · Windows 11 ARM64</div>
+      <h1>Hardware status by layer</h1>
+      <div class="when">Development phone, 2026-12-11 · daily image on <code>boot_a</code>: firmware at EL2, Windows under Hyper-V</div>
+    </div>
+    <div class="legend" aria-label="Legend">
+      <span><i style="background:var(--pass)"></i>Pass</span>
+      <span><i style="background:var(--part)"></i>Partial</span>
+      <span><i style="background:var(--stuck)"></i>Stuck</span>
+      <span><i style="background:var(--off)"></i>Off</span>
+      <span><i style="border:1px dashed var(--unv)"></i>Unverified</span>
+    </div>
+  </header>
+
+  <section class="stack">
+    <div class="band">
+      <div class="rail"><b>Features</b><small>EL0/EL1 · what you use</small></div>
+      <div class="tiles">
+        <div class="t pass"><b>Audio</b><em>Pass</em><span>Both speakers + main mic; plays at EL2</span></div>
+        <div class="t pass new"><b>Brightness</b><em>Pass</em><span>Slider 0–100 (GPU0 BLCP); auto-brightness follows the light</span></div>
+        <div class="t part"><b>Video decode</b><em>Partial</em><span>H.264 on Venus in Edge; VP9 in software</span></div>
+        <div class="t part"><b>DisplayPort</b><em>Partial</em><span>Alt Mode + HPD up; AUX silent, no picture</span></div>
+        <div class="t part"><b>Type-C PD</b><em>Partial</em><span>5 V contract; DP Alt Mode entered</span></div>
+        <div class="t stuck"><b>Sleep S0/S4</b><em>Stuck</em><span>Session not restored</span></div>
+        <div class="t unv"><b>Calls</b><em>Unverified</em><span>Needs mobile data + audio</span></div>
+        <div class="t unv"><b>Camera</b><em>Unverified</em><span>CAMSS + CCI</span></div>
+      </div>
+    </div>
+
+    <div class="band">
+      <div class="rail"><b>Devices</b><small>EL1 · Windows drivers</small></div>
+      <div class="tiles">
+        <div class="t pass"><b>CPU</b><em>Pass</em><span>8 cores online</span></div>
+        <div class="t pass"><b>Storage</b><em>Pass</em><span>UFS system disk</span></div>
+        <div class="t pass"><b>GPU</b><em>Pass</em><span>Adreno 650: D3D11 + D3D12</span></div>
+        <div class="t pass"><b>Wi-Fi</b><em>Pass</em><span>QCA6390, 440 / 100 Mbps</span></div>
+        <div class="t pass"><b>Bluetooth</b><em>Pass</em><span>File transfer</span></div>
+        <div class="t pass"><b>Sensors</b><em>Pass</em><span>Auto-rotate, light sensor drives auto-brightness</span></div>
+        <div class="t part"><b>USB</b><em>Partial</em><span>OTG drive read; manual switch</span></div>
+        <div class="t unv"><b>Mobile data</b><em>Unverified</em><span>Works on XNU, not Windows</span></div>
+      </div>
+    </div>
+
+    <div class="band">
+      <div class="rail"><b>Platform</b><small>EL1 · board support</small></div>
+      <div class="tiles">
+        <div class="t pass"><b>CPU clusters</b><em>Pass</em><span>4 + 3 + 1 cores</span></div>
+        <div class="t pass"><b>UFS</b><em>Pass</em><span>storufs</span></div>
+        <div class="t pass"><b>qcdx / MDSS</b><em>Pass</em><span>ANA6705 DSI panel</span></div>
+        <div class="t pass"><b>PMIC / USB</b><em>Pass</em><span>SPMI, URS, xHCI</span></div>
+        <div class="t pass"><b>PCIe0</b><em>Pass</em><span>Wi-Fi link</span></div>
+        <div class="t pass new"><b>DSP</b><em>Pass</em><span>ADSP + SLPI started at EL2</span></div>
+        <div class="t part"><b>UART / I²C</b><em>Partial</em><span>Haptics + amps on GENI; NFC TBD</span></div>
+        <div class="t off"><b>PCIe2 · SDX55M</b><em>Off</em><span>Modem not started</span></div>
+      </div>
+    </div>
+
+    <div class="band">
+      <div class="rail"><b>System</b><small>EL1 · shared</small></div>
+      <div class="tiles">
+        <div class="t pass wide"><b>SMMU</b><em>Pass</em><span>DMA for UFS, display, USB, PCIe and DSP; DSP routes built by firmware</span></div>
+        <div class="t pass wide"><b>PEP</b><em>Pass</em><span>Power and clocks per subsystem</span></div>
+        <div class="t pass w2"><b>ACPI</b><em>Pass</em><span>Every subsystem enumerated</span></div>
+      </div>
+    </div>
+
+    <div class="band el2">
+      <div class="rail"><b>Hypervisor</b><small>EL2 · Microsoft</small></div>
+      <div class="tiles">
+        <div class="t pass full new"><b>Hyper-V / VBS</b><em>Pass</em><span>Windows is the root partition; VBS running, vmms + vmcompute up; no debugger attached</span></div>
+      </div>
+    </div>
+
+    <div class="band el2">
+      <div class="rail"><b>Firmware</b><small>EL2 · board UEFI</small></div>
+      <div class="tiles">
+        <div class="t pass full new"><b>UEFI on boot_a</b><em>Pass</em><span>Takes EL2 from QHEE and publishes ACPI; daily image since 12-11</span></div>
+      </div>
+    </div>
+
+    <div class="band">
+      <div class="rail"><b>Secure world</b><small>EL3 · Qualcomm</small></div>
+      <div class="tiles">
+        <div class="t tz full"><b>TrustZone</b><em>Unchanged</em><span>Still authenticates every DSP image; nothing here is bypassed</span></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Each tile is the best result seen on the development phone, not a release claim. Evidence and open items: <code>docs/hardware.md</code></span>
+    <span>EL2 details: <code>docs/el2.md</code> · <code>docs/hyperv.md</code></span>
+  </footer>
+</main>
+
+<script>
+  // #light / #dark force a theme (used for the README screenshots); otherwise the viewer's own theme applies.
+  (function () {
+    var h = location.hash.slice(1);
+    if (h === 'light' || h === 'dark') document.documentElement.setAttribute('data-theme', h);
+  })();
+</script>
+</body>
+</html>

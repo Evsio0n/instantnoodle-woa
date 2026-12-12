@@ -1,0 +1,450 @@
+diff --git a/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c b/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
+index 4c9df94..8c75076 100644
+--- a/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
++++ b/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
+@@ -32,6 +32,15 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "DxeMain.h"
++//
++// Probe-only instrumentation (framebuffer marks, DRAM records).  A normal
++// firmware must not paint over the boot display; enable with
++// -DQHEE_PROBE_MARKS=1 for probe images and RAM test variants.
++//
++#ifndef QHEE_PROBE_MARKS
++#define QHEE_PROBE_MARKS  1
++#endif
++
+ 
+ //
+ // The Driver List contains one copy of every driver that has been discovered.
+@@ -381,6 +390,70 @@ CoreTrust (
+   return EFI_NOT_FOUND;
+ }
+ 
++//
++// Text output helpers from DxeMain.c (same DxeCore module).
++//
++VOID
++QheeProbeDrawHex (
++  UINT64  X,
++  UINT64  Y,
++  UINT64  Value,
++  UINT32  Digits
++  );
++
++//
++// Op8Pkg (2026-12-11): DxeCore's four call-outs to
++// Op8El2Dxe (Platforms/OnePlus/Op8Pkg), which installs the hook protocol at
++// EL2 only.  1 DriverStart (before CoreStartImage), 2 DriverDone (after it),
++// 3 EbsBegin and 4 EbsLast (DxeMain.c CoreExitBootServices).  The GUID and
++// the layout repeat Op8Pkg/Include/Protocol/Op8DxeCoreHook.h so DxeMain.inf
++// needs no Op8Pkg.dec: keep them in step.  CoreLocateProtocol is tried on
++// each call until it succeeds, then the pointer is kept; while the protocol
++// is absent (EL1, or before Op8El2Dxe ran) a call does nothing.
++//
++// (2026-12-11): every other EL2 block that was in
++// this file (the per-driver probe, the SMMU prepare/handoff, QHE2 and the GPU
++// record, dload/reset stub, PON, watchdog, debug UART, PSCI and USB probes,
++// the USB SID-0 route) moved to Op8El2Dxe (Probe.c ... UsbSid0.c), which now
++// installs the protocol at EL1 too.  DriverStart takes the driver's file path
++// (Op8El2Dxe's DxeProbeDriver records its name; revision 0x00020000 there).
++//
++typedef struct {
++  UINT64    Revision;
++  VOID      (EFIAPI *DriverStart)(IN EFI_DEVICE_PATH_PROTOCOL *FilePath);
++  VOID      (EFIAPI *DriverDone)(IN CONST EFI_GUID *FileGuid);
++  VOID      (EFIAPI *EbsBegin)(VOID);
++  VOID      (EFIAPI *EbsLast)(VOID);
++} OP8_CORE_HOOK_PROTOCOL;
++
++STATIC EFI_GUID                mOp8CoreHookGuid = {
++  0x9658cec9, 0xe689, 0x44e4, { 0x96, 0xeb, 0x53, 0x2d, 0xcd, 0xf2, 0x4e, 0x7a }
++};
++STATIC OP8_CORE_HOOK_PROTOCOL  *mOp8CoreHook = NULL;
++
++VOID
++Op8CoreHook (
++  IN UINT32                    Point,
++  IN CONST EFI_GUID            *FileGuid,
++  IN EFI_DEVICE_PATH_PROTOCOL  *FilePath
++  )
++{
++  if ((mOp8CoreHook == NULL) &&
++      EFI_ERROR (CoreLocateProtocol (&mOp8CoreHookGuid, NULL, (VOID **)&mOp8CoreHook)))
++  {
++    mOp8CoreHook = NULL;
++    return;
++  }
++
++  switch (Point) {
++    case 1:  mOp8CoreHook->DriverStart (FilePath); break;
++    case 2:  mOp8CoreHook->DriverDone (FileGuid); break;
++    case 3:  mOp8CoreHook->EbsBegin (); break;
++    case 4:  mOp8CoreHook->EbsLast (); break;
++    default: break;
++  }
++}
++
+ /**
+   This is the main Dispatcher for DXE and it exits when there are no more
+   drivers to run. Drain the mScheduledQueue and load and start a PE
+@@ -410,7 +483,17 @@ CoreDispatcher (
+ 
+   PERF_FUNCTION_BEGIN ();
+ 
++#if QHEE_PROBE_MARKS
++  QheeProbeDrawHex (20, 1400, 1, 2);          // stage 1: dispatcher entered
++#endif
++#if QHEE_PROBE_MARKS
++  QheeProbeDrawHex (20, 1450, (UINT64)gDispatcherRunning, 2);  // its current value
++#endif
++
+   if (gDispatcherRunning) {
++#if QHEE_PROBE_MARKS
++    QheeProbeDrawHex (20, 1400, 0xE1, 2);
++#endif
+     //
+     // If the dispatcher is running don't let it be restarted.
+     //
+@@ -418,7 +501,13 @@ CoreDispatcher (
+     return EFI_ALREADY_STARTED;
+   }
+ 
++#if QHEE_PROBE_MARKS
++  QheeProbeDrawHex (20, 1400, 0x12, 2);       // stage 12: about to set the flag
++#endif
+   gDispatcherRunning = TRUE;
++#if QHEE_PROBE_MARKS
++  QheeProbeDrawHex (20, 1400, 0x13, 2);       // flag set
++#endif
+ 
+   Status = CoreCreateEventEx (
+              EVT_NOTIFY_SIGNAL,
+@@ -433,8 +522,16 @@ CoreDispatcher (
+     return Status;
+   }
+ 
++#if QHEE_PROBE_MARKS
++  QheeProbeDrawHex (20, 1400, 3, 2);          // stage 3: event created, entering loop
++#endif
++
+   ReturnStatus = EFI_NOT_FOUND;
+   do {
++#if QHEE_PROBE_MARKS
++    QheeProbeDrawHex (20, 1400, 4, 2);        // stage 4: loop top, scheduled queue empty
++#endif
++
+     //
+     // Drain the Scheduled Queue
+     //
+@@ -517,7 +614,9 @@ CoreDispatcher (
+           );
+         ASSERT (DriverEntry->ImageHandle != NULL);
+ 
++        Op8CoreHook (1, NULL, DriverEntry->FvFileDevicePath);   // Op8Pkg H1 DriverStart (iteration 25: Op8El2Dxe's DxeProbeDriver, called here before)
+         Status = CoreStartImage (DriverEntry->ImageHandle, NULL, NULL);
++        Op8CoreHook (2, &DriverEntry->FileName, NULL);          // Op8Pkg H2 DriverDone
+ 
+         REPORT_STATUS_CODE_WITH_EXTENDED_DATA (
+           EFI_PROGRESS_CODE,
+diff --git a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+index 3c20568..6cf36c8 100644
+--- a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
++++ b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
+@@ -7,6 +7,15 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "DxeMain.h"
++//
++// Probe-only instrumentation (framebuffer marks, DRAM records).  A normal
++// firmware must not paint over the boot display; enable with
++// -DQHEE_PROBE_MARKS=1 for probe images and RAM test variants.
++//
++#ifndef QHEE_PROBE_MARKS
++#define QHEE_PROBE_MARKS  1
++#endif
++
+ 
+ //
+ // DXE Core Global Variables for Protocols from PEI
+@@ -222,6 +231,154 @@ GLOBAL_REMOVE_IF_UNREFERENCED EFI_LOAD_FIXED_ADDRESS_CONFIGURATION_TABLE  gLoadM
+ // Main entry point to the DXE Core
+ //
+ 
++//
++// On-screen progress markers for the DXE Core bring-up.  DxeCore is a separate
++// module, so it cannot link the SEC marker helper; this self-contained version
++// paints row 7 (y = 1120) of the framebuffer and records each stage in DRAM at
++// 0xC0000300 + (6 * 32 + stage) * 8.
++//
++#define DXE_FB_BASE   0x9C000000ULL
++#define DXE_FB_WIDTH  1080ULL
++
++STATIC
++VOID
++DxeMark (
++  IN UINT32  Stage
++  )
++{
++#if QHEE_PROBE_MARKS
++  UINT64  X;
++  UINT64  Y;
++  UINT64  I;
++
++  *(volatile UINT64 *)(UINTN)(0xC0000300ULL + ((UINT64)6 * 32 + Stage) * 8) = 1;
++
++  if (Stage > 14) {
++    return;
++  }
++
++  for (I = 0; I <= Stage; I++) {
++    for (Y = 1120; Y < 1180; Y++) {
++      for (X = 20 + I * 60; X < 60 + I * 60; X++) {
++        *(volatile UINT32 *)(UINTN)(DXE_FB_BASE + ((Y * DXE_FB_WIDTH) + X) * 4) = 0x0000FF00;
++      }
++    }
++  }
++  for (Y = 1120; Y < 1180; Y++) {
++    __asm__ volatile (
++      "dc civac, %0"
++      :: "r" ((UINT64)(UINTN)(DXE_FB_BASE + ((Y * DXE_FB_WIDTH) + 20) * 4))
++      : "memory"
++      );
++  }
++  __asm__ volatile ("dsb sy" ::: "memory");
++
++#else
++  (void)Stage;
++#endif
++}
++
++//
++// Minimal self-contained text output.
++//
++// DxeCore cannot use the console yet at this point, but it owns the
++// framebuffer, so a tiny 3x5 bitmap font scaled up gives readable stage codes
++// and values on screen.  Non-static so Dispatcher.c (same module) can use it.
++//
++#define QP_FB       0x9C000000ULL
++#define QP_FB_W     1080ULL
++#define QP_SCALE    8ULL
++
++STATIC CONST UINT16  mQpFont[16] = {
++  //  bit0..bit14 = 3x5 pixels, row major
++  0x7B6F, // 0: 111 101 101 101 111
++  0x2C97, // 1: 010 110 010 010 111
++  0x73E7, // 2: 111 001 111 100 111
++  0x73CF, // 3: 111 001 111 001 111
++  0x5BC9, // 4: 101 101 111 001 001
++  0x79CF, // 5: 111 100 111 001 111
++  0x79EF, // 6: 111 100 111 101 111
++  0x7289, // 7: 111 001 001 001 001
++  0x7BEF, // 8: 111 101 111 101 111
++  0x7BCF, // 9: 111 101 111 001 111
++  0x7BEB, // A: 111 101 111 101 101
++  0x6B6E, // B: 110 101 110 101 110
++  0x792F, // C: 111 100 100 100 111
++  0x6B6E, // D: 110 101 101 101 110
++  0x79E7, // E: 111 100 111 100 111
++  0x79E4  // F: 111 100 111 100 100
++};
++
++VOID
++QheeProbeDrawChar (
++  IN UINT64  X,
++  IN UINT64  Y,
++  IN UINT32  Value,
++  IN UINT32  Colour
++  )
++{
++#if QHEE_PROBE_MARKS
++  UINT16  Bits;
++  UINT32  Row;
++  UINT32  Col;
++  UINT64  Px;
++  UINT64  Py;
++
++  if (Value > 15) {
++    return;
++  }
++  Bits = mQpFont[Value];
++  for (Row = 0; Row < 5; Row++) {
++    for (Col = 0; Col < 3; Col++) {
++      if ((Bits & (1U << (Row * 3 + Col))) == 0) {
++        continue;
++      }
++      for (Py = Y + Row * QP_SCALE; Py < Y + (Row + 1) * QP_SCALE; Py++) {
++        for (Px = X + Col * QP_SCALE; Px < X + (Col + 1) * QP_SCALE; Px++) {
++          *(volatile UINT32 *)(UINTN)(QP_FB + ((Py * QP_FB_W) + Px) * 4) = Colour;
++        }
++        __asm__ volatile (
++          "dc civac, %0"
++          :: "r" ((UINT64)(UINTN)(QP_FB + ((Py * QP_FB_W) + X) * 4))
++          : "memory"
++          );
++      }
++    }
++  }
++  __asm__ volatile ("dsb sy" ::: "memory");
++
++#else
++  (void)X;
++  (void)Y;
++  (void)Value;
++  (void)Colour;
++#endif
++}
++
++VOID
++QheeProbeDrawHex (
++  IN UINT64  X,
++  IN UINT64  Y,
++  IN UINT64  Value,
++  IN UINT32  Digits
++  )
++{
++#if QHEE_PROBE_MARKS
++  UINT32  I;
++
++  for (I = 0; I < Digits; I++) {
++    UINT32  Nibble = (UINT32)((Value >> ((Digits - 1 - I) * 4)) & 0xF);
++    QheeProbeDrawChar (X + I * 4 * QP_SCALE, Y, Nibble, 0x00FFFFFF);
++  }
++
++#else
++  (void)X;
++  (void)Y;
++  (void)Value;
++  (void)Digits;
++#endif
++}
++
+ /**
+   Main entry point to DXE Core.
+ 
+@@ -249,6 +406,8 @@ DxeMain (
+   //
+   // Setup the default exception handlers
+   //
++  DxeMark (0);                       // DxeMain entered
++
+   VectorInfoList = NULL;
+   GuidHob        = GetNextGuidHob (&gEfiVectorHandoffInfoPpiGuid, HobStart);
+   if (GuidHob != NULL) {
+@@ -256,6 +415,7 @@ DxeMain (
+   }
+ 
+   Status = InitializeCpuExceptionHandlers (VectorInfoList);
++  DxeMark (1);                       // CPU exception handlers installed
+   ASSERT_EFI_ERROR (Status);
+ 
+   //
+@@ -268,24 +428,29 @@ DxeMain (
+   // Initialize Debug Agent to support source level debug in DXE phase
+   //
+   InitializeDebugAgent (DEBUG_AGENT_INIT_DXE_CORE, HobStart, NULL);
++  DxeMark (2);                       // debug agent initialised
+ 
+   //
+   // Initialize Memory Services
+   //
+   CoreInitializeMemoryServices (&HobStart, &MemoryBaseAddress, &MemoryLength);
++  DxeMark (3);                       // memory services up
+ 
+   MemoryProfileInit (HobStart);
+ 
+   //
+   // Start the Handle Services.
+   //
++  DxeMark (4);                       // about to init handle services
+   Status = CoreInitializeHandleServices ();
++  DxeMark (5);                       // handle services up
+   ASSERT_EFI_ERROR (Status);
+ 
+   //
+   // Start the Image Services.
+   //
+   Status = CoreInitializeImageServices (HobStart);
++  DxeMark (6);                       // image services up
+   // MU_CHANGE START Assert Status but omit EFI_NOT_READY as it just implies gCPU is not yet installed
+   if (Status != EFI_NOT_READY) {
+     ASSERT_EFI_ERROR (Status);
+@@ -295,6 +460,7 @@ DxeMain (
+   // Initialize the Global Coherency Domain Services
+   //
+   Status = CoreInitializeGcdServices (&HobStart, MemoryBaseAddress, MemoryLength);
++  DxeMark (7);                       // GCD services up
+   ASSERT_EFI_ERROR (Status);
+ 
+   //
+@@ -317,7 +483,9 @@ DxeMain (
+   //
+   // Call constructor for all libraries
+   //
++  DxeMark (8);                       // system/runtime tables allocated
+   ProcessLibraryConstructorList (gDxeCoreImageHandle, gDxeCoreST);
++  DxeMark (9);                       // library constructors done
+   PERF_CROSSMODULE_END ("PEI");
+   PERF_CROSSMODULE_BEGIN ("DXE");
+ 
+@@ -462,6 +630,7 @@ DxeMain (
+   // Initialize the Event Services
+   //
+   Status = CoreInitializeEventServices ();
++  DxeMark (10);                      // event services up
+   ASSERT_EFI_ERROR (Status);
+ 
+   //
+@@ -543,10 +712,12 @@ DxeMain (
+   // Initialize the DXE Dispatcher
+   //
+   CoreInitializeDispatcher ();
++  DxeMark (11);                      // dispatcher ready
+ 
+   //
+   // Invoke the DXE Dispatcher
+   //
++  DxeMark (12);                      // about to run the dispatcher
+   CoreDispatcher ();
+ 
+   //
+@@ -773,6 +944,16 @@ CalculateEfiHdrCrc (
+   @retval EFI_INVALID_PARAMETER  MapKey is incorrect.
+ 
+ **/
++// Op8Pkg (2026-12-11): DxeCore call-outs to Op8El2Dxe, see Op8CoreHook in Dispatcher.c
++// (QheeEl2SmmuHandoff and QheeEl2UsbProbe, declared here
++// before, moved with Dispatcher.c's EL2 code to Op8El2Dxe; FilePath is for DriverStart)
++VOID
++Op8CoreHook (
++  IN UINT32                    Point,
++  IN CONST EFI_GUID            *FileGuid,
++  IN EFI_DEVICE_PATH_PROTOCOL  *FilePath
++  );
++
+ EFI_STATUS
+ EFIAPI
+ CoreExitBootServices (
+@@ -810,11 +991,21 @@ CoreExitBootServices (
+ 
+   gMemoryMapTerminated = TRUE;
+ 
++  // Op8Pkg H3 EbsBegin (2026-12-11): no-op unless Op8El2Dxe installed its protocol (EL2 only)
++  // (iteration 25: EbsBegin now makes the USB probe stage 0 call that stood right here,
++  // and Op8El2Dxe installs the protocol at EL1 too)
++  Op8CoreHook (3, NULL, NULL);
++
+   //
+   // Notify other drivers that we are exiting boot services.
+   //
+   CoreNotifySignalList (&gEfiEventExitBootServicesGuid);
+ 
++  // Op8Pkg H4 EbsLast (2026-12-11): after every EBS handler and the EL2 handoff; no-op unless Op8El2Dxe is there
++  // (iteration 25: the EL2 handoff, QheeEl2SmmuHandoff and the calls it ended with, is now
++  // EbsLast itself, Op8El2Dxe.c; its comment moved there with the call)
++  Op8CoreHook (4, NULL, NULL);
++
+   //
+   // Report that ExitBootServices() has been called
+   //

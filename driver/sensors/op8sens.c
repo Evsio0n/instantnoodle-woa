@@ -20,11 +20,11 @@ enum { RID_ACCEL = 1, RID_ALS = 2, RID_GYRO = 3, RID_PROX = 4, NSENS = 4 };
 #pragma pack(push, 1)
 typedef struct { UCHAR id, conn, reporting, power, state; ULONG interval; USHORT sens; SHORT max, min; } FEATURE;   /* 15 */
 typedef struct { UCHAR id, state, event; SHORT x, y, z; UCHAR shake; } ACCEL_INPUT;                               /* 10 */
-typedef struct { UCHAR id, state, event; USHORT lux, cct, cx, cy; } ALS_INPUT;                                    /* 11 */
+typedef struct { UCHAR id, state, event; USHORT lux; } ALS_INPUT;                                                  /* 5 */
 typedef struct { UCHAR id, state, event; SHORT x, y, z; } GYRO_INPUT;                                             /* 9 */
 typedef struct { UCHAR id, state, event; UCHAR out; SHORT range; } PROX_INPUT;                                     /* 6 */
 #pragma pack(pop)
-C_ASSERT(sizeof(FEATURE) == 15); C_ASSERT(sizeof(ACCEL_INPUT) == 10); C_ASSERT(sizeof(ALS_INPUT) == 11);
+C_ASSERT(sizeof(FEATURE) == 15); C_ASSERT(sizeof(ACCEL_INPUT) == 10); C_ASSERT(sizeof(ALS_INPUT) == 5);
 C_ASSERT(sizeof(GYRO_INPUT) == 9); C_ASSERT(sizeof(PROX_INPUT) == 6);
 
 typedef struct {
@@ -63,7 +63,10 @@ static VOID EvtGetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
     UNREFERENCED_PARAMETER(octx);
     DEVCTX *c = cctx; NTSTATUS st = STATUS_SUCCESS; KIRQL irql; SENSOR *s = Sensor(c, p->reportId);
     KeAcquireSpinLock(&c->lock, &irql);
-    if (s && p->reportBufferLen >= sizeof(FEATURE)) CopyOut(p, &s->f, sizeof(FEATURE)); else st = STATUS_INVALID_PARAMETER;
+    /* the light sensor's feature report ends with one more byte, auto-brightness preferred = 1 (descriptor.h) */
+    UCHAR fb[sizeof(FEATURE) + 1]; ULONG fn = sizeof(FEATURE);
+    if (s) { RtlCopyMemory(fb, &s->f, sizeof(FEATURE)); if (p->reportId == RID_ALS) fb[fn++] = 1; }
+    if (s && p->reportBufferLen >= fn) CopyOut(p, fb, fn); else st = STATUS_INVALID_PARAMETER;
     KeReleaseSpinLock(&c->lock, irql);
     VhfAsyncOperationComplete(op, st);
 }

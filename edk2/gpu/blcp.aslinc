@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+// GPU0.BLCP: backlight command packet for the IN2010 panel (Samsung ANA6705). Include it inside Device (GPU0).
+//
+// Why: with BacklightType 3 (DSI) in the panel XML, qcdxkm8250 evaluates GPU0.BLCP for every brightness change,
+// with Arg0 = level (0.0 .. 1.0) * 65535 and Arg1 = brightness in millinits, and sends the packets it returns.
+// Without BLCP it falls back to a one-byte DCS 51 write (level * 255). The ANA6705 takes DBV as 11 bits in two
+// bytes, high byte first, so the one-byte write lands in DBV[10:8] and the Windows slider goes bright, dark,
+// bright every few percent (measured without BLCP: 49 % -> 15 51 52, 50 % -> 15 51 03, 51 % -> 15 51 82, i.e.
+// DBV[10:8] = 2, 3, 2, so 50 % is brighter than both neighbours).
+//
+// Result layout: repeated { DWORD n; n bytes = DSI data type, then n - 1 payload bytes }, ended by n = 0.
+// Here: one DCS long write 39 51 hi lo. The same packet shape appears in shipped OEM qcdx DSDTs (e.g. Xiaomi
+// cepheus and LG mh2 in Mu-Silicium's Silicium-ACPI, which map Arg0 to 10 bits).
+//
+// Panel: DBV 1 .. 0x7FF in normal mode (OnePlus kernel DT: qcom,mdss-bl-high2bit, max level 2047). The XML init
+// keeps 53 20, so nothing here enters HBM. DBV = 16 + Arg0 * 2031 / 65535: 0x010 at Arg0 0, 0x407 at 0x7FFF,
+// 0x7FF at 0xFFFF; never 0 and never above 0x7FF. The panel's DBV-to-luminance curve is already about gamma 2,
+// so the mapping stays linear.
+//
+// Verified on the development IN2010 (2026-12-11): packets 39 51 04 07 at 50 % and 39 51 04 1B at 51 % read from
+// the display driver's DSI command buffer, no 15 51 packet left; the slider is monotonic by eye.
+Method (BLCP, 2, Serialized)
+{
+    Name (RBUF, Buffer (0x0100) {})
+    CreateDWordField (RBUF, 0x00, PKHR)     // packet length: 4
+    CreateByteField (RBUF, 0x04, PKCM)      // DSI data type: 0x39 DCS long write
+    CreateByteField (RBUF, 0x05, PKDS)      // DCS 0x51 set_display_brightness
+    CreateByteField (RBUF, 0x06, PKUB)      // DBV[10:8]
+    CreateByteField (RBUF, 0x07, PKLB)      // DBV[7:0]
+    CreateDWordField (RBUF, 0x08, EOP)      // terminator: length 0
+    Local2 = Arg0
+    If ((Local2 > 0xFFFF))
+    {
+        Local2 = 0xFFFF
+    }
+    Local1 = (0x10 + ((Local2 * 0x07EF) / 0xFFFF))
+    If ((Local1 > 0x07FF))
+    {
+        Local1 = 0x07FF
+    }
+    PKHR = 0x04
+    PKCM = 0x39
+    PKDS = 0x51
+    PKUB = ((Local1 >> 0x08) & 0x07)
+    PKLB = (Local1 & 0xFF)
+    EOP = Zero
+    Return (RBUF)
+}

@@ -38,3 +38,11 @@ The test fixture supplies SOID 0x164, SIDV 0x20001 and SIDT 0, the board selecto
 ## Integration boundary
 
 Firmware must publish a single GPU0 device after board identification, establish its power and clock handoff and provide the selected SMMU, PEP and microcode-loading paths. The Windows graphics stack and the platform DSDT are separate inputs. Byte equivalence here covers the GPU0 ACPI template, not a full firmware image, an installed Windows graphics driver, or a new on-device 3D regression. Video decode, HDR and brightness calibration have separate acceptance criteria.
+
+## Brightness: GPU0.BLCP
+
+[blcp.aslinc](blcp.aslinc) is an optional method for Device (GPU0). The panel XML selects DSI backlight control (BacklightType 3), and for that type the display driver asks ACPI for the brightness command through `GPU0.BLCP(level × 65535, millinits)`. Without the method it sends a one-byte DCS 51 write; the ANA6705 reads DBV as 11 bits in two bytes (high byte first), so the Windows slider goes bright, dark and bright again every few percent. BLCP returns one DCS long write `39 51 hi lo` with DBV = 16 + Arg0 × 2031 / 65535 (0x010 … 0x7FF, never 0, never HBM).
+
+To use it, add `Include ("blcp.aslinc")` after `_ROM` inside `Device (GPU0)` of the generated ASL and compile it as usual. The hash-pinned template above stays unchanged; a table with BLCP has its own hash. ACPICA 20230628 compiles it with no new warnings, and acpiexec gives `39 51 00 10` for Arg0 0, `39 51 04 07` for 0x7FFF and `39 51 07 FF` for 0xFFFF.
+
+On the development IN2010 (2026-12-11) the driver's DSI command buffer held `39 51 04 07` at 50 % and `39 51 04 1B` at 51 %, with no one-byte `15 51` packet left, and the owner saw the slider brighten monotonically from 0 to 100.
