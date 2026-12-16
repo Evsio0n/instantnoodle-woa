@@ -3,7 +3,7 @@
    table QHE2 says our firmware owns EL2, CurrentEL 0x8); at EL1 the watchdog belongs to the hypervisor and nothing
    here runs.
 
-   Written 2026-12-11 (development notes, iteration 38) by moving op8adsp's iteration-36 code (adsp.inc WdStart /
+   Written 2026-12-11 (project notes iteration 38) by moving op8adsp's iteration-36 code (adsp.inc WdStart /
    WdLoop / WdWork / WdLine, and the watchdog part of Unload) here unchanged in what it does, so that op8slpi's EL2
    start (iteration 38) uses the same code.  What it does (op8adsp adsp.inc header "EL2 only: the APSS watchdog as the
    automatic way out of the ADSP release (iteration 36, 12-11)" has the history):

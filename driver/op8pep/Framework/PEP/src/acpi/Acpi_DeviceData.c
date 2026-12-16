@@ -12,6 +12,14 @@
 #include "../../../../inc/op8pep.h"
 
 OP8_STND g_Op8Stnd;
+volatile LONG g_Op8GpuSchema;
+#include "GpuFState.inc"
+#ifdef OP8_PERF_QUERY_STOCK
+/* 2026-12-14: PSTATE_SET record for QUERY_CURRENT_COMPONENT_PERF_STATE. */
+OP8_GPU_PSTATE g_Op8GpuPstate[12];
+volatile LONG g_Op8GpuPstateReady;
+#include "GpuPstate.inc"
+#endif
 
 static ULONG Swap4(const UCHAR UNALIGNED *p)
 {
@@ -59,6 +67,16 @@ NTSTATUS Op8ReadStnd(WDFDEVICE Device)
     const ACPI_METHOD_ARGUMENT UNALIGNED *a;
     NTSTATUS st;
 
+    /* 2026-12-13: Publish only after the entire scan. */
+    ULONG valid=0,seen=0,invalid=0;
+    InterlockedExchange(&g_Op8GpuSchema,0);
+#ifdef OP8_PERF_QUERY_STOCK
+    /* 2026-12-14: Published only with a fully valid schema, like g_Op8GpuSchema. */
+    OP8_GPU_PSTATE stage[12];
+    ULONG recorded=0;
+    InterlockedExchange(&g_Op8GpuPstateReady,0);
+    RtlZeroMemory(stage,sizeof(stage));
+#endif
     RtlZeroMemory(&g_Op8Stnd, sizeof(g_Op8Stnd));
     list = ExAllocatePool2(POOL_FLAG_NON_PAGED, OP8_ACPI_OUT_BYTES, OP8PEP_TAG);
     buf = ExAllocatePool2(POOL_FLAG_NON_PAGED, OP8_ACPI_OUT_BYTES, OP8PEP_TAG);
@@ -79,20 +97,38 @@ NTSTATUS Op8ReadStnd(WDFDEVICE Device)
         g_Op8Stnd.Listed++;
         if (a->Type != ACPI_METHOD_ARGUMENT_STRING || a->DataLength < 4 || n >= OP8_MAX_STND)
             continue;
+        if(a->DataLength!=5 || a->Data[4]!=0)invalid=0x80000000u;
         names[n++] = Swap4(a->Data);
     }
 
+    if(n!=12 || count!=n || it.Cur!=it.End || it.End!=list+got || g_Op8Stnd.Listed!=n)
+        invalid=0x80000000u;
     for (i = 0; i < n; i++) {
         OP8_ARGS top;
         ULONG topCount;
+        ULONG index=GpuIndex(names[i]);
+        ULONG bit=index<12 ? 1u<<index : 0;
+        if(!bit || (seen&bit))invalid=0x80000000u;
+        seen|=bit;
         NTSTATUS ms = Op8AcpiEvaluate(Device, names[i], buf, OP8_ACPI_OUT_BYTES, &got);
         Op8Log(OP8EV_STND_METHOD, ms, names[i], got);
         if (!NT_SUCCESS(ms) || !NT_SUCCESS(Op8ArgsBegin(buf, got, &top, &topCount)))
             continue;                               /* qcpep skips it too (bugcheck only with EnableBugcheck bit 0x20) */
         g_Op8Stnd.Evaluated++;
+        if(topCount==1 && top.End==buf+got && GpuDefinition(index,top))valid|=bit;
+#ifdef OP8_PERF_QUERY_STOCK
+        if((valid&bit) && GpuPstateRecord(index,top,&stage[index]))recorded|=bit;
+#endif
         while ((a = Op8ArgsNext(&top)) != NULL)
             RecordDevice(names[i], a);
     }
+    InterlockedExchange(&g_Op8GpuSchema,(LONG)(valid|invalid));
+#ifdef OP8_PERF_QUERY_STOCK
+    if((valid|invalid)==OP8_GPU_SCHEMA_VALID && recorded==OP8_GPU_SCHEMA_VALID){
+        RtlCopyMemory(g_Op8GpuPstate,stage,sizeof(stage));
+        InterlockedExchange(&g_Op8GpuPstateReady,1);
+    }
+#endif
     st = STATUS_SUCCESS;
 out:
     if (list) ExFreePoolWithTag(list, OP8PEP_TAG);

@@ -1,10 +1,10 @@
 /*
  * PEP_Wd.c — 12-11 (stage 1, after phone runs 1–4): keep the EL2 test boot alive long enough to read it.
  *
- * Why. The stage-1 phone runs boot the EL2 test image (development image builder: --el2-wdog=31
+ * Why. The stage-1 phone runs boot the EL2 test image (project notes: --el2-wdog=31
  * --el2-pon-bootloader). Its firmware arms the APSS watchdog at ExitBootServices (31 s, bark masked) and relies on
  * op8slpi and op8adsp joining and petting it (common/op8wd.h). With PEP0 renamed to
- * OP8P2519, runs 1–4 (bootq #2211–#2214) were all bitten 31 s after ExitBootServices, and nothing from those boots
+ * OP8P2519, runs 1–4 were all bitten 31 s after ExitBootServices, and nothing from those boots
  * reached the disk, not even an AutoLogger file (run 4). The main suspect: op8qrtr, which starts SLPI and then ADSP,
  * has DependOnService = qcsmmu, qcpep, and in these boots qcpep has no device.
  *
@@ -120,7 +120,7 @@ static VOID PepWdBeat(OP8_WD *wd, PCHAR text, size_t cb)
     RtlStringCbPrintfA(text, cb, "pep log %lu registered %lu dpm prepare %ld register %ld own %lu acc %ld/%ld gpu %ld D%lx F%ld P%ld pc %ld | %s",
                        g_WdStage, g_WdErr, g_Op8Dpm.Prepare, g_Op8Dpm.Register, g_Op8Features.AcceptDevices,
                        g_Op8Dpm.PrepareAccepted, g_Op8Dpm.RegisterAccepted, g_Op8Own[0].Registered, g_Op8Own[0].DState,
-                       g_Op8Own[0].FState[1], g_Op8Own[0].PerfSets[1], g_Op8Own[0].PowerControls, stamps);
+                       ((LONG)Op8DemandCode((ULONG)Op8DemandSnapshot(), 0, 1) - 1), g_Op8Own[0].PerfSets[1], g_Op8Own[0].PowerControls, stamps);
 }
 
 VOID Op8WdJoin(WDFDRIVER Driver)

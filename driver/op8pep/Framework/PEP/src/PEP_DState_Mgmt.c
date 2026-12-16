@@ -18,10 +18,26 @@
  */
 #include "../../../inc/op8pep.h"
 
+#include "PEP_Perf.inc"
+/* 2026-12-14: qcdx GUID c9a3994a answered like qcpep code 3. */
+#ifdef OP8_EXT_SOURCE_STOCK
+#include "PEP_ExtSource.inc"
+#endif
+/* 2026-12-15: PEP stage 3: GMU clock at GPU0 PREPARE. */
+#ifdef OP8_GMU_PREPARE
+#include "PEP_GmuPrepare.inc"
+#endif
+
 OP8_DPM_STATS g_Op8Dpm;
+
+
+/* 2026-12-13: Only GPU component 1 and MMU component 0
+ * map to this board recipe. No backend calls at notification IRQL. */
+#include "PEP_Demand.inc"
+#include "PEP_Idle.inc"
 OP8_OWNED g_Op8Own[OP8_OWN_DEVICES];
 
-/* The devices qcpep owned in run 6 (PoFx rundown). The DeviceId PoFx passes is the ACPI path. */
+/* The devices qcpep owned in run 6 (PoFx rundown, project notes §8). The DeviceId PoFx passes is the ACPI path. */
 static const WCHAR *const g_Op8OwnPath[OP8_OWN_DEVICES] = { L"\\_SB.GPU0", L"\\_SB.MMU0", L"\\_SB.MMU1" };
 /* 12-11 run 9: not so. All 43 PREPAREs had 30..228-byte ids and none was accepted; GPU0's device instance id
  * ACPI\QCOM253A\0 is exactly 30 bytes, and one PREPARE had that length. So PoFx passes the instance id; both forms are
@@ -75,13 +91,14 @@ static LONG Op8OwnIndex(PCUNICODE_STRING Id)
 }
 
 /* A handle PoFx passes back is ours only if it points at a registered slot. */
-static OP8_OWNED *Op8Own(PEPHANDLE Handle)
-{
-    OP8_OWNED *o = (OP8_OWNED *)Handle;
-    if (o < &g_Op8Own[0] || o >= &g_Op8Own[OP8_OWN_DEVICES] || o->Magic != OP8_OWN_MAGIC)
-        return NULL;
-    return o;
-}
+/* 2026-12-12: The original slot pointer is now a generation-tagged handle. */
+#include "PEP_Lifetime.inc"
+#ifdef OP8_DISPLAY_CAPTURE
+#include "PEP_DisplayRead.inc"
+#endif
+#if defined(OP8_POFX_HOLD_WORKER) || defined(OP8_POFX_KONA_WORKER)
+#include "PEP_Work.inc"
+#endif
 
 static VOID Op8Count(OP8_OWNED *o, ULONG Notification)
 {
@@ -102,7 +119,10 @@ static BOOLEAN Op8OwnedNotification(OP8_OWNED *o, ULONG Notification, PVOID Data
     Op8Count(o, Notification);
     switch (Notification) {
     case PEP_DPM_UNREGISTER_DEVICE:
-        InterlockedExchange(&o->Registered, 0);
+        /* 2026-12-14: Invalidate the
+         * demand snapshot before closing its registration generation. */
+        SetDemandOwner(o->Index, FALSE);
+        CloseOwner(o);
         Op8Log(OP8EV_DPM_UNREGISTER, STATUS_SUCCESS, o->Index, 0);
         return TRUE;
     case PEP_DPM_DEVICE_POWER_STATE: {
@@ -113,16 +133,23 @@ static BOOLEAN Op8OwnedNotification(OP8_OWNED *o, ULONG Notification, PVOID Data
     }
     case PEP_DPM_NOTIFY_COMPONENT_IDLE_STATE: {
         PPEP_NOTIFY_COMPONENT_IDLE_STATE p = (PPEP_NOTIFY_COMPONENT_IDLE_STATE)Data;
-        if (p->Component < RTL_NUMBER_OF(o->FState))
-            InterlockedExchange(&o->FState[p->Component], (LONG)p->IdleState);
-        p->Completed = TRUE;                   /* synchronous: no clock or footswitch to wait for */
-        return TRUE;
+        /* synchronous: no clock or footswitch to wait for */
+#if defined(OP8_POFX_HOLD_WORKER) || defined(OP8_POFX_KONA_WORKER)
+        if (Op8HoldIdle(o, p))
+#else
+        if (Op8CaptureIdle(o, p))
+#endif
+            return TRUE;
+        InterlockedIncrement(&o->Unhandled);
+        return FALSE;
     }
     case PEP_DPM_DEVICE_STARTED:
         return TRUE;
     case PEP_DPM_DEVICE_IDLE_CONSTRAINTS: {
         PPEP_DEVICE_PLATFORM_CONSTRAINTS p = (PPEP_DEVICE_PLATFORM_CONSTRAINTS)Data;
         ULONG i;
+        if (p->PlatformStateCount && !p->MinimumDStates)
+            return FALSE;
         /* No platform idle states are registered (no PPM), so this is normally empty; D0 = no constraint. */
         for (i = 0; p->MinimumDStates && i < p->PlatformStateCount; ++i)
             p->MinimumDStates[i] = PowerDeviceD0;
@@ -131,6 +158,8 @@ static BOOLEAN Op8OwnedNotification(OP8_OWNED *o, ULONG Notification, PVOID Data
     case PEP_DPM_COMPONENT_IDLE_CONSTRAINTS: {
         PPEP_COMPONENT_PLATFORM_CONSTRAINTS p = (PPEP_COMPONENT_PLATFORM_CONSTRAINTS)Data;
         ULONG i;
+        if (p->Component >= o->Components || (p->PlatformStateCount && !p->MinimumFStates))
+            return FALSE;
         for (i = 0; p->MinimumFStates && i < p->PlatformStateCount; ++i)
             p->MinimumFStates[i] = 0;
         return TRUE;
@@ -139,37 +168,53 @@ static BOOLEAN Op8OwnedNotification(OP8_OWNED *o, ULONG Notification, PVOID Data
         PPEP_REGISTER_COMPONENT_PERF_STATES p = (PPEP_REGISTER_COMPONENT_PERF_STATES)Data;
         /* qcdx: PoFxRegisterComponentPerfStates(handle, component, 6 = QUERY_ON_F0 | QUERY_ON_ALL_IDLE_STATES, ...)
          * with its own sets (sub_140284490). Accept them as they are. */
-        if (p->Component < RTL_NUMBER_OF(o->PerfSets))
-            InterlockedExchange(&o->PerfSets[p->Component], p->PerfStateInfo ? (LONG)p->PerfStateInfo->SetCount : -1);
-        Op8Log(OP8EV_DPM_PERF_REGISTER, STATUS_SUCCESS, ((ULONG64)o->Index << 32) | p->Component,
+        BOOLEAN valid = RegisterPerf(o, p);
+        Op8Log(OP8EV_DPM_PERF_REGISTER, valid ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER,
+               ((ULONG64)o->Index << 32) | p->Component,
                ((ULONG64)p->Flags << 32) | (p->PerfStateInfo ? p->PerfStateInfo->SetCount : 0));
-        return TRUE;
+        return valid;
     }
     case PEP_DPM_REQUEST_COMPONENT_PERF_STATE: {
         PPEP_REQUEST_COMPONENT_PERF_STATE p = (PPEP_REQUEST_COMPONENT_PERF_STATE)Data;
-        if (p->Component < RTL_NUMBER_OF(o->PerfLast) && p->PerfRequestsCount && p->PerfRequests)
-            InterlockedExchange(&o->PerfLast[p->Component],
-                                (LONG)((p->PerfRequests[0].Set << 16) | (p->PerfRequests[0].StateIndex & 0xFFFF)) | 0x40000000);
+        /* 2026-12-14: The allowlist
+         * covers only a whole, validated, action-free default request. */
+#ifdef OP8_GRAPHICS_DEFAULTS
+        BOOLEAN empty=FALSE;
+        NTSTATUS status = CapturePerf(o,p,&empty);
+        p->Succeeded=NT_SUCCESS(status) && empty;
+#else
+        NTSTATUS status = CapturePerf(o, p);
+        /* 2026-12-12: Only a verified backend may report success. */
+        p->Succeeded = FALSE;
+#endif
         p->Completed = TRUE;
-        p->Succeeded = TRUE;
+        if (!NT_SUCCESS(status))
+            InterlockedIncrement(&o->Unhandled);
         return TRUE;
     }
-    case PEP_DPM_QUERY_CURRENT_COMPONENT_PERF_STATE: {
-        PPEP_QUERY_CURRENT_COMPONENT_PERF_STATE p = (PPEP_QUERY_CURRENT_COMPONENT_PERF_STATE)Data;
-        LONG last;
-        if (p->Component >= RTL_NUMBER_OF(o->PerfLast))
-            return FALSE;
-        last = InterlockedCompareExchange(&o->PerfLast[p->Component], 0, 0);
-        if (!(last & 0x40000000) || (ULONG)((last >> 16) & 0x3FFF) != p->Set)
-            return FALSE;                      /* nothing requested for that set yet: let PoFx keep its own value */
-        p->StateIndex = (ULONG)(last & 0xFFFF);
-        return TRUE;
-    }
+    case PEP_DPM_QUERY_CURRENT_COMPONENT_PERF_STATE:
+        /* nothing requested for that set yet: let PoFx keep its own value */
+        /* Requests alone cannot confirm the current clock or bandwidth. */
+#if defined(OP8_PERF_QUERY_STOCK)
+        /* 2026-12-14: #16: FALSE here is bugcheck 0xA0 (0x605, 0x22).
+         * Answer like qcpep 0x1400B8C10; see PEP_PerfCurrent.inc. */
+        return Op8QueryCurrentStock(o,(PPEP_QUERY_CURRENT_COMPONENT_PERF_STATE)Data);
+#elif defined(OP8_GRAPHICS_DEFAULTS)
+        return QueryCompletedDefault(o,(PPEP_QUERY_CURRENT_COMPONENT_PERF_STATE)Data);
+#else
+        return FALSE;
+#endif
     case PEP_DPM_POWER_CONTROL_REQUEST: {
         PPEP_POWER_CONTROL_REQUEST p = (PPEP_POWER_CONTROL_REQUEST)Data;
         LONG slot = InterlockedIncrement(&o->PowerControls) - 1;
         if (slot < (LONG)RTL_NUMBER_OF(o->PowerControlGuid) && p->PowerControlCode)
             o->PowerControlGuid[slot] = *p->PowerControlCode;
+#ifdef OP8_EXT_SOURCE_STOCK
+        if (Op8ExtIsRequest(p->PowerControlCode)) {
+            Op8ExtSource(o, p);
+            return TRUE;
+        }
+#endif
         Op8Log(OP8EV_DPM_POWER_CONTROL, STATUS_NOT_SUPPORTED, ((ULONG64)o->Index << 32) |
                (p->PowerControlCode ? p->PowerControlCode->Data1 : 0), ((ULONG64)p->InBufferSize << 32) | (ULONG)p->OutBufferSize);
         p->BytesReturned = 0;
@@ -194,6 +239,35 @@ BOOLEAN Op8AcceptDeviceNotification(ULONG Notification, PVOID Data)
     if (Notification < RTL_NUMBER_OF(g_Op8Dpm.ByCode))
         InterlockedIncrement(&g_Op8Dpm.ByCode[Notification]);
 
+    /* 2026-12-13: A missing payload cannot request ownership. */
+    if (!Data)
+        return FALSE;
+#if defined(OP8_POFX_HOLD_WORKER) || defined(OP8_POFX_KONA_WORKER)
+#ifdef OP8_CPU_PPM
+    /* 2026-12-15: Stage 5a: a processor's constraint change (op8gov thermal
+     * cap) goes first, one per notification. Requests may be coalesced (QualcommPEP work.c asks again while work is
+     * left), so ask again when processors are still pending, or when this notification took the place of a queued idle
+     * job. An unneeded notification is harmless: both sides answer "nothing" (Op8RunIdle counts it as empty). */
+    if (Notification==PEP_DPM_WORK) {
+        BOOLEAN more, mine = Op8CpuPpmWork((PPEP_WORK)Data, &more);
+        if ((more || (mine && *(volatile ULONG *)&g_Op8WorkStats.depth)) && g_Op8Kernel.Plugin && g_Op8Kernel.RequestWorker)
+            g_Op8Kernel.RequestWorker(g_Op8Kernel.Plugin);
+        if (mine)
+            return TRUE;
+    }
+#endif
+    if (Notification==PEP_DPM_WORK)return Op8RunIdle((PPEP_WORK)Data);
+#endif
+#ifdef OP8_CPU_PPM
+    /* 2026-12-15: Stage 4a processors (\_SB.SYSM.CLUS.CPUn); off unless OPPM = 1. */
+    {
+        BOOLEAN cpuResult;
+        if (Op8CpuPpmDpm(Notification, Data, &cpuResult))
+            return cpuResult;
+    }
+#endif
+    if (g_Op8Features.AcceptDevices && Op8CpuDevice(Notification,Data))
+        return TRUE;
     switch (Notification) {
     case PEP_DPM_PREPARE_DEVICE: {
         PPEP_PREPARE_DEVICE p = (PPEP_PREPARE_DEVICE)Data;
@@ -204,6 +278,11 @@ BOOLEAN Op8AcceptDeviceNotification(ULONG Notification, PVOID Data)
         if (i >= 0)
             InterlockedIncrement(&g_Op8Dpm.PrepareAccepted);
         Op8Log(OP8EV_DPM_PREPARE, STATUS_SUCCESS, p->DeviceId ? p->DeviceId->Length : 0, (ULONG64)(i + 1));
+#ifdef OP8_GMU_PREPARE
+        /* 2026-12-15: an accepted GPU0 must be startable when this returns (PEP_GmuPrepare.inc). */
+        if (i == 0)
+            Op8GmuPrepare();
+#endif
         return TRUE;
     }
     case PEP_DPM_ABANDON_DEVICE: {
@@ -220,22 +299,39 @@ BOOLEAN Op8AcceptDeviceNotification(ULONG Notification, PVOID Data)
     case PEP_DPM_REGISTER_DEVICE: {
         PPEP_REGISTER_DEVICE_V2 r = (PPEP_REGISTER_DEVICE_V2)Data;
         LONG i = g_Op8Features.AcceptDevices ? Op8OwnIndex(r->DeviceId) : -1;
+        PEPHANDLE handle = NULL;
         InterlockedIncrement(&g_Op8Dpm.Register);
         Op8RecordId(r->DeviceId, 3 | (i >= 0 ? 0x100 : 0) | ((r->Register ? r->Register->ComponentCount : 0) << 16));
         r->DeviceAccepted = PepDeviceNotAccepted;
         r->DeviceHandle = NULL;
-        if (i >= 0 && InterlockedCompareExchange(&g_Op8Own[i].Registered, 1, 0) == 0) {
+        if (i >= 0 && Op8ValidTopology((ULONG)i, r->Register) &&
+            r->Register->ComponentCount <= RTL_NUMBER_OF(g_Perf[0]))
+            handle = ReserveOwner((ULONG)i);
+        if (handle) {
             OP8_OWNED *o = &g_Op8Own[i];
+            RtlZeroMemory(g_Perf[i], sizeof(g_Perf[i]));
+#ifdef OP8_DISPLAY_CAPTURE
+            if(!i){
+                RtlZeroMemory(g_DisplaySlot,sizeof(g_DisplaySlot));
+                RtlZeroMemory((PVOID)g_DisplayRequest,sizeof(g_DisplayRequest));
+            }
+#endif
+            RtlZeroMemory((PVOID)o->FState, sizeof(o->FState));
+            o->DState = 0;
+            RtlZeroMemory((PVOID)o->PerfSets, sizeof(o->PerfSets));
+            RtlZeroMemory((PVOID)o->PerfLast, sizeof(o->PerfLast));
             o->Index = (ULONG)i;
             o->KernelHandle = r->KernelHandle;
             o->Components = r->Register ? r->Register->ComponentCount : 0;
             o->Magic = OP8_OWN_MAGIC;
             InterlockedIncrement(&o->Registrations);
+            SetDemandOwner(o->Index, TRUE);
+            PublishOwner(o, handle);
             r->DeviceAccepted = PepDeviceAccepted;
-            r->DeviceHandle = (PEPHANDLE)o;
+            r->DeviceHandle = handle;
             InterlockedIncrement(&g_Op8Dpm.RegisterAccepted);
         }
-        Op8Log(OP8EV_DPM_REGISTER, STATUS_SUCCESS, (ULONG64)r->KernelHandle,
+        Op8Log(OP8EV_DPM_REGISTER, i < 0 || handle ? STATUS_SUCCESS : STATUS_INVALID_DEVICE_STATE, (ULONG64)r->KernelHandle,
                ((ULONG64)(i + 1) << 32) | (r->Register ? r->Register->ComponentCount : 0));
         return TRUE;
     }
@@ -261,8 +357,11 @@ BOOLEAN Op8AcceptDeviceNotification(ULONG Notification, PVOID Data)
                 break;
             }
         }
-        if (o)
-            return Op8OwnedNotification(o, Notification, Data);
+        if (o) {
+            BOOLEAN handled = Op8OwnedNotification(o, Notification, Data);
+            ReleaseOwner(o);
+            return handled;
+        }
         /* Not handled: PoFx treats FALSE as "this PEP does not implement the notification". */
         InterlockedIncrement(&g_Op8Dpm.Other);
         return FALSE;
