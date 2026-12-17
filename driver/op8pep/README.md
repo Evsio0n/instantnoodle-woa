@@ -1,49 +1,51 @@
-# op8pep：自写的 PEP（平台电源扩展插件）
+# op8pep：一加 8 的 PEP（平台电源扩展插件）
 
-一加 8 IN2010（SM8250 / Kona）的 Windows Power Engine Plug-in。自 2026-12-15 起，它在开发机的日用系统中**完全取代**高通 PEP 驱动 qcpep（SC8180X / QC8150 版 `qcpep8250.sys`）。本目录是日用版本 **1.2.15.0** 的全部源码。
+op8pep 是一加 8 IN2010（SM8250 / Kona）的 Windows Power Engine Plug-in。它装在高通 PEP 驱动 qcpep 的位置上，是系统里唯一的 PEP。
 
-- 代码从零写成，没有高通源码。目录与文件名照 qcpep 断言字符串里的源路径排列；注释中的 `sub_…` 和偏移量，指 qcpep（stock `39fafcd6`）、Adreno 内核驱动（下称 qcdx）和 qcsmmu8250 中被对照的位置。
-- PoFx 通知契约参考了 [QualcommPEP](https://github.com/NikkaGames/QualcommPEP)（MIT，SM8845）和 WDK `pepfx.h`；没有复制其代码。
-- 平台数值来自 Linux SM8250（设备树、`qcom-cpufreq-hw.c`、`qcom_stats.c` 等）。
+**它是一支不完整的 PEP。** 它只管理 GPU、两个 SMMU 和 CPU 的性能请求。多数电源域和时钟由固件在开机时打开，之后一直开着；op8pep 不会在设备闲置时关掉它们，SoC 也还不能进入深度睡眠。它的作用是让 Windows 不依赖 qcpep 就能开机、使用 GPU、按 Windows 的要求调整 CPU 频率。
 
-## 现在做什么
+## 有什么，缺什么
 
-| 阶段 | 内容 | 版本 |
-| --- | --- | --- |
-| 1 | 照 qcpep 的方式注册 PoFx（PEP_INFORMATION V2、kernel information V2、Flags 1），读 `PEP0.STND` | 1.0 |
-| 2 | 成为唯一 PEP（`ACPI\QCOM2519`），管理 qcpep 实际管理的三个设备：`\_SB.GPU0`（12 个组件、61 个 perf set）、`\_SB.MMU0`、`\_SB.MMU1`。GPU→CFG、GPU→DDR 两张 BCM 表照原厂的首次 Fill 交给 qcdx；提供 qcdx 用到的 qcpep 私有接口（`\Device\QCOM_PEPDriver`、经 AOP QMP 的 GPU ACD、`\Callback\PEPLTVRGFXRestrictionCB`） | 1.2.6–1.2.9 |
-| 3 | GPU0 的 `PEP_DPM_PREPARE_DEVICE` 里，若 UEFI 没开 GMU 时钟，就照 Linux 的顺序打开（GPLL0 分频输出投票、RCG CFG 0x602 = 200 MHz、分支）；已开着就只读 | 1.2.10.0 |
-| 4a | `\_SB.PEP0.OPPM = 1` 时，Windows 把 CPU0–7 的性能状态交给 op8pep。回答 PPM 通知；一个瞬时频率反馈计数器 = EPSS `DOMAIN_STATE & 0xff` × 19.2 MHz | 1.2.12.0 |
-| 4b | 每次 `PERF_SET_STATE` 和心跳，把 Windows 要的三个域的频率行经 `\Callback\Op8In2010CpuDemandV1` 发给 op8gov。写 EPSS 和全部温度保护只在 [op8gov](../governor/)（不在本目录），两个驱动不会同时写 `PERF_STATE` | 1.2.13.0 |
-| 5a | op8gov 的温度上限经 `\Callback\Op8In2010CpuLimitV1` 回来；上限变化时用 `PepWorkRequestPowerControl` + `GUID_PPM_PERF_CONSTRAINT_CHANGE` 告诉 Windows | 1.2.14.0 |
-| 6a | 只读：AOSS 消息 RAM 的三笔睡眠统计（aosd、cxsd、ddr），写 `Status_SleepV1` | 1.2.15.0 |
-
-不做的事：
-- 不写 PMIC，不改电压，不发 PPP 消息；
-- 不写 EPSS（调频由 op8gov 执行）；
-- 还没有 RSC 睡眠（真正的 S0ix）；CPU 闲置由 Windows 按 DSDT 的 `_LPI` 自行处理，op8pep 对 LPI 通知回 FALSE。
-
-## 文件
-
-| 路径 | 内容 |
+| 功能 | 状态 |
 | --- | --- |
-| `Framework/PEP/src/PEP_Driver.c` | DriverEntry、AddDevice、PrepareHardware：读参数 → ACPI 闸门 → 读 STND → 注册 PoFx → 写状态 |
-| `Framework/PEP/src/PEP_Main.c` | `PoFxRegisterPluginEx`；包含 PPM 处理（`PEP_Ppm.inc`、`PEP_CpuPpm.inc`） |
-| `Framework/PEP/src/PEP_DState_Mgmt.c` | DPM 通知：设备接管、组件 F 状态、perf set、空闲、PREPARE（`PEP_GmuPrepare.inc`）、工作项（`PEP_Work.inc`） |
-| `Framework/PEP/src/PEP_Bcm.c` 及 `PEP_Bcm*.inc` | GPU 的 BCM 表与首次 Fill |
-| `Framework/PEP/src/PEP_QcdxPrivate.c` | qcdx 使用的 qcpep 私有接口 |
-| `Framework/PEP/src/PEP_ResourceInterface.c`、`acpi/SmmuResources.c` | 双 SMMU 的资源接口 |
-| `Framework/PEP/src/PEP_SleepStats.inc` | 阶段 6a 的 AOSS 睡眠统计，记录格式见文件开头 |
-| `Framework/PEP/src/PEP_Feature.c` | `Parameters` 注册表值与 `Status_*` 回写 |
-| `Framework/PEP/src/PEP_Wd.c`、`common/op8wd.h` | 加入 EL2 测试固件的 APSS 看门狗（只在看门狗已开时加入，自己从不开启） |
-| `Framework/PEP/src/acpi/` | ACPI 方法调用、STND 与设备数据、GPU F/P 状态表 |
-| `gpu0-display/` | GPU0 显示组件的需求数据（D PMCL 与 SM8250 mdss 数值） |
-| `epss/` | IN2010 的 EPSS 拓扑与频率表读取 |
-| `inc/` | 共用声明；`Op8CpuDemand.h`、`Op8CpuLimit.h` 是与 op8gov 共用的封包格式 |
-| `acpi/Op8Tree.asl` | 日用启动镜像加入的 SSDT：GPU0 的 `_DEP`（依赖 PEP0，阶段 3 需要）与 `PEP0.OPPM = 1`（阶段 4） |
-| `acpi/PepDesktop.asl` | 可选闸门 `PEP0.OP8A`：对象存在且不为 1 时 op8pep 不接管设备；没有这个对象时照常接管 |
-| `acpi/PepExtra.asl` | 12-11 并存测试用的 SSDT：`\_SB.PEP8`（`ACPI\OP8P2519`），方法转发给 `\_SB.PEP0` |
-| `package/op8pep.inf`、`package/version.rc` | KMDF 1.15 安装包（匹配 `ACPI\QCOM2519`，开机启动、`LoadOrderGroup=Base`）与版本资源 |
+| 向 PoFx 注册，接管 `\_SB.GPU0`（12 个组件）、`\_SB.MMU0`、`\_SB.MMU1` | 有。F 状态和 D 状态的变化会记录并回报完成，但不开关任何电源域或时钟 |
+| GPU 启动时的 GMU 时钟 | 有。固件没开时由 op8pep 打开（200 MHz） |
+| 给 GMU 的带宽命令（GPU→DDR、GPU→CFG） | 有。只有这块板子的档位 |
+| GPU 的 ACD（电压骤降保护） | 有。经 AOP 的 QMP 邮箱开关 |
+| CPU 性能状态（Windows PPM） | 有。op8pep 回答 Windows，频率寄存器由 [op8gov](../governor/) 写 |
+| 把温度上限告诉 Windows | 有。上限由 op8gov 决定 |
+| AOSS 睡眠计数 | 只读，用来查看待机时有没有真的睡着 |
+| 显示组件的时钟与带宽请求 | 只检查和记录，不执行 |
+| GPU 的低温电压限制（LTVR） | 只有接口，还没有数据来源，所以查询一律回报失败 |
+| CPU 闲置状态（LPI） | 没有。由 Windows 按 ACPI 的 `_LPI` 处理 |
+| RSC 与 SoC 深度睡眠（S0ix） | 没有。实测待机 8 分钟，三个睡眠计数都是 0 |
+| 电压投票（RPMh 的 CX、MX、MMCX） | 没有。视频核心因此停在 240 MHz |
+| 显示（MDSS）、PCIe、USB 的电源管理 | 没有 |
+
+## 源码
+
+| 文件 | 内容 |
+| --- | --- |
+| [`src/PEP_Driver.c`](src/PEP_Driver.c) | 驱动入口与 PnP，启动顺序写在文件开头 |
+| [`src/PEP_Main.c`](src/PEP_Main.c) | 向 PoFx 注册 |
+| [`src/PEP_DState_Mgmt.c`](src/PEP_DState_Mgmt.c) | 设备电源管理（DPM）通知的分派 |
+| [`src/PEP_Owner.c`](src/PEP_Owner.c) | 已接管的设备：句柄、引用计数、各组件的闲置状态 |
+| [`src/PEP_IdleWork.c`](src/PEP_IdleWork.c) | F 状态变化，经 PoFx 的工作线程完成 |
+| [`src/PEP_Perf.c`](src/PEP_Perf.c) | 组件性能状态的注册、请求与查询 |
+| [`src/PEP_DisplayRequest.c`](src/PEP_DisplayRequest.c)、[`PEP_DisplaySchema.c`](src/PEP_DisplaySchema.c) | 显示组件的请求记录与对照表 |
+| [`src/PEP_CpuPpm.c`](src/PEP_CpuPpm.c) | CPU 性能状态 |
+| [`src/PEP_GmuPrepare.c`](src/PEP_GmuPrepare.c) | GMU 时钟 |
+| [`src/PEP_Bcm.c`](src/PEP_Bcm.c) | GPU 带宽命令 |
+| [`src/PEP_QcdxPrivate.c`](src/PEP_QcdxPrivate.c)、[`PEP_ExtSource.c`](src/PEP_ExtSource.c) | 显卡驱动 qcdx 使用的私有接口：ACD、LTVR、显示时钟请求 |
+| [`src/PEP_ResourceInterface.c`](src/PEP_ResourceInterface.c)、[`Acpi_SmmuResources.c`](src/Acpi_SmmuResources.c) | qcsmmu 使用的资源接口 |
+| [`src/PEP_Links.c`](src/PEP_Links.c) | 设备接口的启用与停用 |
+| [`src/Acpi_Object.c`](src/Acpi_Object.c)、[`Acpi_DeviceData.c`](src/Acpi_DeviceData.c)、[`Acpi_GpuStates.c`](src/Acpi_GpuStates.c) | 执行 ACPI 方法，读取 `PEP0.STND` 并与已知的板级定义比对 |
+| [`src/PEP_Wd.c`](src/PEP_Wd.c) | 测试固件开着看门狗时一起喂狗；自己从不开启 |
+| [`src/PEP_Feature.c`](src/PEP_Feature.c) | 注册表设置，`Status_*` 记录 |
+| [`src/PEP_Monitor.c`](src/PEP_Monitor.c)、[`PEP_SleepStats.c`](src/PEP_SleepStats.c)、[`PEP_Thermal.c`](src/PEP_Thermal.c)、[`PEP_GccReport.c`](src/PEP_GccReport.c)、[`PEP_Utilities.c`](src/PEP_Utilities.c) | 只做诊断：状态线程、睡眠计数、温度记录、时钟资源报告、事件记录 |
+| [`inc/`](inc/) | 声明与数据格式。`Op8CpuDemand.h`、`Op8CpuLimit.h` 与 op8gov 共用 |
+| [`acpi/Op8Tree.asl`](acpi/Op8Tree.asl) | 启动镜像要加入的 SSDT |
+| [`package/`](package/) | INF 与版本资源 |
 
 ## 构建
 
@@ -52,49 +54,32 @@ WDK=/path/to/Windows\ Kits/10 sh driver/op8pep/build.sh          # 编译并链�
 WDK=/path/to/Windows\ Kits/10 sh driver/op8pep/build.sh --check  # 只编译
 ```
 
-- 需要 clang（目标 `aarch64-pc-windows-msvc`）、lld-link、llvm-rc、llvm-cvtres，以及 26100 WDK 的头文件和库：
-  - `Include/10.0.26100.0`；
-  - `Include/wdf/kmdf/1.15`；
-  - `Lib/10.0.26100.0/km/ARM64`；
-  - `Lib/wdf/kmdf/arm64/1.15`。
+- 需要 clang（目标 `aarch64-pc-windows-msvc`）、lld-link、llvm-rc、llvm-cvtres，以及 WDK 10.0.26100（KMDF 1.15）。
 - WDK 头文件的 include 大小写不一致，要在不区分大小写的文件系统上编译（Windows 或 macOS 默认 APFS）。
-- `build.sh` 里的开关就是日用版本的开关。开发树里还有 SPMI、BCL、EPSS 直写、RAM 镜像 GPU 启动等实验用的配置，没有收录。
-- 用本目录构建得到的未签名文件 SHA-256 为 `f7eb65127621d213db387bf4368c2d6dc9390b6f9dc159111392c04d8d989240`，与开发机日用的 1.2.15.0 逐字节相同。
 - 产物未签名。请用自己的测试证书签名，并开启测试签名后再加载。
+
+## 与手机上版本的关系
+
+- **1.2.15.0**：2026-12-15 至 12-17 的日用版本，由整理之前的源码构建（提交 `72d5b3c`，可以逐字节重建，SHA-256 `f7eb6512…`）。
+- **本目录**：1.2.15.0 的整理版。删掉从不执行的代码，把嵌入的 `.inc` 改成普通源文件，重写注释，功能没有增减。**整理版还没有在手机上运行过。**
+- **1.2.16.0**：2026-12-17 起的日用版本，多打开显示旋转器需要的两个时钟。这部分源码还没有收录。
+
+整理版与 1.2.15.0 不再逐字节相同，所以改用编译器的中间代码逐个函数比对。保留下来的 295 个函数里，274 个完全相同，其余 21 个的差异都来自删掉的调用、字段和改名。改动最大的温度报告另外用 2000 万组随机输入比对，新旧结果一致。
 
 ## 安装与回退
 
-op8pep 与 qcpep 匹配同一个硬件 ID，同一时间只能有一个。开发机的做法：
-1. qcpep 服务停用，op8pep 绑定 `ACPI\QCOM2519`。
-2. op8pep 为开机启动（`Start=0`、`Group=Base`）。PEP0 堆栈里任一驱动不是开机启动时，Windows 不会把处理器交给 PEP。
-3. 启动镜像加入 `acpi/Op8Tree.asl` 的内容。
+op8pep 与 qcpep 匹配同一个硬件 ID（`ACPI\QCOM2519`），同一时间只能装一个。
 
-回退时把 `ACPI\QCOM2519` 换回 qcpep，并去掉 `OPPM`。阶段 3 依赖 GPU0 的 `_DEP`：去掉 `_DEP` 后，GMU 时钟必须仍由 UEFI 打开。
+1. 停用 qcpep 服务，把 op8pep 装到 `ACPI\QCOM2519`。INF 会把它设为开机启动；PEP0 的驱动堆栈里只要有一支不是开机启动，Windows 就不会把处理器交给 PEP。
+2. 在启动镜像里加入 [`acpi/Op8Tree.asl`](acpi/Op8Tree.asl)。
+3. 同时装上 [op8gov](../governor/)，否则没有驱动执行 CPU 的频率要求。
 
-注册表 `HKLM\SYSTEM\CurrentControlSet\Services\op8pep\Parameters`：
-- 设置：`OwnDevices`、`AcceptDevices`、`EvaluateStnd`、`WdJoin`、`GmuPrepare` 等，默认值见 `PEP_Feature.c`。
-- 驱动回写的状态：`Status_*`，以 REG_BINARY 保存。包括 `Status_BcmDecisionV1`、`Status_CpuPpmV1`、`Status_SleepV1`、`Status_Log` 等，结构见 `inc/` 与各 `.inc` 文件开头。
+回退时把 `ACPI\QCOM2519` 换回 qcpep，并从启动镜像去掉 `PEP0.OPPM`。如果也去掉 GPU0 的 `_DEP`，GMU 时钟要改由 UEFI 打开。
 
-## 真机记录（开发机，EL2 + Hyper-V）
+设置在 `HKLM\SYSTEM\CurrentControlSet\Services\op8pep\Parameters`，说明见 [`src/PEP_Feature.c`](src/PEP_Feature.c) 开头。驱动把记录写在同一个键的 `Status_*`，格式写在各源文件开头。
 
-| 日期 | 版本 | 结果 |
-| --- | --- | --- |
-| 12-11 | 1.0.2 / 1.1.0 | 第 1–10 轮：与 qcpep 并存成功；单独取代时 qcdx 打不开 SMMU 接口、清理路径 0xA。细节见本目录的 git 历史 |
-| 12-14 | 1.2.6–1.2.8 | 补上 qcdx 的私有接口、照原厂的首次 Fill、`QUERY_CURRENT_COMPONENT_PERF_STATE`：op8pep 单独作为 PEP 进入桌面；1.2.8.0 回答 594/594 个请求，10 分钟浸泡通过 |
-| 12-15 | 1.2.9.0 | 成为日用 PEP。阶段 2 验收：D3D 像素测试，每轮间隔 5 s 让 GPU 闲置再唤醒，10/10 通过 |
-| 12-15 | 1.2.10.0 | 阶段 3：拿掉 UEFI 的 GMU 时钟后，GPU 仍由 op8pep 打开并通过 D3D 5/5；连同 GPU0 `_DEP` 成为日用 |
-| 12-15 | 1.2.12–1.2.13 | 阶段 4：事件 55 的性能类型为 “Power Engine Plugin”。Windows 要的行跟着负载走（单核满载时三个域分别到 1805 / 2419 / 2842 MHz），op8gov 每个 tick 都照做（fallback 0）。成为日用 |
-| 12-15 | 1.2.14.0 | 阶段 5a：开机温度上限期间，Windows 收到的约束变化全部完成；上限解除后回到 100 %。成为日用 |
-| 12-15 | 1.2.15.0 | 阶段 6a：读到 aosd、cxsd、ddr 三笔统计。成为日用。日用待机 8 分钟中三笔次数都是 0：SoC 没有进入 AOSS 睡眠 |
+## 来源
 
-## 未包含
-
-- 启动镜像生成工具、真机测试脚本；op8gov 在 [../governor](../governor/)；
-- 签名证书与已签名的二进制文件；
-- qcpep、qcdx、qcsmmu8250 的二进制文件与反编译材料。
-
-## 下一步
-
-1. 6b-2：RSC 睡眠与唤醒（真正的 S0ix），需要对照 AOP 的契约。
-2. 5b：大核域偶尔出现 `DOMAIN_STATE` 与所写行不符，先查清是 LMh 降频还是读取时机。
-3. 视频：Venus 的电源、复位、时钟与带宽属于 GPU0 的组件 4（VIDEO）。日用系统的 [op8venus](../video/) 目前以 240 MHz 运行；更高的频率需要 op8pep 提高 MMCX 的电压，尚未实现。
+- 代码为自写，没有使用高通源码。向 qcdx、qcsmmu 提供的接口，是对照原厂驱动的行为实现的。
+- PoFx 通知的用法参考了 WDK 的 `pepfx.h` 和 [NikkaGames/QualcommPEP](https://github.com/NikkaGames/QualcommPEP)（MIT，SM8845），没有复制代码。
+- 寄存器与平台数值来自 Linux 的 SM8250 驱动与设备树（`gcc-sm8250.c`、`gpucc-sm8250.c`、`qcom-cpufreq-hw.c`、`qcom_stats.c`、`msm_qmp.c` 等）。

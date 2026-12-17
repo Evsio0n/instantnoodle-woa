@@ -27,7 +27,7 @@
 | --- | --- |
 | op8adsp、op8slpi、op8qrtr、op8pil、op8dpp、op8usb、op8wd、op8gov、op8venus、op8dxv、op8sens、op8audio、Op8Bt、Sy771、PonWake、op8charge、op8dpport、Op8PepPass、Op8SmmuTrace | 19 支全部相同 |
 | op8pd | 可以编译；手机上是较早的版本，没有比对 |
-| op8pep | 另由它自己的 `build.sh` 重建，相同（见 [op8pep](../driver/op8pep/README.md)） |
+| op8pep | 提交 `72d5b3c` 的源码由它自己的 `build.sh` 重建，相同；之后的整理版逐个函数比对，还没有在手机上运行（见 [op8pep](../driver/op8pep/README.md#与手机上版本的关系)） |
 | 高通 D3D11、D3D12、SMMU 驱动的修改 | `apply_daily.py` 由原厂文件生成的结果与日用文件签名前相同 |
 | op8venus 的会话模拟 | 全部通过（ASan、UBSan） |
 | op8dxv 的三个主机测试 | 全部通过 |

@@ -1,5 +1,5 @@
-; 2026-12-14: op8pep on the original PEP0 in full Windows.
-; Isolated test installation only. Daily Windows uses the same hardware ID.
+; SPDX-License-Identifier: MIT
+; op8pep replaces qcpep on the same device (ACPI\QCOM2519); only one of them can be installed. See README.md.
 [Version]
 Signature="$Windows NT$"
 Class=System
@@ -30,9 +30,10 @@ CopyFiles=Files
 [Files]
 op8pep.sys
 
+; The two interfaces are registered here and stay disabled until the driver enables them (src/PEP_Links.c):
+; the first is for qcsmmu (power resources), the second for qcdx (bandwidth commands).
 [Op8Pep.NT.Interfaces]
 AddInterface={55beca03-ba2c-4fbc-9efc-ee8eca56f0c7},,Existing
-; 2026-12-14: native op8pep on PEP0. QCDX r21 #13, default reference on PEP0 only.
 AddInterface={99f8bbdb-5b65-444b-adbe-5b87efedd76c},,Existing
 
 [Existing]
@@ -47,7 +48,7 @@ AddService=op8pep,0x00000002,Service
 [Service]
 DisplayName=%Device%
 ServiceType=1
-; 2026-12-15: boot start on install, as the daily registry. Was StartType=3.
+; Boot start. Windows gives the processors to a PEP only when PEP0's whole driver stack starts at boot.
 StartType=0
 LoadOrderGroup=Base
 ErrorControl=1
@@ -57,7 +58,6 @@ AddReg=Params
 [Params]
 HKR,Parameters,OwnDevices,0x00010001,1
 HKR,Parameters,WdJoin,0x00010001,1
-HKR,Parameters,AcceptDevices,0x00010001,0
 HKR,Parameters,EvaluateStnd,0x00010001,1
 
 [Op8Pep.NT.Wdf]
