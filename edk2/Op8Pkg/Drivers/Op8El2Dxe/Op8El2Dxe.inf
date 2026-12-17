@@ -45,6 +45,7 @@
   UsbProbe.c
   UsbSid0.c
   StreamRoutes.c
+  VenusRoute.inc
   Op8DtStreams.h
 
 [Packages]

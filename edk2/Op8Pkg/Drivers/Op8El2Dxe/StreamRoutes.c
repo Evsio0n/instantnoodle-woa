@@ -1073,3 +1073,10 @@ QheeEl2StreamRoutes (
 }
 
  #endif
+
+//
+// 2026-12-15: the video firmware's stream route, in its own file; it uses
+// this file's SMMU helpers and the 'DSPS' record's last six words.
+// Compiled only with QHEE_EL2_VENUS_FW.
+//
+#include "VenusRoute.inc"

@@ -164,6 +164,9 @@ Op8El2EbsLast (
   QheeEl2StreamRoutes ();                   // QHEE's SLPI (bit 0) / ADSP (bit 1) stream entries re-created after the handoff (DspStreams.c)
                                             // + DT-generated OS-side streams (bits 2, 3); StreamRoutes.c, was QheeEl2DspStreams ()
  #endif
+ #if QHEE_EL2_VENUS_FW
+  QheeEl2VenusRoute ();                     // video firmware stream on its translating bank (VenusRoute.inc)
+ #endif
   QheeEl2UsbProbe (1);                      // el2k11: no-op unless QHEE_EL2_USB_PROBE; USB state after the EBS handlers
   QheeEl2DbgUart ();                        // el2k9: no-op unless QHEE_EL2_DBG_UART; after the watchdog is armed
   QheeEl2PsciProbe ();                      // el2k10: no-op unless QHEE_EL2_PSCI_PROBE; after the watchdog is armed
@@ -191,6 +194,9 @@ Op8El2DxeEntryPoint (
   // EL1 too ("Classification build", the tail of QheeEl2SmmuPrepare before).
   //
   QheeEl2SmmuPrepare ();                       // EL2: drop QHEE's UFS SMR (see above)
+ #if QHEE_EL2_VENUS_FW
+  QheeEl2VenusPrepare ();                      // EL2 only: the video firmware's tables in reserved memory (VenusRoute.inc)
+ #endif
   QheeEl2Qhe2Register ();                      // EL1 and EL2: QHE2 when the ACPI table protocol appears (Qhe2.c)
   QheeEl2ResetStubPrepare ();                  // el2k4: no-op unless QHEE_EL2_ARM_DLOAD
   QheeDispatchWatchdogArm ();                  // no-op unless QHEE_DISPATCH_WATCHDOG (Probe.c)

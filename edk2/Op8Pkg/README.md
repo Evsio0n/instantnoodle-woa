@@ -73,6 +73,7 @@ INF Platforms/OnePlus/Op8Pkg/Drivers/Op8El2Dxe/Op8El2Dxe.inf
 | `QHEE_EL2_USB_PROBE` | EBS 前后的 USB30/PHY 状态与核心软重置测试 |
 | `QHEE_EL2_USB_SID0_ROUTE` | EBS 最后重建 USB（SID 0）的 SMMU 路由，供 USB 核心除错使用 |
 | `QHEE_EL2_DSP_STREAMS` | 由 `Op8DtStreams.h` 重建 OS 端 stream 路由（音讯、FastRPC） |
+| `QHEE_EL2_VENUS_FW` | 在 EL2 下为视频固件（SID 0x2102）重建会翻译的 SMMU 路由，硬件视频解码需要；与 `QHEE_EL2_DSP_STREAMS` 同用，Windows 端见 [driver/pil](../../driver/pil/) |
 | `QHEE_EL2_MEMPROTECT_SCM` | H2 时发送 MEM_PROTECT 交握，并按回传值决定是否清 RAM |
 | `QHEE_EL2_MEMWIPE_FORCE` | 强制清 RAM（仅测试） |
 | `QHEE_EL2_WDOG_BITE_MS` | 武装 APSS 看门狗，到点以 900E 取回现场 |
