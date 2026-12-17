@@ -46,3 +46,29 @@ python3 driver/graphics/apply_mdss.py /path/to/qcdxkm8250.sys --output ./qcdx-md
 第二行执行内存校验；第三行只创建新文件。脚本要求精确匹配原包或显示修复前实验 KMD 的 SHA-256，再校验四个显示位置的旧指令和输出 .text 哈希。生成物按标准 PE 格式去掉已失效的证书表，更新校验和，属未签名的本地构建材料。发布时需走适用的驱动签名和安装流程。
 
 对修复前实验文件执行后，.text 与第 1254 轮的现存 KMD **逐字节相同**。对未修改原包执行后只增加四条显示修改，不能复现那轮完整驱动。仓库中不含 Qualcomm SYS/DLL、设备提取的面板 XML、私钥或完整实验驱动包。
+
+## 日用系统的修改
+
+上面是内核驱动显示部分的记录。日用系统另外修改了三个文件，完整的修改清单在 [daily-patches.json](daily-patches.json)，每一处都写了用途。
+
+| 文件 | 修改 | 解决的问题 | 测试结果 |
+| --- | --- | --- | --- |
+| `qcdx11arm64xum8250.dll` | 72 个字 | 高通用户态驱动把 GPU 当成 A690（8 个 CCU）。改成 A650 的值：bin 宽对齐 96、高 16，以及 CCU、`PC_POWER_CNTL`、`RB_DBG_ECO_CNTL` | TDR（0x141）由 12 轮 8 次降到 37 轮 2 次 |
+| 同上 | 其中 24 个字 | 不再公布 VP8、VP9 的硬解 profile，避免 YouTube 绿屏。VP9 现在由 [op8venus](../video/) 提供 | 绿屏消失 |
+| `qcdx12arm64xum8250.dll` | 4 个字 | D3D12 的 bin 对齐，同样改成 A650 的值 | 虚拟机窗口卡顿时的 TDR 由 8 轮 8 次降到 0 次 |
+| `qcsmmu8250.sys` | 2 个字 | 一处改掉错误的芯片编号读取；另一处保留 GPU context bank 的 `HUPCF`。清掉它时，一次 SMMU 故障会让命令处理器读到全零，接着引发 TDR | 9 轮 0 次 TDR |
+
+用自己取得的原厂文件生成：
+
+```sh
+python3 driver/graphics/apply_daily.py /path/to/qcsmmu8250.sys
+python3 driver/graphics/apply_daily.py /path/to/qcsmmu8250.sys --output ./qcsmmu8250-unsigned.sys
+```
+
+脚本核对原文件的 SHA-256、每一处的旧值，以及结果的 SHA-256。结果与日用文件签名前逐字节相同。
+
+没有整理成清单的部分：
+- 日用的内核驱动 `qcdxkm8250.sys` 还有其他修改，这里只公开显示部分。
+- 日用系统的 GPU 命令处理器微码是 linux-firmware 的 `a650_sqe.fw`，不是高通包里的旧版。换用后 TDR 没有变化。
+
+仍未解决：偶尔还有一种 TDR（命令处理器收到非法指令），原因未明。

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* op8slpi extension (Windows test, 2026-12-02): accel and proximity streams on the registry's SEE client, next to
  * the wise_light trial. SUIDs come from the SUID lookup indications by datatype name (the late inventory asks for
  * "accel" and "proximity"); accel is requested streaming at 10 Hz (message 513), proximity on change (514).

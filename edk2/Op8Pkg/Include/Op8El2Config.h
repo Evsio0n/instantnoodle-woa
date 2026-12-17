@@ -130,6 +130,17 @@
                                                 // bit 2 DT audio DMA, bit 3 DT SDSP FastRPC (StreamRoutes.c)
 #endif
 
+// 2026-12-15: the video firmware's SMMU route (VenusRoute.inc). Hardware video
+// decoding at EL2 needs it; used together with QHEE_EL2_DSP_STREAMS, whose
+// record it shares.
+#ifndef QHEE_EL2_VENUS_FW
+#define QHEE_EL2_VENUS_FW  0
+#endif
+
+#if QHEE_EL2_VENUS_FW && !QHEE_EL2_DSP_STREAMS
+  #error QHEE_EL2_VENUS_FW uses StreamRoutes.c and its record: set QHEE_EL2_DSP_STREAMS too
+#endif
+
 //
 // The same exclusions Dispatcher.c checks (shared record space, or the
 // watchdog bite is how the record is read).

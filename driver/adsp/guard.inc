@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 adaptation. Derived from instantnoodle-xnu hk_guard.c.
- * Modified 2026-12-02 for board-bounded firmware, translated DMA and the synchronous endpoint contract.
- * See NOTICE.md and LICENSE-APSL-2.0.txt.
- */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_guard.c). Modified 2026-12-02 to 2026-12-11; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /* op8adsp: the speakers' guard, XNU's hk_guard.c (the OnePlus 8 path, "digital" amplifiers without a volume of their own)
    on the samples op8adsp takes from the Windows ring, in place of the protection Android runs in the DSP:
      high-pass  2nd-order Butterworth at 200 Hz (below a phone speaker's resonance it only moves the cone and heats the coil)

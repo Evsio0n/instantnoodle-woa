@@ -28,4 +28,10 @@ For integration supply the validated windows for PON (PPID 0x008), volume up (0x
 
 BoardKeys.exe runs under the service name OP8BoardKeys and publishes transient key state under the existing protected Program Files/OP8Board directory. The native GPIO button interface is preferred. The optional interactive `--desktop` mode handles volume transitions when the native interface is unavailable. The AML notifies Windows on debounced power release; the Windows power policy decides the action. Packaging must create the service directory with administrator-only write access and configure the service separately. Check both volume transitions and a single short power-button release; wake from deep sleep is a separate test.
 
+## Waking with the power key
+
+`power-key/PonWake.c` (ACPI OPN0B09) is the KMDF driver that lets a short press of the power key wake the phone from Modern Standby. It owns the PM8150 power-key channel of the SPMI arbiter while the device is started. A key release more than one second after the display went off is reported to Windows as user activity. Key and display events are counted in its parameters key. The ACPI device must publish the interrupt only after the firmware has checked the route; that table is not included here.
+
+Build it with `python3 driver/build.py --wdk … PonWake`.
+
 Original board implementations, MIT. The input service is trimmed to its key paths. This bundle does not contain the independent S6SY761 donor driver or Windows inbox binaries. [Microsoft VHF documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-)

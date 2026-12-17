@@ -1,0 +1,50 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+DriverVer=11/29/2026,1.0.0.4
+CatalogFile=PonWake.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0
+
+[Models.NTarm64.10.0]
+%Name%=Install,ACPI\OPN0B09
+
+[Install.NT]
+CopyFiles=DriverFiles
+
+[Install.NT.Services]
+AddService=PonWake,0x00000002,Service
+
+[Service]
+DisplayName=%Name%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\PonWake.sys
+AddReg=WakeServiceParameters
+
+[WakeServiceParameters]
+HKR,Parameters,TelemetryVersion,0x00010001,1
+
+[Install.NT.Wdf]
+KmdfService=PonWake,Framework
+
+[Framework]
+KmdfLibraryVersion=1.15
+
+[DestinationDirs]
+DriverFiles=13
+[DriverFiles]
+PonWake.sys
+[SourceDisksNames]
+1=%Media%
+[SourceDisksFiles]
+PonWake.sys=1
+[Strings]
+Provider="IN2010 Development"
+Name="OnePlus 8 PM8150 power key wake"
+Media="IN2010 power key driver"

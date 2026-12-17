@@ -16,3 +16,22 @@
 | 运动 SEE 客户端 | 在固定上游头文件上构建并执行宿主机订阅与短输入检查 | 宿主机测试不启动 DSP |
 
 发布树为纯文本源码和文档。正式签名、设备固件、完整系统安装与启动镜像不属于本次验证。
+
+# 日用驱动的重建比对
+
+记录日期为 2026-12-17。用 [`driver/build.py`](../driver/build.py) 从本仓库的源码编译日用系统的驱动，再与手机上正在使用的文件比较。比较前去掉签名、校验和与链接时间，其余逐字节比对。
+
+工具：Apple clang 21.0.0、LLD 18.1.3（op8dxv 用 LLD 23.1.5）、WDK 10.0.26100。
+
+| 项目 | 结果 |
+| --- | --- |
+| op8adsp、op8slpi、op8qrtr、op8pil、op8dpp、op8usb、op8wd、op8gov、op8venus、op8dxv、op8sens、op8audio、Op8Bt、Sy771、PonWake、op8charge、op8dpport、Op8PepPass、Op8SmmuTrace | 19 支全部相同 |
+| op8pd | 可以编译；手机上是较早的版本，没有比对 |
+| op8pep | 另由它自己的 `build.sh` 重建，相同（见 [op8pep](../driver/op8pep/README.md)） |
+| 高通 D3D11、D3D12、SMMU 驱动的修改 | `apply_daily.py` 由原厂文件生成的结果与日用文件签名前相同 |
+| op8venus 的会话模拟 | 全部通过（ASan、UBSan） |
+| op8dxv 的三个主机测试 | 全部通过 |
+| SEE 客户端检查 | 通过 |
+| Op8Pkg 的视频路由 | 开、关两种设置都能编译并连结；没有用公开目录重新制作启动镜像 |
+
+没有检查的部分：各目录的 Visual Studio 工程没有用新源码重新编译。

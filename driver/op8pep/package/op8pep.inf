@@ -1,0 +1,72 @@
+; 2026-12-14: op8pep on the original PEP0 in full Windows.
+; Isolated test installation only. Daily Windows uses the same hardware ID.
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=12/15/2026,1.2.15.0
+CatalogFile=op8pep.cat
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir=13
+
+[SourceDisksNames]
+1=%Disk%,,,
+
+[SourceDisksFiles]
+op8pep.sys=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0...26100
+
+[Models.NTarm64.10.0...26100]
+%Device%=Op8Pep,ACPI\QCOM2519
+
+[Op8Pep.NT]
+CopyFiles=Files
+
+[Files]
+op8pep.sys
+
+[Op8Pep.NT.Interfaces]
+AddInterface={55beca03-ba2c-4fbc-9efc-ee8eca56f0c7},,Existing
+; 2026-12-14: native op8pep on PEP0. QCDX r21 #13, default reference on PEP0 only.
+AddInterface={99f8bbdb-5b65-444b-adbe-5b87efedd76c},,Existing
+
+[Existing]
+AddReg=Marker
+
+[Marker]
+HKR,,Op8Desktop,0x00010001,1
+
+[Op8Pep.NT.Services]
+AddService=op8pep,0x00000002,Service
+
+[Service]
+DisplayName=%Device%
+ServiceType=1
+; 2026-12-15: boot start on install, as the daily registry. Was StartType=3.
+StartType=0
+LoadOrderGroup=Base
+ErrorControl=1
+ServiceBinary=%13%\op8pep.sys
+AddReg=Params
+
+[Params]
+HKR,Parameters,OwnDevices,0x00010001,1
+HKR,Parameters,WdJoin,0x00010001,1
+HKR,Parameters,AcceptDevices,0x00010001,0
+HKR,Parameters,EvaluateStnd,0x00010001,1
+
+[Op8Pep.NT.Wdf]
+KmdfService=op8pep,Wdf
+
+[Wdf]
+KmdfLibraryVersion=1.15
+
+[Strings]
+Provider="IN2010 Board Support"
+Disk="IN2010 PEP"
+Device="OnePlus 8 platform extension plug-in (op8pep)"

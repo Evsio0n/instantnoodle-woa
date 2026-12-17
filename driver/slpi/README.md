@@ -1,19 +1,38 @@
-# SLPI 上的 SEE 运动数据
+# op8slpi：传感器 DSP
 
-`see-motion.h` 是 Windows 板级驱动中实际使用的 SEE 客户端扩展。它从已发现的传感器 SUID 建立加速度、接近、陀螺仪和磁场订阅，并从 QMI indication 解析事件。输入由调用方提供，头文件不操作硬件。环境光使用上游 wise_light 路径。Windows 对 HID/VHF 的消费端见 [sensors](../sensors/)。
+日用系统的 SLPI 驱动。它启动传感器 DSP，建立 GLINK、QRTR 和 FastRPC，向 DSP 提供 registry 文件，订阅传感器，再把样本交给 [op8sens](../sensors/)。
 
-## 宿主机验证
+| 文件 | 内容 |
+| --- | --- |
+| `op8slpi.c` | 入口、只读检查、日志 |
+| `boot.inc` | 加载固件、TrustZone 验证、启动 |
+| `el2.inc` | 固件在 EL2 时，验证成功后的启动步骤 |
+| `route.inc` | FastRPC 的 SMMU 路由：EL1 自己建立，EL2 只检查固件建好的 |
+| `glink.inc`、`als.inc` | 传输、FastRPC 文件服务、传感器订阅 |
+| `see-motion.h` | SEE 客户端：加速度、接近、陀螺仪、磁场。不操作硬件 |
+| `xnu/` | 来自 instantnoodle-xnu 的协议头文件 |
 
-依赖来自 [instantnoodle-xnu](https://github.com/Evsio0n/instantnoodle-xnu/tree/7ae24f503c7ae87a873f5dcb62c4a44269bb5ef7/xnu/files/bsd/dev)，上游文件遵循其 LICENSE/NOTICE。使用已有 checkout 时，也可直接指定其 include 路径。
+来源与许可见 [NOTICE.md](NOTICE.md)，以 APSL-2.0 为主。
+
+## 使用
+
+- 构建：`python3 driver/build.py --wdk … op8slpi`。
+- 服务键的 `Mode`：0 只读检查；1 启动；2 启动并连上 FastRPC；6 日用模式，持续提供传感器数据。其余是诊断用；Mode 3 会向 AOP 发送下面提到的消息，不要使用。
+- 日用系统由 [op8qrtr](../qrtr/) 在开机时加载它，先于 op8adsp。
+- 自行准备 `C:\op8\slpi\`：本机的 `slpi.mdt` 与 `slpi.bNN`，以及传感器 registry 打包文件 `slpi-registry.pack`。后者含有出厂校准，请不要公开。
+- 不要向 AOP 发送 `load_state slpi on`。在 EL1 的测试中它让系统崩溃。
+
+## 待机时的唤醒
+
+2026-12-15 起，没有数据时轮询会放慢。连同 [Op8Bt](../bluetooth/) 的同类改动，亮屏闲置时系统的唤醒从每秒 2004 次降到 452 次。
+
+## 在电脑上测试
+
+从仓库根目录执行：
 
 ```sh
-git clone --filter=blob:none --no-checkout https://github.com/Evsio0n/instantnoodle-xnu.git upstream-xnu
-git -C upstream-xnu sparse-checkout set xnu/files/bsd/dev
-git -C upstream-xnu checkout 7ae24f503c7ae87a873f5dcb62c4a44269bb5ef7
-cc -std=c11 -Iupstream-xnu/xnu/files/bsd/dev driver/slpi/check_motion.c -o /tmp/op8-check-motion
+cc -std=c11 -Idriver/slpi/xnu driver/slpi/check_motion.c -o /tmp/op8-check-motion
 /tmp/op8-check-motion
 ```
 
-从本仓库根目录执行。宿主机检查覆盖发现前不发起请求、请求/事务编号选择以及短输入处理。上游的 `tools/fastrpc-test` 另有协议与路由测试。
-
-开发机上由单独的板级服务启动 SLPI、建立 GLINK/QRTR 和 FastRPC、提供机型 registry 文件，再把样本交给 HID 前端。本目录提供其中的事件层；复建整条链还需要 Windows 传输/加载后端、受支持的 DMA 映射、原机 SLPI 固件及配置。该仓库的源代码子集不能独立启动 SLPI。
+检查包括：发现传感器之前不发请求、请求编号的选择、过短输入的处理。

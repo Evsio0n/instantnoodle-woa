@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+/* SPDX-License-Identifier: MIT */
 /* Shared between op8slpi.sys (producer) and op8sens.sys (consumer): one sample per ExNotifyCallback on
    \Callback\Op8Sensors, Argument1 = const OP8_SAMPLE *, Argument2 = NULL, at PASSIVE_LEVEL. Values are the SEE
    sensor's own (Android axes), in fixed point. */

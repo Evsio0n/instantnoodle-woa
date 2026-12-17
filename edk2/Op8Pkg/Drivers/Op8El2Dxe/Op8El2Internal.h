@@ -256,4 +256,26 @@ QheeEl2StreamRoutes (
 
  #endif
 
+//
+// VenusRoute.inc (2026-12-15), included at the end of StreamRoutes.c: the
+// video firmware's own stream (QHEE's recorded entry in the video block,
+// SID 0x2102 mask 0x400) on a translating bank that maps device address
+// 0 .. carveout size to the VIDEO carveout, as QHEE's stage 2 did for VMID 14.
+// QheeEl2VenusPrepare (entry point) builds the tables in reserved memory;
+// QheeEl2VenusRoute (EbsLast, after QheeEl2StreamRoutes) writes the bank,
+// S2CR and SMR.
+//
+ #if QHEE_EL2_VENUS_FW
+VOID
+QheeEl2VenusPrepare (
+  VOID
+  );
+
+VOID
+QheeEl2VenusRoute (
+  VOID
+  );
+
+ #endif
+
 #endif // OP8_EL2_INTERNAL_H_
