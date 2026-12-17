@@ -1,8 +1,17 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 adaptation. Derived from instantnoodle-xnu hk_sound.c.
- * Modified 2026-12-02 for board-bounded firmware, translated DMA and the synchronous endpoint contract.
- * See NOTICE.md and LICENSE-APSL-2.0.txt.
- */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_sound.c). Modified 2026-12-02 to 2026-12-11; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+/* op8adsp: the Windows "Speakers" endpoint's data (op8audio.sys, ..\op8audio\op8audio_shared.h). op8audio hands its WaveRT
+   buffer over through \Callback\Op8Audio; while it asks to run, the serve loop keeps the ADSP stream fed from it.
+     cold start: AFE on (no pin count), SMMU route, amplifiers set up (once per boot: power-down keeps the registers),
+                 ASM/ADM stream, RingQueue periods of silence queued, amplifiers started (~50 ms in all)
+     running:    each period the DSP gives back is refilled with the next RingPeriodFrames of the ring through the guard
+                 (guard.inc: 200 Hz high-pass, power limits, -3 dBFS peak limiter, fade-in) and ReadPos advances
+     warm hold:  after the endpoint stops, silence keeps the stream and the amplifiers running for HoldMs (default 3000),
+                 so the next sound starts at once; then the amplifiers power down (still set up), the stream closes and
+                 the AFE port stops.
+   Defaults: 240 frames (5 ms) per period, 6 queued (30 ms at the DSP); the feeder runs at real-time priority 24 while
+   streaming. Registry: RingRuns, RingPeriods, RingErr, RingStartMs (last cold start), Underflows, GuardLeastGain,
+   GuardLimited; settings OutGainDb (extra gain 0..12 dB before the guard, default 0), RingPeriodFrames, RingQueue, HoldMs. */
 #include "../windows-audio/op8audio_shared.h"
 
 static PCALLBACK_OBJECT RingCbObj; static PVOID RingCbReg;
@@ -13,55 +22,37 @@ static ULONG RingGainDb;
 
 static OP8_AUDIO_SHARED *volatile MicShared;
 static volatile LONG MicStopAsked;
-static BOOLEAN MicRestart;
 static VOID RingCallback(PVOID ctx, PVOID op, PVOID arg)
 {
     UNREFERENCED_PARAMETER(ctx);
     OP8_AUDIO_SHARED *s = (OP8_AUDIO_SHARED *)arg;
-    if (!s || s->Magic != OP8_AUDIO_MAGIC || s->Size != sizeof(*s)) return;
-    ULONG_PTR command = (ULONG_PTR)op;
-    BOOLEAN capture = command == OP8_AUDIO_CAPTURE_RUN || command == OP8_AUDIO_CAPTURE_STOP;
-    if (!capture && command != OP8_AUDIO_RUN && command != OP8_AUDIO_STOP) return;
-    BOOLEAN run = command == OP8_AUDIO_RUN || command == OP8_AUDIO_CAPTURE_RUN;
-    OP8_AUDIO_SHARED *volatile *slot = capture ? &MicShared : &RingShared;
-    volatile LONG *stop = capture ? &MicStopAsked : &RingStopAsked;
-    KeWaitForSingleObject(&EndpointLock, Executive, KernelMode, FALSE, NULL);
-    if (run && !Stop && (!*slot || *slot == s) && s->State && s->Ring &&
-        s->RingBytes >= (capture ? 1920UL : RingPf * 4) && s->RingBytes <= 16u * 1024 * 1024 && s->RingBytes % (capture ? 2 : 4) == 0) {
-        *slot = s;
-        InterlockedExchange(stop, 0);
-        InterlockedExchange(&s->Accepted, 1);
-    } else if (!run && *slot == s) {
-        InterlockedExchange(stop, 1);
-        *slot = NULL;
-        if (capture) MicRestart = TRUE;
-        else { RingFeeding = FALSE; RingIdleSince = Ms(); }
-        InterlockedExchange(&s->Streaming, 0);
-        InterlockedExchange(&s->Accepted, 0);
+    if (!s || s->Magic != OP8_AUDIO_MAGIC) return;
+    if ((ULONG_PTR)op == OP8_AUDIO_RUN) { RingShared = s; InterlockedExchange(&RingStopAsked, 0); }
+    else if ((ULONG_PTR)op == OP8_AUDIO_CAPTURE_RUN) { MicShared = s; InterlockedExchange(&MicStopAsked, 0); }
+    else if ((ULONG_PTR)op == OP8_AUDIO_CAPTURE_STOP) {
+        InterlockedExchange(&MicStopAsked, 1);
+        for (ULONG i = 0; i < 300 && s->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
     }
-    KeReleaseMutex(&EndpointLock, FALSE);
+    else if ((ULONG_PTR)op == OP8_AUDIO_STOP) {
+        InterlockedExchange(&RingStopAsked, 1);
+        for (ULONG i = 0; i < 100 && s->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
+    }
 }
 static VOID RingAttach(VOID)
 {
     UNICODE_STRING n; RtlInitUnicodeString(&n, OP8_AUDIO_CALLBACK);
-    OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, &n, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, &n, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);
     NTSTATUS s = ExCreateCallback(&RingCbObj, &oa, TRUE, TRUE);
     if (NT_SUCCESS(s)) RingCbReg = ExRegisterCallback(RingCbObj, RingCallback, NULL);
-    RingGainDb = 0;
+    RingGainDb = RegValue(L"OutGainDb", 0);
     RingPf = RegValue(L"RingPeriodFrames", 240); if (RingPf < 120 || RingPf > 960) RingPf = 240; RingPf &= ~3u;
     RingQ = RegValue(L"RingQueue", 6); if (RingQ < 3 || RingQ > PERIODS) RingQ = 6;
     RingHoldMs = RegValue(L"HoldMs", 3000);
-    if (RingHoldMs > 5000) RingHoldMs = 5000;
     Say("[%6lu ms] ring: callback %#lx registered %p; %lu frames x %lu queued, hold %lu ms, gain +%lu dB before the guard\n", Ms(),
         (ULONG)s, RingCbReg, RingPf, RingQ, RingHoldMs, RingGainDb);
 }
 static VOID RingDetach(VOID)
 {
-    KeWaitForSingleObject(&EndpointLock, Executive, KernelMode, FALSE, NULL);
-    InterlockedExchange(&Stop, 1);
-    if (RingShared) { RingShared->Streaming = 0; InterlockedExchange(&RingShared->Accepted, 0); RingShared = NULL; }
-    if (MicShared) { MicShared->Streaming = 0; InterlockedExchange(&MicShared->Accepted, 0); MicShared = NULL; }
-    KeReleaseMutex(&EndpointLock, FALSE);
     if (RingCbReg) ExUnregisterCallback(RingCbReg);
     if (RingCbObj) ObDereferenceObject(RingCbObj);
     RingCbReg = NULL; RingCbObj = NULL;
@@ -83,9 +74,8 @@ static VOID RingFill(ULONG period)   /* the next period of the ring through the 
     ULONG bytes = RingPf * 4;
     if (RingFeeding && s && s->Ring && s->RingBytes >= bytes && !RingStopAsked && s->State) {
         ULONG at = s->ReadPos % s->RingBytes;
-        ULONG first = min(bytes, s->RingBytes - at);
-        RtlCopyMemory(d, s->Ring + at, first);
-        if (bytes > first) RtlCopyMemory((PUCHAR)d + first, s->Ring, bytes - first);
+        if (at + bytes > s->RingBytes) at = 0;
+        RtlCopyMemory(d, s->Ring + at, bytes);
         s->ReadPos = (at + bytes) % s->RingBytes;
         s->ReadTotal += bytes;
         s->LastAdvance = KeQueryInterruptTime();
@@ -122,15 +112,16 @@ static BOOLEAN RingStart(VOID)
     InterlockedExchange(&s->Streaming, 1);
     AfeQuick = TRUE;
     if (!PortOn && AfeOn(&st) != 4) err = 1;
-
+    else if (!RouteAudio()) err = 2;
     else if (!AmpPrepare()) err = 3;
     else if (!StreamOn(&st)) err = 4;
     if (err) {
         Say("[%6lu ms] ring: could not start (step %lu, DSP status %#lx)\n", Ms(), err, st);
         StreamOff(); AmpStop(); AfeOff();
         s->Error = (LONG)err; Put(L"RingErr", err);
+        LogFlush();   /* iteration 37: the error path did not flush (iteration 36's RingErr 2 left no line on disk) */
         InterlockedExchange(&s->Streaming, 0);
-        InterlockedExchange(&s->Accepted, 0); RingShared = NULL;
+        RingShared = NULL;
         return FALSE;
     }
     ExSetTimerResolution(5000, TRUE);

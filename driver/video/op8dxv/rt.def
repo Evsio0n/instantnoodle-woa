@@ -1,0 +1,9 @@
+; SPDX-License-Identifier: MIT
+LIBRARY ntdll.dll
+EXPORTS
+memcpy
+memmove
+memset
+memcmp
+__chkstk
+_vsnprintf

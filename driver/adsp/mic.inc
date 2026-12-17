@@ -1,8 +1,21 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 adaptation. Derived from instantnoodle-xnu hk_mic.c.
- * Modified 2026-12-02 for board-bounded firmware, translated DMA and the synchronous endpoint contract.
- * See NOTICE.md and LICENSE-APSL-2.0.txt.
- */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_mic.c). Modified 2026-12-02 to 2026-12-11; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+/* op8adsp: the OnePlus 8's main microphone, XNU hk_mic.c's instantnoodle path (OxygenOS mixer "handset-mic" = "dmic2"):
+     DSP:   votes LPASS_HW_MACRO (3) and LPASS_HW_DCODEC (4) (AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST), TX core/NPL clocks
+            0x30c / 0x30d at 19.2 MHz -- before them no macro register may be touched (a bus hang)
+     codec: WCD938x only for MIC BIAS1 (1.8 V): reset GPIO32 (SOUTH, GPIO out, 16 mA) low 30 us then high; LPI pins 0/1/2
+            (TX SoundWire clock/data, function 1, 2 mA, slew 1); the TX macro's clocks (VA fs-gen, FREQ_MCLK 9.6 MHz, MCLK,
+            FS_CNT, SWR clock with reset); the TX SoundWire master started (50 rows x 2 columns, auto-enumeration); the
+            codec's TX device (ID 0x000d01170223) found; wcd938x_init_reg(); MIC BIAS1 enabled
+     DMIC:  LPI pins 6 (clock, function 1, 8 mA, output enabled high) and 7 (data); VA DMIC0 clock MCLK/4 (2.4 MHz); TX macro
+            "TX DMIC MUX2" DMIC1 into decimator 2, 48 kHz, muted, on, HPF 150 Hz while settling, +6 dB; unmuted after 50 ms,
+            the filter settled after 300 ms
+     DSP:   ASM session 2 opened for reading (16-bit PCM, no topology, 1 channel 48 kHz), ADM live recording from codec DMA
+            port TX_CDC_DMA_TX_3 (0xB037, channel mask: decimator 2), routed (TX matrix), port started, session run;
+            8 reads of 20 ms through our pages (SID 0x1801 route, DSP address PA | 1 << 32), READ_DONE returns each.
+   Cmd 6: record MicSecs seconds (default 5): the level each second goes to the log, the samples to C:\op8\mic.raw
+   (16-bit mono 48 kHz). Registry: MicStep (how far it got), MicFrames, MicReads, MicErrors, MicPeak, MicRmsDb10. */
+
 #define AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST     0x000100F4u
 #define AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST 0x000100F5u
 #define AFE_CMD_REMOTE_LPASS_CORE_HW_DEVOTE_REQUEST   0x000100F6u
@@ -233,7 +246,7 @@ static BOOLEAN DmicOn(VOID)
         Sleep(6000);
         if (!MBits(&MTx, 0x518, 0x03, 0x00)) return FALSE;
     }
-    return MPut(&MTx, 0x50c, min(RegValue(L"MicVolStep", 6), 12UL), 0xff);   /* decimator gain in dB (OxygenOS +6; +12 here, Windows has no other mic gain) */
+    return MPut(&MTx, 0x50c, RegValue(L"MicVolStep", 12) & 0xff, 0xff);   /* decimator gain in dB (OxygenOS +6; +12 here, Windows has no other mic gain) */
 }
 static BOOLEAN DmicUnmute(VOID) { return MBits(&MTx, 0x500, 0x10, 0x00); }
 static BOOLEAN DmicSettled(VOID)
@@ -244,12 +257,15 @@ static BOOLEAN DmicSettled(VOID)
 }
 
 /* ---- the DSP side ---- */
-static PUCHAR MicBuf; static ULONG64 MicDsp; static ULONG MicHandle, MicCopp;
+static PUCHAR MicBuf; static ULONG64 MicPa, MicDsp; static ULONG MicHandle, MicCopp;
 static BOOLEAN MicMapped, MicStreamOpen, MicCoppOpen, MicPortOn, MicClocksOn;
 static BOOLEAN MicDspPath(ULONG *st)
 {
     if (!MicBuf) {
-        if (!AudioDmaBuffer(1, MIC_PERIODS * PAGE_SIZE, &MicBuf, &MicDsp)) return FALSE;
+        PHYSICAL_ADDRESS lo, hi, bd = {0}; lo.QuadPart = 0x80000000LL; hi.QuadPart = 0xF7FFFFFFLL;
+        MicBuf = MmAllocateContiguousMemorySpecifyCache(MIC_PERIODS * 4096, lo, hi, bd, MmNonCached);
+        if (!MicBuf) return FALSE;
+        MicPa = (ULONG64)MmGetPhysicalAddress(MicBuf).QuadPart; MicDsp = MicPa | 1ull << 32;
     }
     RtlZeroMemory(MicBuf, MIC_PERIODS * 4096);
     struct { USHORT pool, regions; ULONG property, low, high, size; } map = { 3, 1, 0, (ULONG)MicDsp, (ULONG)(MicDsp >> 32), MIC_PERIODS * 4096 };
@@ -331,7 +347,7 @@ static ULONG MicUp(ULONG *st)   /* returns the step reached: 9 = everything up t
     if (!MicClock(0x30c, TRUE) || !MicClock(0x30d, TRUE)) return 2;
     MicClocksOn = TRUE;
     Say("[%6lu ms] mic: votes and TX clocks given\n", Ms());
-
+    if (!RouteAudio()) return 3;
     if (!MicReset() || !MicSwrPins() || !MicTxClocks() || !MicMaster()) return 4;
     Sleep(5000);
     if (!(CodecDev = CodecWait())) return 5;
@@ -347,6 +363,68 @@ static ULONG MicUp(ULONG *st)   /* returns the step reached: 9 = everything up t
     return 10;
 }
 
+/* Cmd 6: record MicSecs seconds to C:\op8\mic.raw, the level of each second to the log */
+static ULONG MicRecord(ULONG *st)
+{
+    ULONG secs = RegValue(L"MicSecs", 5), run[3] = { 0, 0, 0 }, step;
+    if (secs > 60) secs = 60;
+    if (RingOn) { Say("mic: the speakers are streaming; try again in a few seconds\n"); return 0xee; }
+    if (!PortOn) { AfeQuick = TRUE; }   /* (the speakers' AFE port is not needed for the microphone) */
+    step = MicUp(st);
+    Put(L"MicStep", step);
+    if (step != 10) { Say("mic: up to step %lu only (DSP status %#lx)\n", step, *st); MicDown(); return step; }
+    ULONG total = secs * 48000 * 2;
+    PUCHAR save = ExAllocatePool2(POOL_FLAG_NON_PAGED, total, 'cimP');
+    MicReady = 0; MicReadsDone = 0; MicReadErrors = 0;
+    if (!AprCallEx(APR_SVC_ASM, MIC_STREAM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, st)) { MicDown(); if (save) ExFreePool(save); return 11; }
+    for (ULONG p = 0; p < MIC_PERIODS; p++) MicRead(p);
+    ExSetTimerResolution(5000, TRUE);
+    ULONG t0 = Ms(), next = 0, saved = 0, frames = 0, peak = 0, sec = 0, empty = 0; ULONG64 squares = 0; BOOLEAN unmuted = FALSE, settled = FALSE;
+    while (Ms() - t0 < secs * 1000 + 200 && !Stop && !G.broken) {
+        ULONG el = Ms() - t0;
+        if (!unmuted && el >= 50) unmuted = DmicUnmute();
+        if (!settled && el >= 300) settled = DmicSettled();
+        GlPump();
+        if (!(MicReady & (1u << next))) {
+            if (el > 1500 && !MicReadsDone) { Say("mic: NO READ CAME BACK in 1.5 s\n"); break; }
+            Sleep(1000); continue;
+        }
+        InterlockedAnd((volatile LONG *)&MicReady, ~(LONG)(1u << next));
+        ULONG got = MicSizes[next] / 2; if (got > MIC_PERIOD_FRAMES) got = MIC_PERIOD_FRAMES;
+        const SHORT *s = (const SHORT *)(MicBuf + 4096 * next);
+        empty += got == 0;
+        for (ULONG i = 0; i < got; i++) { LONG v = s[i]; ULONG a = v < 0 ? (ULONG)-v : (ULONG)v; if (a > peak) peak = a; squares += (ULONG64)((LONG64)v * v); }
+        if (save && saved + got * 2 <= total) { RtlCopyMemory(save + saved, s, got * 2); saved += got * 2; }
+        frames += got;
+        MicRead(next);
+        next = (next + 1) % MIC_PERIODS;
+        if (frames >= 48000) {
+            ULONG64 ms2 = squares / frames; ULONG rms = (ULONG)Isqrt(ms2), r = rms; LONG db10 = -999;
+            if (rms) { LONG t = 0; while (r < 16384) { r *= 2; t -= 60; } db10 = t - (LONG)((32768 - r) * 60 / 16384); }
+            sec++;
+            Say("[%6lu ms] mic: second %lu: level %ld.%ld dBFS (rms %lu), peak %lu, %lu empty; reads %lu, errors %lu\n", Ms(), sec,
+                db10 / 10, (db10 < 0 ? -db10 : db10) % 10, rms, peak, empty, MicReadsDone, MicReadErrors);
+            Put(L"MicPeak", peak); Put(L"MicRmsDb10", (ULONG)db10);
+            frames = 0; peak = 0; squares = 0; empty = 0;
+        }
+    }
+    ExSetTimerResolution(0, FALSE);
+    Put(L"MicFrames", saved / 2); Put(L"MicReads", MicReadsDone); Put(L"MicErrors", MicReadErrors);
+    MicDown();
+    if (save) {
+        UNICODE_STRING n; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK io; HANDLE h;
+        RtlInitUnicodeString(&n, L"\\??\\C:\\op8\\mic.raw");
+        InitializeObjectAttributes(&oa, &n, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+        if (NT_SUCCESS(ZwCreateFile(&h, GENERIC_WRITE | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, 0, FILE_OVERWRITE_IF,
+                                    FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, NULL, 0))) {
+            ZwWriteFile(h, NULL, NULL, NULL, &io, save, saved, NULL, NULL); ZwClose(h);
+        }
+        ExFreePool(save);
+    }
+    Say("[%6lu ms] mic: %lu frames saved to C:\\op8\\mic.raw\n", Ms(), saved / 2);
+    return MicReadsDone ? 12 : 11;
+}
+
 /* ---- the Windows microphone endpoint (op8audio "WaveIn"): ops 3/4 through \Callback\Op8Audio ----
    capture run: the path up (as Cmd 6), the session run, 8 reads; each period that comes back is appended to the WaveRT
    ring at ReadPos (here: where op8adsp has written up to) and read again; unmuted at 50 ms, settled at 300 ms.
@@ -357,7 +435,6 @@ static VOID MicCapStop(VOID)
     if (!MicOn) return;
     MicDown();
     MicOn = FALSE;
-    ExSetTimerResolution(0, FALSE);
     if (MicShared) InterlockedExchange(&MicShared->Streaming, 0);
     Put(L"MicReads", MicReadsDone); Put(L"MicErrors", MicReadErrors);
     Say("[%6lu ms] mic endpoint: stopped (%lu reads, %lu errors)\n", Ms(), MicReadsDone, MicReadErrors);
@@ -373,7 +450,7 @@ static BOOLEAN MicCapStart(VOID)
     if (step != 10 || !AprCallEx(APR_SVC_ASM, MIC_STREAM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, &st)) {
         Say("[%6lu ms] mic endpoint: could not start (step %lu, DSP status %#lx)\n", Ms(), step, st);
         MicDown(); s->Error = (LONG)step; Put(L"MicErr", step);
-        InterlockedExchange(&s->Streaming, 0); InterlockedExchange(&s->Accepted, 0); MicShared = NULL;
+        InterlockedExchange(&s->Streaming, 0); MicShared = NULL;
         return FALSE;
     }
     for (ULONG p = 0; p < MIC_PERIODS; p++) MicRead(p);
@@ -395,9 +472,8 @@ static VOID MicPump(VOID)
         ULONG bytes = MicSizes[MicNext]; if (bytes > MIC_PERIOD_BYTES) bytes = MIC_PERIOD_BYTES;
         if (s && s->Ring && s->RingBytes >= MIC_PERIOD_BYTES && bytes) {
             ULONG at = s->ReadPos % s->RingBytes;
-            ULONG first = min(bytes, s->RingBytes - at);
-            RtlCopyMemory(s->Ring + at, MicBuf + 4096 * MicNext, first);
-            if (bytes > first) RtlCopyMemory(s->Ring, MicBuf + 4096 * MicNext + first, bytes - first);
+            if (at + bytes > s->RingBytes) at = 0;
+            RtlCopyMemory(s->Ring + at, MicBuf + 4096 * MicNext, bytes);
             __asm__ volatile("dsb sy" ::: "memory");
             s->ReadPos = (at + bytes) % s->RingBytes; s->ReadTotal += bytes; s->LastAdvance = KeQueryInterruptTime();
         }
@@ -409,7 +485,6 @@ static ULONG MicStep(VOID)
 {
     OP8_AUDIO_SHARED *s = MicShared;
     BOOLEAN want = s && s->State && !MicStopAsked;
-    if (MicRestart) { MicCapStop(); MicRestart = FALSE; }
     if (MicOn) {
         if (!want) { MicCapStop(); return 100000; }
         MicPump();

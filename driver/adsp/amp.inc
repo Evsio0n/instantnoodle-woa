@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 adaptation. Derived from instantnoodle-xnu instantnoodle_speaker.c.
- * Modified 2026-12-02 for board-bounded firmware, translated DMA and the synchronous endpoint contract.
- * See NOTICE.md and LICENSE-APSL-2.0.txt.
- */
+ * Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_speaker.c, instantnoodle_i2c.c). Modified 2026-12-02 to 2026-12-11; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /* op8adsp: the two NXP TFA9874 on SE15 (port of op8amp's GENI I2C and XNU's instantnoodle_speaker.c, which follows NXP's
    tfa98xx v6 driver of OnePlus' kernel: tfa_dsp_v6.c / tfa_init_v6.c / tfa_container_v6.c).
      bus: SE15 0x884000, SDA gpio44 / SCL gpio45 (SOUTH, function 1, pull-up), 400 kHz, polled FIFO.
@@ -265,7 +262,7 @@ static BOOLEAN SetMasked(UCHAR a, UCHAR reg, USHORT v, USHORT m)
     return TfaPut(a, reg, (USHORT)((old & ~m) | (v & m)), Readable(reg));
 }
 
-/* ---- the board speaker container (the phone's own /vendor/firmware/tfa98xx.cnt) ---- */
+/* ---- the container C:\op8\adsp\tfa98xx.cnt (the phone's own /vendor/firmware/tfa98xx.cnt) ---- */
 #define DSC_PROFILE 1
 #define DSC_REGISTER 2
 #define DSC_FILE 4
@@ -380,17 +377,6 @@ static BOOLEAN PrepareOne(ULONG i)
     Say("[%6lu ms] amp %s: revision %#x set up from the container, powered down, AUDFS %u\n", Ms(), Amps[i].where, rev, audfs);
     return TRUE;
 }
-static ULONG ContainerCrc(const UCHAR *bytes, ULONG length)
-{
-    ULONG crc = MAXULONG;
-    for (ULONG i = 0; i < length; i++) {
-        crc ^= bytes[i];
-        for (ULONG bit = 0; bit < 8; bit++)
-            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320UL : 0);
-    }
-    return ~crc;
-}
-
 static BOOLEAN AmpPrepare(VOID)
 {
     if (AmpBroken) return FALSE;
@@ -398,13 +384,7 @@ static BOOLEAN AmpPrepare(VOID)
     if (!AmpBus()) { AmpBroken = TRUE; return FALSE; }
     if (!Cnt) {
         BLOB b;
-        if (!ReadAll(L"\\SystemRoot\\System32\\drivers\\op8adsp\\tfa98xx.cnt", &b, 3861)) return FALSE;
-        if (b.size != 3861 || b.data[0] != 'P' || b.data[1] != 'M' ||
-            ContainerCrc(b.data, b.size) != 0x6a506d32UL) {
-            ExFreePool(b.data);
-            Say("amp: unexpected IN2010 container\n");
-            return FALSE;
-        }
+        if (!ReadAll(L"\\??\\C:\\op8\\adsp\\tfa98xx.cnt", &b) || b.size > 65536) { Say("amp: C:\\op8\\adsp\\tfa98xx.cnt not readable\n"); return FALSE; }
         Cnt = b.data; CntSize = b.size;
     }
     for (ULONG i = 0; i < 2; i++) {

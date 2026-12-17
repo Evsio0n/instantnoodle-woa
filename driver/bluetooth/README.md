@@ -14,4 +14,6 @@ The project builds the unsigned SYS. The hardware INF is Op8Bt.inf. Catalog gene
 
 On the original desktop, Windows enumerated Op8Bt, BthMini, RFCOMM and BthLEEnum, and Bluetooth file transfer worked. SCO audio uses the separate Q6 audio route. Check the firmware version, ACL transfers and sleep/resume independently on a new build.
 
+Since 2026-12-15 the driver polls every 20 ms instead of every 1 ms while the controller is asleep and nothing arrives. Any byte in either direction goes back to the fast poll. Together with the same change in [op8slpi](../slpi/) this cut the system's wake-ups with the screen on and idle from 2004 to 452 per second.
+
 Original board code, MIT. [Microsoft Bluetooth serial HCI interface](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/bthxddi/)

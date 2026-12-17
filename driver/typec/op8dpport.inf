@@ -1,0 +1,46 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+CatalogFile=op8dpport.cat
+DriverVer=12/02/2026,1.0.0.2
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64
+
+[Models.NTarm64]
+%Device%=Port,ROOT\OP8DPPORT
+
+[Port.NT]
+CopyFiles=DriverCopy
+
+[Port.NT.Services]
+AddService=op8dpport,0x00000002,Service
+
+[Service]
+DisplayName=%Device%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\op8dpport.sys
+
+[Port.NT.Wdf]
+KmdfService=op8dpport,Framework
+
+[Framework]
+KmdfLibraryVersion=1.15
+
+[DestinationDirs]
+DriverCopy=13
+[DriverCopy]
+op8dpport.sys
+[SourceDisksNames]
+1=%Media%
+[SourceDisksFiles]
+op8dpport.sys=1
+[Strings]
+Provider="IN2010 Development"
+Device="OnePlus 8 USB-C DisplayPort connector"
+Media="OnePlus 8 DisplayPort board driver"

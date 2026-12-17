@@ -1,0 +1,51 @@
+[Version]
+Signature="$Windows NT$"
+Class=Extension
+ClassGuid={E2F84CE7-8EFA-411C-AA69-97454CA4CB57}
+ExtensionId={8F958296-7C25-44F2-8D6F-D429D449A851}
+Provider=%Provider%
+DriverVer=11/30/2026,1.0.0.2
+CatalogFile=Op8SmmuTrace.cat
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir=13
+
+[SourceDisksNames]
+1=%Disk%,,,
+
+[SourceDisksFiles]
+Op8SmmuTrace.sys=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0...26100
+
+[Models.NTarm64.10.0...26100]
+%Device%=Filter,ACPI\OPN0F51
+
+[Filter.NT]
+CopyFiles=Files
+
+[Files]
+Op8SmmuTrace.sys
+
+[Filter.NT.Services]
+AddService=Op8SmmuTrace,,Service
+
+[Service]
+DisplayName=%Device%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\Op8SmmuTrace.sys
+
+[Filter.NT.Filters]
+AddFilter=Op8SmmuTrace,,Position
+
+[Position]
+FilterPosition=Lower
+
+[Strings]
+Provider="IN2010 Board Support"
+Disk="IN2010 SMMU trace driver"
+Device="IN2010 GPU SMMU trace filter"

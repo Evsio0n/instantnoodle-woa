@@ -1,9 +1,19 @@
-// SPDX-License-Identifier: MIT
-/* Receives trusted kernel OP8_SAMPLE callbacks and exposes four VHF sensor reports.
-   The producer must call at PASSIVE_LEVEL and keep the payload valid until return. */
+/* SPDX-License-Identifier: MIT */
+/* op8sens.sys -- OnePlus 8 (IN2010) sensors for Windows through the Virtual HID Framework.
+
+   A KMDF function driver for a root-enumerated device (ROOT\OP8SENS, vhf.sys as lower filter). It creates one VHF
+   HID device whose report descriptor (descriptor.h) is a HID sensor collection laid out like the samples in Microsoft's
+   "HID Sensors Usages" white paper. The in-box HID sensor class driver
+   (sensorshidclassdriver.inf) turns each sensor of the collection into a Windows sensor.
+
+   Accelerometer, ambient light, gyroscope and proximity (report IDs 1 to 4); the samples come from op8slpi.sys through a
+   kernel callback (op8sample.h). Feature reports (connection type,
+   reporting/power/sensor state, report interval, change sensitivity, max/min) are served from a per-sensor state that
+   SET_FEATURE updates. Input reports go out every 100 ms and on GET_INPUT_REPORT. */
 #include <ntddk.h>
 #include <wdf.h>
 #include <vhf.h>
+
 /* selector values: 1-based position in the descriptor's selector list (white paper, "HID Selectors") */
 enum { SEL_CONN_INTEGRATED = 1 };
 enum { SEL_REPORT_NO_EVENTS = 1, SEL_REPORT_ALL_EVENTS = 2 };
@@ -20,6 +30,7 @@ enum { RID_ACCEL = 1, RID_ALS = 2, RID_GYRO = 3, RID_PROX = 4, NSENS = 4 };
 #pragma pack(push, 1)
 typedef struct { UCHAR id, conn, reporting, power, state; ULONG interval; USHORT sens; SHORT max, min; } FEATURE;   /* 15 */
 typedef struct { UCHAR id, state, event; SHORT x, y, z; UCHAR shake; } ACCEL_INPUT;                               /* 10 */
+/* the light sensor reports lux only (no colour fields in the descriptor) */
 typedef struct { UCHAR id, state, event; USHORT lux; } ALS_INPUT;                                                  /* 5 */
 typedef struct { UCHAR id, state, event; SHORT x, y, z; } GYRO_INPUT;                                             /* 9 */
 typedef struct { UCHAR id, state, event; UCHAR out; SHORT range; } PROX_INPUT;                                     /* 6 */
@@ -48,7 +59,7 @@ typedef struct {
 } DEVCTX;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVCTX, Ctx)
 
-static WCHAR KeyBuf[256]; static UNICODE_STRING Key;
+static PUNICODE_STRING ServiceKey; static WCHAR KeyBuf[256]; static UNICODE_STRING Key;
 static VOID Put(PCWSTR name, ULONG v) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &v, sizeof(v)); }
 
 static VOID CopyOut(HID_XFER_PACKET *p, const VOID *src, ULONG n)
@@ -63,7 +74,7 @@ static VOID EvtGetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
     UNREFERENCED_PARAMETER(octx);
     DEVCTX *c = cctx; NTSTATUS st = STATUS_SUCCESS; KIRQL irql; SENSOR *s = Sensor(c, p->reportId);
     KeAcquireSpinLock(&c->lock, &irql);
-    /* the light sensor's feature report ends with one more byte, auto-brightness preferred = 1 (descriptor.h) */
+    /* The light sensor's feature report has one more byte, AutoBrightnessPreferred (usage 0x04E2), always 1 */
     UCHAR fb[sizeof(FEATURE) + 1]; ULONG fn = sizeof(FEATURE);
     if (s) { RtlCopyMemory(fb, &s->f, sizeof(FEATURE)); if (p->reportId == RID_ALS) fb[fn++] = 1; }
     if (s && p->reportBufferLen >= fn) CopyOut(p, fb, fn); else st = STATUS_INVALID_PARAMETER;
@@ -75,9 +86,8 @@ static VOID EvtSetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
     UNREFERENCED_PARAMETER(octx);
     DEVCTX *c = cctx; NTSTATUS st = STATUS_SUCCESS; KIRQL irql; SENSOR *s = Sensor(c, p->reportId);
     KeAcquireSpinLock(&c->lock, &irql);
-    const FEATURE *f = (const FEATURE *)p->reportBuffer;
-    if (s && f && p->reportBufferLen >= sizeof(FEATURE) && f->id == p->reportId &&
-        f->reporting >= 1 && f->reporting <= 6 && f->power >= 1 && f->power <= 6) {
+    if (s && p->reportBufferLen >= sizeof(FEATURE)) {
+        const FEATURE *f = (const FEATURE *)p->reportBuffer;
         s->f.reporting = f->reporting; s->f.power = f->power; s->f.interval = f->interval; s->f.sens = f->sens;
     } else st = STATUS_INVALID_PARAMETER;
     KeReleaseSpinLock(&c->lock, irql);
@@ -144,7 +154,7 @@ static VOID EvtTick(WDFTIMER t)
         KeAcquireSpinLock(&c->lock, &irql);
         SENSOR *s = &c->s[id];
         ULONG interval = s->f.interval ? s->f.interval : 100;
-        if (s->dirty && s->haveData && s->f.power == SEL_POWER_D0 && s->f.reporting != SEL_REPORT_NO_EVENTS && now - s->lastSent >= (ULONG64)interval * 10000) {
+        if (s->dirty && s->f.reporting != SEL_REPORT_NO_EVENTS && now - s->lastSent >= (ULONG64)interval * 10000) {
             s->in.raw[2] = SEL_EVENT_DATA_UPDATED; n = s->inLen; RtlCopyMemory(r, s->in.raw, n);
             s->dirty = FALSE; s->lastSent = now;
         }
@@ -225,7 +235,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
 {
     if (reg->Length >= sizeof(KeyBuf)) return STATUS_NAME_TOO_LONG;
     RtlCopyMemory(KeyBuf, reg->Buffer, reg->Length); KeyBuf[reg->Length / 2] = 0;
-    Key.Buffer = KeyBuf; Key.Length = reg->Length; Key.MaximumLength = sizeof(KeyBuf);
+    Key.Buffer = KeyBuf; Key.Length = reg->Length; Key.MaximumLength = sizeof(KeyBuf); ServiceKey = &Key;
     WDF_DRIVER_CONFIG cfg; WDF_DRIVER_CONFIG_INIT(&cfg, EvtDeviceAdd);
     NTSTATUS s = WdfDriverCreate(drv, reg, WDF_NO_OBJECT_ATTRIBUTES, &cfg, WDF_NO_HANDLE);
     Put(L"DriverCreate", (ULONG)s);

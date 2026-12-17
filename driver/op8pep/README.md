@@ -14,7 +14,7 @@
 | 2 | 成为唯一 PEP（`ACPI\QCOM2519`），管理 qcpep 实际管理的三个设备：`\_SB.GPU0`（12 个组件、61 个 perf set）、`\_SB.MMU0`、`\_SB.MMU1`。GPU→CFG、GPU→DDR 两张 BCM 表照原厂的首次 Fill 交给 qcdx；提供 qcdx 用到的 qcpep 私有接口（`\Device\QCOM_PEPDriver`、经 AOP QMP 的 GPU ACD、`\Callback\PEPLTVRGFXRestrictionCB`） | 1.2.6–1.2.9 |
 | 3 | GPU0 的 `PEP_DPM_PREPARE_DEVICE` 里，若 UEFI 没开 GMU 时钟，就照 Linux 的顺序打开（GPLL0 分频输出投票、RCG CFG 0x602 = 200 MHz、分支）；已开着就只读 | 1.2.10.0 |
 | 4a | `\_SB.PEP0.OPPM = 1` 时，Windows 把 CPU0–7 的性能状态交给 op8pep。回答 PPM 通知；一个瞬时频率反馈计数器 = EPSS `DOMAIN_STATE & 0xff` × 19.2 MHz | 1.2.12.0 |
-| 4b | 每次 `PERF_SET_STATE` 和心跳，把 Windows 要的三个域的频率行经 `\Callback\Op8In2010CpuDemandV1` 发给 op8gov。写 EPSS 和全部温度保护只在 op8gov（不在本仓库），两个驱动不会同时写 `PERF_STATE` | 1.2.13.0 |
+| 4b | 每次 `PERF_SET_STATE` 和心跳，把 Windows 要的三个域的频率行经 `\Callback\Op8In2010CpuDemandV1` 发给 op8gov。写 EPSS 和全部温度保护只在 [op8gov](../governor/)（不在本目录），两个驱动不会同时写 `PERF_STATE` | 1.2.13.0 |
 | 5a | op8gov 的温度上限经 `\Callback\Op8In2010CpuLimitV1` 回来；上限变化时用 `PepWorkRequestPowerControl` + `GUID_PPM_PERF_CONSTRAINT_CHANGE` 告诉 Windows | 1.2.14.0 |
 | 6a | 只读：AOSS 消息 RAM 的三笔睡眠统计（aosd、cxsd、ddr），写 `Status_SleepV1` | 1.2.15.0 |
 
@@ -89,7 +89,7 @@ op8pep 与 qcpep 匹配同一个硬件 ID，同一时间只能有一个。开发
 
 ## 未包含
 
-- 启动镜像生成工具、真机测试脚本、op8gov；
+- 启动镜像生成工具、真机测试脚本；op8gov 在 [../governor](../governor/)；
 - 签名证书与已签名的二进制文件；
 - qcpep、qcdx、qcsmmu8250 的二进制文件与反编译材料。
 
@@ -97,4 +97,4 @@ op8pep 与 qcpep 匹配同一个硬件 ID，同一时间只能有一个。开发
 
 1. 6b-2：RSC 睡眠与唤醒（真正的 S0ix），需要对照 AOP 的契约。
 2. 5b：大核域偶尔出现 `DOMAIN_STATE` 与所写行不符，先查清是 LMh 降频还是读取时机。
-3. 视频：Venus 的电源、复位、时钟与带宽属于 GPU0 的组件 4（VIDEO）。自写的 Venus 驱动（VP9）会通过 op8pep 申请这些资源。
+3. 视频：Venus 的电源、复位、时钟与带宽属于 GPU0 的组件 4（VIDEO）。日用系统的 [op8venus](../video/) 目前以 240 MHz 运行；更高的频率需要 op8pep 提高 MMCX 的电压，尚未实现。

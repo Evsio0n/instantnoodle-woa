@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 adaptation. Derived from instantnoodle-xnu hk_adsp.c and hk_sound.c.
- * Modified 2026-12-02 for board-bounded firmware, translated DMA and the synchronous endpoint contract.
- * See NOTICE.md and LICENSE-APSL-2.0.txt.
- */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-11; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /* op8adsp Mode 2: GLINK over SMEM on the "lpass" edge and one channel, "apr_audio_svc" (Linux qcom_glink_native.c
    commands; OnePlus techpack/audio ipc/apr.c + dsp/q6core.c for the APR side).
      items in the APSS<->ADSP partition: 478 descriptor (we make, 32 B), 479 our TX FIFO (we make, 16 KiB),
@@ -36,7 +33,7 @@ static ULONG ItemAny(USHORT want, ULONG *bytes)   /* uncached or cached entry of
     ULONG freeC = S32(Part + 16);
     for (ULONG e = Part + PartSize - 64, k = 0; e > Part + freeC && k < 200; k++) {
         USHORT canary = S16(e), item = S16(e + 2); ULONG sz = S32(e + 4), pd = S16(e + 8);
-        if (canary != 0xa5a5 || sz < pd || e - Part < 64 || sz > e - Part - 64) break;
+        if (canary != 0xa5a5 || sz + 64 > e - Part) break;
         if (item == want) { *bytes = sz - pd; return e - sz; }
         e -= sz + 64;
     }
@@ -68,6 +65,8 @@ static BOOLEAN GlEmit(ULONG cmd, ULONG p1, ULONG p2, const VOID *body, ULONG n)
     if (G.sent++ < 60) Say("[%6lu ms] glink: TX cmd %lu p1 %lu p2 %lu (%lu bytes)\n", Ms(), cmd, p1, p2, bytes);
     return TRUE;
 }
+#include "qrtr/windows.inc"
+
 static BOOLEAN GlOffer(VOID)
 {
     ULONG body[2 * GL_RXN];
@@ -95,6 +94,13 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
 {
     ULONG c = b[0] | b[1] << 8, p1 = b[2] | b[3] << 8, p2; RtlCopyMemory(&p2, b + 4, 4);
     if (G.received++ < 60 && c != 9 && c != 12) Say("[%6lu ms] glink: RX cmd %lu p1 %lu p2 %lu (%lu bytes)\n", Ms(), c, p1, p2, n);
+    /* A remote id already owned by APR cannot also name IPCRTR. */
+    if (c==2 && G.theirOpen && p1==G.rcid && (p2&0xffff)==7 && n>=15 &&
+        !memcmp(b+8,"IPCRTR",7)) { ++Qr.invalid; return; }
+    if (aq_frame(&Qr,b,n,Ms())) return;
+    /* Other logical channels can close or send a late completion while APR
+       is still active. They never own APR receive buffers. */
+    if ((c==9 || c==12) && (!G.theirOpen || p1!=G.rcid)) return;
     switch (c) {
     case 0:   /* VERSION */
         if (!p1 || ++G.rounds > 8) { G.broken = TRUE; return; }
@@ -109,7 +115,7 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
     case 2: { /* OPEN: p1 remote channel id, p2 name length with the NUL */
         CHAR name[40] = {0};
         for (ULONG i = 0; i < p2 && i < sizeof(name) - 1 && 8 + i < n; i++) name[i] = (CHAR)b[8 + i];
-        BOOLEAN same = p2 == sizeof(ApName);
+        BOOLEAN same = (p2 & 0xffff) == sizeof(ApName);
         for (ULONG i = 0; same && i < sizeof(ApName); i++) same = name[i] == ApName[i];
         if (same) {
             G.rcid = p1; G.theirOpen = TRUE;
@@ -175,7 +181,7 @@ static LONG GlFrameLength(ULONG tail, ULONG avail)
     if (avail < 8) return 0;
     for (ULONG i = 0; i < 16 && i < avail; i++) { ULONG at = LinkRx + (tail + i) % LinkRxSize; h[i] = (UCHAR)(S32(at & ~3u) >> ((at & 3) * 8)); }
     ULONG c = h[0] | h[1] << 8, p2, n = 8; RtlCopyMemory(&p2, h + 4, 4);
-    if (c == 2) { if (!p2 || p2 > 32) return -1; n += p2; }
+    if (c == 2) { p2 &= 0xffff; if (!p2 || p2 > 32) return -1; n += p2; }
     else if (c == 5) { if (p2 > 64) return -1; n += p2 * 8; }
     else if (c == 9 || c == 12) { if (avail < 16) return 0; ULONG chunk; RtlCopyMemory(&chunk, h + 8, 4); if (chunk > GL_RXSZ) return -1; n = 16 + chunk; }
     n = (n + 7) & ~7u;
@@ -184,6 +190,7 @@ static LONG GlFrameLength(ULONG tail, ULONG avail)
 }
 static VOID GlPump(VOID)
 {
+    aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms());
     for (ULONG k = 0; k < 64 && !G.broken; k++) {
         ULONG rt = S32(LinkDesc + 8), rh = S32(LinkDesc + 12);
         if (!RingOk(LinkRxSize, rh, rt)) { Say("glink: RX ring indices broken (h %lu t %lu)\n", rh, rt); G.broken = TRUE; return; }
@@ -195,8 +202,10 @@ static VOID GlPump(VOID)
         SW(LinkDesc + 8, (rt + (ULONG)n) % LinkRxSize);
         __asm__ volatile("dsb sy" ::: "memory");
         GlFrame(Frame, (ULONG)n);
+        if (!G.broken) aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms());
     }
 }
+static VOID QrWatchTick(VOID) { if (Qr.emit && !G.broken) { GlPump(); QrObserve(); } }
 static BOOLEAN LinkMake(USHORT id, ULONG bytes)
 {
     ULONG b = 0;
@@ -289,6 +298,9 @@ static VOID AprLink(VOID)
 {
     ULONG b = 0;
     RtlZeroMemory(&G, sizeof(G)); G.features = 1; AdspReady = ~0u;
+    aq_init(&Qr,QrEmit,NULL);
+    Put(L"QrtrCloseGeneration",0);
+    QrPublish(TRUE);
     if (!LinkMake(478, 32) || !LinkMake(479, 16384)) { Fail(20); return; }
     LinkDesc = ItemAny(478, &b); LinkTx = ItemAny(479, &LinkTxSize);
     if (!LinkDesc || !LinkTx || LinkTxSize != 16384 || S32(LinkDesc) || S32(LinkDesc + 4) || S32(LinkDesc + 8)) {
@@ -307,7 +319,7 @@ static VOID AprLink(VOID)
 
     ULONG nextApr = 0, tries = 0, done = 0, beat = 0; BOOLEAN said22 = FALSE, said23 = FALSE;
     for (ULONG until = Ms() + 20000; Ms() < until && !Stop && !G.broken;) {
-        GlPump();
+        GlPump(); QrObserve();
         Smp2pListen();
         if (Theirs && EntryValue(Theirs, "slave-kernel") != ~0u && (EntryValue(Theirs, "slave-kernel") & 1)) {
             Say("[%6lu ms] ADSP FATAL during GLINK\n", Ms()); CrashReason(); Fail(0x2f); break;
@@ -476,33 +488,50 @@ static VOID AfeOff(VOID)
     if (!AfeQuick) ShowActivity("after stop");
     PinsBack();
 }
-
-
+static ULONG PlayTone(ULONG *dspStatus);
+static ULONG MicRecord(ULONG *dspStatus);
 static VOID StreamOff(VOID);
 static ULONG RingStep(VOID); static VOID RingAttach(VOID); static VOID RingDetach(VOID); static VOID RingStop(VOID);
 static ULONG MicStep(VOID); static VOID MicCapStop(VOID);
 static BOOLEAN RingOn;
 static VOID Serve(VOID)
 {
-    Say("[%6lu ms] serve: waiting for WaveRT client streams\n", Ms());
+    Say("[%6lu ms] serve: waiting for Cmd (1 AFE on, 2 AFE off, 3 activity, 4 tone, 5 stream and amplifiers off)\n", Ms());
     RingAttach();
     LogFlush();
     ULONG beat = 0, nextReg = 0, nap = 100000;
     while (!Stop && !G.broken) {
-        KeWaitForSingleObject(&EndpointLock, Executive, KernelMode, FALSE, NULL);
         nap = RingStep();
         { ULONG mn = MicStep(); if (mn < nap) nap = mn; }
-        KeReleaseMutex(&EndpointLock, FALSE);
         if (nap < 100000 && Ms() < nextReg) { Sleep(nap); continue; }   /* streaming: the registry every 100 ms only */
         nextReg = Ms() + 100;
-        GlPump(); Smp2pListen();
+        GlPump(); Smp2pListen(); QrObserve();
         if (Theirs && EntryValue(Theirs, "slave-kernel") != ~0u && (EntryValue(Theirs, "slave-kernel") & 1)) {
             Say("[%6lu ms] ADSP FATAL while serving\n", Ms()); CrashReason(); Fail(0x3f); break;
+        }
+        ULONG cmd = 0, d0 = 0; RTL_QUERY_REGISTRY_TABLE q[2] = {0};
+        q[0].Flags = RTL_QUERY_REGISTRY_DIRECT; q[0].Name = L"Cmd"; q[0].EntryContext = &cmd;
+        q[0].DefaultType = REG_DWORD; q[0].DefaultData = &d0; q[0].DefaultLength = sizeof(d0);
+        RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, ServiceKey->Buffer, q, NULL, NULL);
+        if (cmd) {
+            Put(L"Cmd", 0);
+            ULONG st = 0, step = 0;
+            Say("[%6lu ms] serve: Cmd %lu\n", Ms(), cmd);
+            if (RingOn && cmd != 3) { step = 0xee; Say("serve: Cmd %lu refused while the endpoint streams\n", cmd); }
+            else if (cmd == 1) { AfeQuick = FALSE; step = AfeOn(&st); }
+            else if (cmd == 2) { AfeOff(); step = 1; }
+            else if (cmd == 3) { ShowActivity("now"); step = 1; }
+            else if (cmd == 4) step = PlayTone(&st);
+            else if (cmd == 5) { StreamOff(); AmpStop(); step = 1; }
+            else if (cmd == 6) step = MicRecord(&st);
+            Put(L"CmdResult", cmd << 16 | step); Put(L"CmdErr", st);
+            Say("[%6lu ms] serve: Cmd %lu reached step %lu, DSP status %#lx\n", Ms(), cmd, step, st);
+            LogFlush();
         }
         if (Ms() >= beat) { Put(L"ServeMs", Ms()); beat = Ms() + 10000; }
         Sleep(nap);
     }
-    RingDetach(); RingStop(); MicCapStop();
+    RingStop(); MicCapStop(); RingDetach();
     AmpStop(); StreamOff();
     AfeOff();
     Say("[%6lu ms] serve: ended (stop %ld broken %u)\n", Ms(), Stop, G.broken);

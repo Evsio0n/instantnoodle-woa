@@ -1,54 +1,559 @@
 // SPDX-License-Identifier: MIT
-/* HID Usage Tables, Sensor page 0x20. Field order follows the packed structures
-   in op8sens.c. This descriptor is authored here; no vendor header is needed. */
-#pragma once
-#define LOW16(x) ((unsigned)(x) & 255), (((unsigned)(x) >> 8) & 255)
-#define USAGE(u) 0x0a, LOW16(u)
-#define END 0xc0
-#define PHYSICAL(id, type) USAGE(type), 0xa1, 0x00, 0x85, id
-#define FEATURE_VALUE 0xb1, 0x02
-#define INPUT_VALUE 0x81, 0x02
-#define INPUT_ARRAY 0x81, 0x00
-#define FEATURE_ARRAY 0xb1, 0x00
-
-/* One-based enumeration values used in feature / input structures. */
-#define SELECTOR(usage, first, count, main_item) \
-    USAGE(usage), 0xa1, 0x02, 0x1a, LOW16(first), 0x2a, LOW16(first + count - 1), \
-    0x15, 1, 0x25, count, 0x55, 0, 0x75, 8, 0x95, 1, main_item, END
-#define U16_FIELD(u, max, exp, main_item) \
-    USAGE(u), 0x15, 0, 0x26, LOW16(max), 0x55, exp, 0x75, 16, 0x95, 1, main_item
-#define I16_FIELD(u, exp, main_item) \
-    USAGE(u), 0x16, LOW16(-32767), 0x26, LOW16(32767), 0x55, exp, 0x75, 16, 0x95, 1, main_item
-#define BOOL_FIELD(u) USAGE(u), 0x15, 0, 0x25, 1, 0x55, 0, 0x75, 8, 0x95, 1, INPUT_VALUE
-#define BOOL_FEATURE(u) USAGE(u), 0x15, 0, 0x25, 1, 0x55, 0, 0x75, 8, 0x95, 1, FEATURE_VALUE
-#define INTERVAL USAGE(0x30e), 0x15, 0, 0x27, 255, 255, 255, 255, 0x55, 0, 0x75, 32, 0x95, 1, FEATURE_VALUE
-#define COMMON_FEATURES \
-    SELECTOR(0x309, 0x830, 3, FEATURE_ARRAY), /* Connection */ \
-    SELECTOR(0x316, 0x840, 6, FEATURE_ARRAY), /* Event subscription */ \
-    SELECTOR(0x319, 0x850, 6, FEATURE_ARRAY), /* Power */ \
-    SELECTOR(0x201, 0x800, 7, FEATURE_ARRAY), /* Sensor state */ \
-    INTERVAL
-#define STATE_EVENT SELECTOR(0x201, 0x800, 7, INPUT_ARRAY), SELECTOR(0x202, 0x810, 6, INPUT_ARRAY)
-#define SIGNED_FEATURES(base, exp) \
-    U16_FIELD((base) | 0x1000, 65535, exp, FEATURE_VALUE), \
-    I16_FIELD((base) | 0x2000, exp, FEATURE_VALUE), I16_FIELD((base) | 0x3000, exp, FEATURE_VALUE)
-
+/* HID report descriptor of op8sens.sys: one sensor collection with an accelerometer (report ID 1), ambient light (2), gyroscope (3) and
+   proximity (4). These are exactly the bytes the phone's daily driver uses, written out item by item; the layout follows the samples in
+   Microsoft's "HID Sensors Usages" white paper. The structures in op8sens.c must match it.
+   The light sensor's feature report ends with usage 0x04E2 (auto-brightness preferred, always 1), and its input is illuminance only: Windows'
+   auto-brightness followed the light only once both held. */
 static const UCHAR Desc[] = {
-    0x05, 0x20, USAGE(1), 0xa1, 1, /* Sensor collection */
-    PHYSICAL(1, 0x73), COMMON_FEATURES, SIGNED_FEATURES(0x452, 14),
-        STATE_EVENT, I16_FIELD(0x453, 14, INPUT_VALUE), I16_FIELD(0x454, 14, INPUT_VALUE),
-        I16_FIELD(0x455, 14, INPUT_VALUE), BOOL_FIELD(0x451), END,
-    /* Ambient light. 0x4E2 (auto-brightness preferred, always 1) closes the feature report: Microsoft's ALS guidelines
-       require it on the sensor that drives display auto-brightness. The input is illuminance only; colour
-       temperature and chromaticity are not declared because the producer has none, and a light sensor that declares
-       them is treated as colour-capable. Windows auto-brightness only followed the light once both held (2026-12-11). */
-    PHYSICAL(2, 0x41), COMMON_FEATURES, U16_FIELD(0xe4d1, 10000, 14, FEATURE_VALUE),
-        U16_FIELD(0x24d1, 65535, 15, FEATURE_VALUE), U16_FIELD(0x34d1, 65535, 15, FEATURE_VALUE), BOOL_FEATURE(0x4e2),
-        STATE_EVENT, U16_FIELD(0x4d1, 65535, 15, INPUT_VALUE), END,
-    PHYSICAL(3, 0x76), COMMON_FEATURES, SIGNED_FEATURES(0x456, 14),
-        STATE_EVENT, I16_FIELD(0x457, 14, INPUT_VALUE), I16_FIELD(0x458, 14, INPUT_VALUE),
-        I16_FIELD(0x459, 14, INPUT_VALUE), END,
-    PHYSICAL(4, 0x12), COMMON_FEATURES, SIGNED_FEATURES(0x4b2, 13), STATE_EVENT,
-        BOOL_FIELD(0x4b3), I16_FIELD(0x4b2, 13, INPUT_VALUE), END,
-    END
+    0x05, 0x20,  /* Usage Page Sensor */
+    0x09, 0x01,  /* Usage Sensor collection */
+    0xA1, 0x01,  /* Collection Application */
+      0x85, 0x01,  /* Report ID 1 */
+      0x05, 0x20,  /* Usage Page Sensor */
+      0x09, 0x73,  /* Usage Motion: Accelerometer 3D */
+      0xA1, 0x00,  /* Collection Physical */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x09, 0x03,  /* Usage Property: Connection type */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x02,  /* Logical Maximum 2 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x30, 0x08,  /* Usage Selector 0x0830 */
+          0x0A, 0x31, 0x08,  /* Usage Selector 0x0831 */
+          0x0A, 0x32, 0x08,  /* Usage Selector 0x0832 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x16, 0x03,  /* Usage Property: Reporting state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x40, 0x08,  /* Usage Selector 0x0840 */
+          0x0A, 0x41, 0x08,  /* Usage Selector 0x0841 */
+          0x0A, 0x42, 0x08,  /* Usage Selector 0x0842 */
+          0x0A, 0x43, 0x08,  /* Usage Selector 0x0843 */
+          0x0A, 0x44, 0x08,  /* Usage Selector 0x0844 */
+          0x0A, 0x45, 0x08,  /* Usage Selector 0x0845 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x19, 0x03,  /* Usage Property: Power state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x50, 0x08,  /* Usage Selector 0x0850 */
+          0x0A, 0x51, 0x08,  /* Usage Selector 0x0851 */
+          0x0A, 0x52, 0x08,  /* Usage Selector 0x0852 */
+          0x0A, 0x53, 0x08,  /* Usage Selector 0x0853 */
+          0x0A, 0x54, 0x08,  /* Usage Selector 0x0854 */
+          0x0A, 0x55, 0x08,  /* Usage Selector 0x0855 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x0E, 0x03,  /* Usage Property: Report interval */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x27, 0xFF, 0xFF, 0xFF, 0xFF,  /* Logical Maximum 4294967295 */
+        0x75, 0x20,  /* Report Size 32 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x00,  /* Unit Exponent 0 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0x52, 0x14,  /* Usage Change sensitivity (absolute) of Acceleration */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0xFF, 0xFF,  /* Logical Maximum 65535 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0x52, 0x24,  /* Usage Maximum of Acceleration */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0x52, 0x34,  /* Usage Minimum of Acceleration */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x02, 0x02,  /* Usage Event: Sensor event */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x10, 0x08,  /* Usage Selector 0x0810 */
+          0x0A, 0x11, 0x08,  /* Usage Selector 0x0811 */
+          0x0A, 0x12, 0x08,  /* Usage Selector 0x0812 */
+          0x0A, 0x13, 0x08,  /* Usage Selector 0x0813 */
+          0x0A, 0x14, 0x08,  /* Usage Selector 0x0814 */
+          0x0A, 0x15, 0x08,  /* Usage Selector 0x0815 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x53, 0x04,  /* Usage Data: Acceleration X */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+        0x0A, 0x54, 0x04,  /* Usage Data: Acceleration Y */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+        0x0A, 0x55, 0x04,  /* Usage Data: Acceleration Z */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+        0x0A, 0x51, 0x04,  /* Usage Data: Motion state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x01,  /* Logical Maximum 1 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+      0xC0,  /* End Collection */
+      0x85, 0x02,  /* Report ID 2 */
+      0x05, 0x20,  /* Usage Page Sensor */
+      0x09, 0x41,  /* Usage Light: Ambient light */
+      0xA1, 0x00,  /* Collection Physical */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x09, 0x03,  /* Usage Property: Connection type */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x02,  /* Logical Maximum 2 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x30, 0x08,  /* Usage Selector 0x0830 */
+          0x0A, 0x31, 0x08,  /* Usage Selector 0x0831 */
+          0x0A, 0x32, 0x08,  /* Usage Selector 0x0832 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x16, 0x03,  /* Usage Property: Reporting state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x40, 0x08,  /* Usage Selector 0x0840 */
+          0x0A, 0x41, 0x08,  /* Usage Selector 0x0841 */
+          0x0A, 0x42, 0x08,  /* Usage Selector 0x0842 */
+          0x0A, 0x43, 0x08,  /* Usage Selector 0x0843 */
+          0x0A, 0x44, 0x08,  /* Usage Selector 0x0844 */
+          0x0A, 0x45, 0x08,  /* Usage Selector 0x0845 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x19, 0x03,  /* Usage Property: Power state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x50, 0x08,  /* Usage Selector 0x0850 */
+          0x0A, 0x51, 0x08,  /* Usage Selector 0x0851 */
+          0x0A, 0x52, 0x08,  /* Usage Selector 0x0852 */
+          0x0A, 0x53, 0x08,  /* Usage Selector 0x0853 */
+          0x0A, 0x54, 0x08,  /* Usage Selector 0x0854 */
+          0x0A, 0x55, 0x08,  /* Usage Selector 0x0855 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x0E, 0x03,  /* Usage Property: Report interval */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x27, 0xFF, 0xFF, 0xFF, 0xFF,  /* Logical Maximum 4294967295 */
+        0x75, 0x20,  /* Report Size 32 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x00,  /* Unit Exponent 0 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xD1, 0xE4,  /* Usage Change sensitivity (relative) of Illuminance */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0x10, 0x27,  /* Logical Maximum 10000 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xD1, 0x24,  /* Usage Maximum of Illuminance */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0xFF, 0xFF,  /* Logical Maximum 65535 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0F,  /* Unit Exponent -1 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xD1, 0x34,  /* Usage Minimum of Illuminance */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0xFF, 0xFF,  /* Logical Maximum 65535 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0F,  /* Unit Exponent -1 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xE2, 0x04,  /* Usage Property: Auto-brightness preferred */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x01,  /* Logical Maximum 1 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x00,  /* Unit Exponent 0 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x02, 0x02,  /* Usage Event: Sensor event */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x10, 0x08,  /* Usage Selector 0x0810 */
+          0x0A, 0x11, 0x08,  /* Usage Selector 0x0811 */
+          0x0A, 0x12, 0x08,  /* Usage Selector 0x0812 */
+          0x0A, 0x13, 0x08,  /* Usage Selector 0x0813 */
+          0x0A, 0x14, 0x08,  /* Usage Selector 0x0814 */
+          0x0A, 0x15, 0x08,  /* Usage Selector 0x0815 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0xD1, 0x04,  /* Usage Data: Illuminance */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0xFF, 0xFF,  /* Logical Maximum 65535 */
+        0x55, 0x0F,  /* Unit Exponent -1 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+      0xC0,  /* End Collection */
+      0x85, 0x03,  /* Report ID 3 */
+      0x05, 0x20,  /* Usage Page Sensor */
+      0x09, 0x76,  /* Usage Motion: Gyrometer 3D */
+      0xA1, 0x00,  /* Collection Physical */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x09, 0x03,  /* Usage Property: Connection type */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x02,  /* Logical Maximum 2 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x30, 0x08,  /* Usage Selector 0x0830 */
+          0x0A, 0x31, 0x08,  /* Usage Selector 0x0831 */
+          0x0A, 0x32, 0x08,  /* Usage Selector 0x0832 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x16, 0x03,  /* Usage Property: Reporting state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x40, 0x08,  /* Usage Selector 0x0840 */
+          0x0A, 0x41, 0x08,  /* Usage Selector 0x0841 */
+          0x0A, 0x42, 0x08,  /* Usage Selector 0x0842 */
+          0x0A, 0x43, 0x08,  /* Usage Selector 0x0843 */
+          0x0A, 0x44, 0x08,  /* Usage Selector 0x0844 */
+          0x0A, 0x45, 0x08,  /* Usage Selector 0x0845 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x19, 0x03,  /* Usage Property: Power state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x50, 0x08,  /* Usage Selector 0x0850 */
+          0x0A, 0x51, 0x08,  /* Usage Selector 0x0851 */
+          0x0A, 0x52, 0x08,  /* Usage Selector 0x0852 */
+          0x0A, 0x53, 0x08,  /* Usage Selector 0x0853 */
+          0x0A, 0x54, 0x08,  /* Usage Selector 0x0854 */
+          0x0A, 0x55, 0x08,  /* Usage Selector 0x0855 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x0E, 0x03,  /* Usage Property: Report interval */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x27, 0xFF, 0xFF, 0xFF, 0xFF,  /* Logical Maximum 4294967295 */
+        0x75, 0x20,  /* Report Size 32 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x00,  /* Unit Exponent 0 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0x56, 0x14,  /* Usage Change sensitivity (absolute) of Angular velocity */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0xFF, 0xFF,  /* Logical Maximum 65535 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0x56, 0x24,  /* Usage Maximum of Angular velocity */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0x56, 0x34,  /* Usage Minimum of Angular velocity */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x02, 0x02,  /* Usage Event: Sensor event */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x10, 0x08,  /* Usage Selector 0x0810 */
+          0x0A, 0x11, 0x08,  /* Usage Selector 0x0811 */
+          0x0A, 0x12, 0x08,  /* Usage Selector 0x0812 */
+          0x0A, 0x13, 0x08,  /* Usage Selector 0x0813 */
+          0x0A, 0x14, 0x08,  /* Usage Selector 0x0814 */
+          0x0A, 0x15, 0x08,  /* Usage Selector 0x0815 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x57, 0x04,  /* Usage Data: Angular velocity X */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+        0x0A, 0x58, 0x04,  /* Usage Data: Angular velocity Y */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+        0x0A, 0x59, 0x04,  /* Usage Data: Angular velocity Z */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0E,  /* Unit Exponent -2 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+      0xC0,  /* End Collection */
+      0x85, 0x04,  /* Report ID 4 */
+      0x05, 0x20,  /* Usage Page Sensor */
+      0x09, 0x12,  /* Usage Biometric: Human proximity */
+      0xA1, 0x00,  /* Collection Physical */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x09, 0x03,  /* Usage Property: Connection type */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x02,  /* Logical Maximum 2 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x30, 0x08,  /* Usage Selector 0x0830 */
+          0x0A, 0x31, 0x08,  /* Usage Selector 0x0831 */
+          0x0A, 0x32, 0x08,  /* Usage Selector 0x0832 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x16, 0x03,  /* Usage Property: Reporting state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x40, 0x08,  /* Usage Selector 0x0840 */
+          0x0A, 0x41, 0x08,  /* Usage Selector 0x0841 */
+          0x0A, 0x42, 0x08,  /* Usage Selector 0x0842 */
+          0x0A, 0x43, 0x08,  /* Usage Selector 0x0843 */
+          0x0A, 0x44, 0x08,  /* Usage Selector 0x0844 */
+          0x0A, 0x45, 0x08,  /* Usage Selector 0x0845 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x19, 0x03,  /* Usage Property: Power state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x50, 0x08,  /* Usage Selector 0x0850 */
+          0x0A, 0x51, 0x08,  /* Usage Selector 0x0851 */
+          0x0A, 0x52, 0x08,  /* Usage Selector 0x0852 */
+          0x0A, 0x53, 0x08,  /* Usage Selector 0x0853 */
+          0x0A, 0x54, 0x08,  /* Usage Selector 0x0854 */
+          0x0A, 0x55, 0x08,  /* Usage Selector 0x0855 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0xB1, 0x00,  /* Feature Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x0E, 0x03,  /* Usage Property: Report interval */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x27, 0xFF, 0xFF, 0xFF, 0xFF,  /* Logical Maximum 4294967295 */
+        0x75, 0x20,  /* Report Size 32 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x00,  /* Unit Exponent 0 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xB2, 0x14,  /* Usage Change sensitivity (absolute) of Proximity range */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x26, 0xFF, 0xFF,  /* Logical Maximum 65535 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0D,  /* Unit Exponent -3 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xB2, 0x24,  /* Usage Maximum of Proximity range */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0D,  /* Unit Exponent -3 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x0A, 0xB2, 0x34,  /* Usage Minimum of Proximity range */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0D,  /* Unit Exponent -3 */
+        0xB1, 0x02,  /* Feature Data, Variable, Absolute */
+        0x05, 0x20,  /* Usage Page Sensor */
+        0x0A, 0x01, 0x02,  /* Usage Event: Sensor state */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x06,  /* Logical Maximum 6 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x00, 0x08,  /* Usage Selector 0x0800 */
+          0x0A, 0x01, 0x08,  /* Usage Selector 0x0801 */
+          0x0A, 0x02, 0x08,  /* Usage Selector 0x0802 */
+          0x0A, 0x03, 0x08,  /* Usage Selector 0x0803 */
+          0x0A, 0x04, 0x08,  /* Usage Selector 0x0804 */
+          0x0A, 0x05, 0x08,  /* Usage Selector 0x0805 */
+          0x0A, 0x06, 0x08,  /* Usage Selector 0x0806 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0x02, 0x02,  /* Usage Event: Sensor event */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x05,  /* Logical Maximum 5 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0xA1, 0x02,  /* Collection Logical */
+          0x0A, 0x10, 0x08,  /* Usage Selector 0x0810 */
+          0x0A, 0x11, 0x08,  /* Usage Selector 0x0811 */
+          0x0A, 0x12, 0x08,  /* Usage Selector 0x0812 */
+          0x0A, 0x13, 0x08,  /* Usage Selector 0x0813 */
+          0x0A, 0x14, 0x08,  /* Usage Selector 0x0814 */
+          0x0A, 0x15, 0x08,  /* Usage Selector 0x0815 */
+          0x81, 0x00,  /* Input Data, Array, Absolute */
+        0xC0,  /* End Collection */
+        0x0A, 0xB3, 0x04,  /* Usage Data: Proximity out of range */
+        0x15, 0x00,  /* Logical Minimum 0 */
+        0x25, 0x01,  /* Logical Maximum 1 */
+        0x75, 0x08,  /* Report Size 8 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+        0x0A, 0xB2, 0x04,  /* Usage Data: Proximity range */
+        0x16, 0x01, 0x80,  /* Logical Minimum -32767 */
+        0x26, 0xFF, 0x7F,  /* Logical Maximum 32767 */
+        0x75, 0x10,  /* Report Size 16 */
+        0x95, 0x01,  /* Report Count 1 */
+        0x55, 0x0D,  /* Unit Exponent -3 */
+        0x81, 0x02,  /* Input Data, Variable, Absolute */
+      0xC0,  /* End Collection */
+    0xC0,  /* End Collection */
 };

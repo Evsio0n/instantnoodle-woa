@@ -16,7 +16,7 @@ Windows 的实际播放、录音后端使用 LPASS 音频 requester 的 stream I
 
 ## 为公开版准备正向映射
 
-公开版的 ACPI 请求者是 `\_SB.ARQ0`（硬件 ID `OPN0D01`）。[ASL](AudioRequester.asl)、[对应 KMDF 提供者](op8audiodma.c)和 [ADSP 的 Windows DMA 客户端](../adsp/audio_dma.h)必须配套。离线工具从固定版本的 Silicium 表中拆出确切的 0x1801 映射，并把它描述成 ARQ0 的 single mapping，目标仍为同一 apps SMMU。将原 ADCM 的第二个映射留在原处，保留所有其他节点的偏移和字节。工具会拒绝不匹配的输入哈希、重复的 SID 所有者和覆盖既有输出文件。
+公开版的 ACPI 请求者是 `\_SB.ARQ0`（硬件 ID `OPN0D01`）。[ASL](AudioRequester.asl)、[对应 KMDF 提供者](op8audiodma.c)和 [ADSP 的 Windows DMA 客户端](audio_dma.h)必须配套。离线工具从固定版本的 Silicium 表中拆出确切的 0x1801 映射，并把它描述成 ARQ0 的 single mapping，目标仍为同一 apps SMMU。将原 ADCM 的第二个映射留在原处，保留所有其他节点的偏移和字节。工具会拒绝不匹配的输入哈希、重复的 SID 所有者和覆盖既有输出文件。
 
 ```sh
 python3 -B driver/audio-dma/build_board_iort.py /path/to/Silicium-Kona-IORT.aml audio-candidate.aml

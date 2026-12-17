@@ -16,10 +16,18 @@ Windows 的可用记录来自 PCIe0 的 17CB:1101、子系统 17CB:0108。固件
 
 ## SLPI 传感器
 
-SM8250 的 SLPI 与音频 ADSP 是不同的 DSP 域。在已测开发配置中，Windows 加载本机传感器固件并取得 READY。经 GLINK 完成 SensorsPD FastRPC attach，发送和回复的上下文一致、返回值为零。QRTR 服务 400 与本机 registry 配置让系统可订阅实际传感器。原始光照数据、HID 枚举、自动旋转与自动亮度分层核验。发布的 [运动数据层](../driver/slpi/) 和 [Windows VHF 前端](../driver/sensors/) 都有独立使用或构建入口。注册表配置、固件镜像和完整 Windows DSP 启动服务属于整机集成依赖。
+SM8250 的 SLPI 与音频 ADSP 是不同的 DSP 域。在已测开发配置中，Windows 加载本机传感器固件并取得 READY。[op8slpi](../driver/slpi/) 经 GLINK 完成 SensorsPD FastRPC attach，发送和回复的上下文一致、返回值为零。QRTR 服务 400 与本机 registry 配置让系统可订阅实际传感器。原始光照数据、HID 枚举、自动旋转与自动亮度分层核验。发布的 [运动数据层](../driver/slpi/) 和 [Windows VHF 前端](../driver/sensors/) 都有独立使用或构建入口。传感器 registry 与固件镜像由构建者从自己的手机取得。
 
 ## 板载播放与录音
 
 板载播放经 Windows PortCls 的 WaveRT render 端点、音频 ADSP 的 ASM/ADM/AFE 和 tertiary MI2S（端口 0x1004）到两颗 TFA9874。SE15 I²C 负责功放控制。端点交给后端的 PCM 为 48 kHz/16 位/双声道；MI2S 配置为 24 位有效数据装入两个 32 位时隙。主麦克风使用 DMIC2、TX macro、WCD938x 的 mic bias 与独立 AFE 采集路径；应用看到 48 kHz/16 位/单声道 capture 端点。两个端点和各自的通过证据列于[音频验证记录](audio-verification.md)。
 
 [端点](../driver/windows-audio/)与[音频后端](../driver/adsp/)需使用配套的共享协议。准备固件时以目标 Windows 内存图核验音频 DSP 的保留区，区分 SLPI 与 ADSP 两个域。音频 DMA 使用平台所拥有的音频 stream 映射，明确端点与后端的缓冲所有权，停止后再交回内存。独立的[功放检查工具](../driver/audio/)与正式音频后端互斥。
+
+## 两个 DSP 的启动
+
+日用系统由 [op8qrtr](../driver/qrtr/) 依序加载 op8slpi 与 op8adsp，并为两者维护同一份 QRTR 服务目录。固件在 EL2 时，子系统通过 TrustZone 验证后由各自的驱动放出重置；它们的 SMMU 路由由固件建立，驱动只检查。
+
+## 视频解码
+
+Venus 只能有一个主人。使用自写驱动时，GPU0 的 ACPI 描述不能再包含视频引擎，op8pil 要设 `VenusNative=1`；在 EL2 下，固件还要为视频固件建立 SMMU 路由（`QHEE_EL2_VENUS_FW`）。步骤见 [driver/video](../driver/video/README.md#安装)。

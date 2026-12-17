@@ -5,7 +5,7 @@ Signature="$WINDOWS NT$"
 Class=MEDIA
 ClassGuid={4d36e96c-e325-11ce-bfc1-08002be10318}
 Provider=%Prov%
-DriverVer=12/02/2026,1.0.1.0
+DriverVer=12/02/2026,1.0.0.2
 CatalogFile=op8audio.cat
 PnpLockdown=1
 
@@ -84,7 +84,7 @@ ServiceBinary=%13%\op8audio.sys
 
 [Strings]
 Prov="OnePlus 8 bring-up"
-Desc="OnePlus 8 Audio"
+Desc="OnePlus 8 Speakers"
 Disk="op8audio"
 KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
 KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"

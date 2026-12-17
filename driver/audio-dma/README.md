@@ -1,6 +1,8 @@
 # IN2010 ADSP audio DMA requester
 
-This KMDF function driver publishes a device interface on the board's **ACPI-enumerated audio DMA requester** so the [ADSP backend](../adsp/audio_dma.h) can acquire the Windows DMA adapter for its physical device object. The provider has no I/O queue, user device name, IOCTL, MMIO or SMMU programming path. This is new integration code. Board enablement and physical playback through this Windows-managed DMA path remain unverified.
+This KMDF function driver publishes a device interface on the board's **ACPI-enumerated audio DMA requester** so an ADSP backend ([client code](audio_dma.h)) can acquire the Windows DMA adapter for its physical device object. The provider has no I/O queue, user device name, IOCTL, MMIO or SMMU programming path. This is new integration code. Board enablement and physical playback through this Windows-managed DMA path remain unverified.
+
+The [daily ADSP backend](../adsp/) does not use it: it relies on the firmware's route for stream 0x1801 and its own non-cached buffers. The backend variant that used this interface is in the history at commit `16380a1`.
 
 ## Firmware contract
 
@@ -14,7 +16,7 @@ The historical reference board places the audio device under a different namespa
 
 ## Consumer and lifetime
 
-The [consumer](../adsp/audio_dma.h) requires exactly one enabled interface with GUID `{c46acff2-484e-4b5c-b90e-411d7ff81305}`. It opens the device for FILE_READ_DATA with IoGetDeviceObjectPointer, obtains a referenced base PDO, calls IoGetDmaAdapter, and allocates common buffers through that adapter. It keeps the file object until the stream is quiescent, both buffers are freed and the adapter is released. If shutdown cannot be confirmed the consumer must retain those resources until platform recovery.
+The [consumer](audio_dma.h) requires exactly one enabled interface with GUID `{c46acff2-484e-4b5c-b90e-411d7ff81305}`. It opens the device for FILE_READ_DATA with IoGetDeviceObjectPointer, obtains a referenced base PDO, calls IoGetDmaAdapter, and allocates common buffers through that adapter. It keeps the file object until the stream is quiescent, both buffers are freed and the adapter is released. If shutdown cannot be confirmed the consumer must retain those resources until platform recovery.
 
 The provider requires the ACPI enumerator, a kernel-mode opener, one lease and a read-only request without a subpath. The INF restricts device access to SYSTEM. A successful create holds a KMDF D0 idle reference and temporarily vetoes orderly stop/remove. Both references unwind on create failure and are released on **file close**, after the client's final file-object reference, rather than on handle cleanup. The device becomes unavailable for new leases at power down/removal. Windows system sleep and surprise removal can still occur despite an open file. The port must address these transitions at the platform boundary described above. [KMDF stop/remove contract](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdfdevice/nf-wdfdevice-wdfdevicesetstaticstopremove) · [DMA adapter acquisition](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-iogetdmaadapter)
 

@@ -2,6 +2,8 @@
 
 `op8haptic.c` is the native ARM64 board driver used during bring-up, with a bounded publication profile. It owns SE11 in polled GENI I²C mode for one transaction sequence. It handles the AW8697 at 0x5a, GPIO72 reset, controller identification, offset calibration, RAM programming and readback, a single short effect, and transition to standby. This legacy prototype has no user device object or public IOCTL. All hardware addresses are fixed in the build. SE11, its pins and the associated clocks must have a single owner. The program configures them directly; migration to translated PnP/SPB resources is still required for coexistence and suspend.
 
+The daily system has a build of this driver that is loaded by hand only. It carries this phone's factory trim as a constant, so it is not published; the version here reads `TrimLra` from the registry instead.
+
 Build from a VS 2022 Developer Command Prompt with ARM64 build tools and Windows SDK/WDK 10.0.26100.0:
 
 ```cmd

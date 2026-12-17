@@ -2,6 +2,8 @@
 
 The OnePlus 8 uses two TFA9874 amplifiers on SE15. The earpiece is at 0x34 (GPIO91 reset) and the bottom speaker at 0x35 (GPIO99 reset). This ARM64 bring-up driver configures the fixed GENI I²C controller, identifies the devices and can sample their MI2S bit-clock status. Results are DWORDs under its service key. It creates no user device or IOCTL.
 
+The daily system does not run this driver. It is kept as a diagnostic tool.
+
 ## Which component owns the speakers?
 
 | Component | Responsibility |
