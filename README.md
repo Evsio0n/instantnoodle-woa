@@ -32,7 +32,7 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 | [driver/input](driver/input/)、[bluetooth](driver/bluetooth/)、[wlan-mac](driver/wlan-mac/) | 触摸、电源键、音量键；蓝牙传输；本机的 Wi-Fi MAC | [输入](driver/input/README.md) · [蓝牙](driver/bluetooth/README.md) · [MAC](driver/wlan-mac/README.md) |
 | [driver/usb](driver/usb/)、[typec](driver/typec/)、[charger](driver/charger/) | USB 主机、PD 与 DisplayPort、充电监测 | [USB](driver/usb/README.md) · [USB-C](driver/typec/README.md) · [充电](driver/charger/README.md) |
 | [driver/haptics](driver/haptics/)、[audio](driver/audio/)、[audio-dma](driver/audio-dma/) | 振动、功放诊断、音频 DMA 方案（都不在日用路径上） | [振动](driver/haptics/README.md) · [功放](driver/audio/README.md) · [DMA](driver/audio-dma/README.md) |
-| [driver/op8pep](driver/op8pep/) | 自写 PEP（日用 1.2.15.0，取代 qcpep）：GPU0/双 SMMU 管理、qcdx 私有接口、GMU 时钟、Windows CPU 性能状态、温度上限回报、AOSS 睡眠统计；可逐字节重建日用二进制 | [构建与真机记录](driver/op8pep/README.md) |
+| [driver/op8pep](driver/op8pep/) | 自写 PEP，装在 qcpep 的位置上：GPU0 与双 SMMU、qcdx 私有接口、GMU 时钟、Windows CPU 性能状态。不完整：没有深度睡眠，也不管显示、PCIe 和电压 | [有什么、缺什么](driver/op8pep/README.md) |
 | [docs/el2.md](docs/el2.md) | EL2 固件运行与 EL2 下 DSP 的真机结果、使用范围 | [实测结果](docs/el2.md) |
 | [docs/hyperv.md](docs/hyperv.md) | EL2 上 Hyper-V 与 VBS 的实测结果与限制 | [实测结果](docs/hyperv.md) |
 

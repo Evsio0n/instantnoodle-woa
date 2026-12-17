@@ -6,7 +6,7 @@
 
 | 驱动 | 源码 | 作用 | 重建 |
 | --- | --- | --- | --- |
-| op8pep | [op8pep](op8pep/) | 自写的 PEP，取代高通 qcpep（自带 `build.sh`） | 相同 |
+| op8pep | [op8pep](op8pep/) | 自写的 PEP，装在高通 qcpep 的位置上，只覆盖一部分功能（自带 `build.sh`） | 整理前的源码相同，[说明](op8pep/README.md#与手机上版本的关系) |
 | op8gov | [governor](governor/) | CPU 调频与温度上限，唯一写 EPSS 的驱动 | 相同 |
 | op8pil | [pil](pil/) | GPU zap 与视频固件的加载、TrustZone 验证；EL2 下启动视频核心 | 相同 |
 | op8venus | [video/op8venus](video/op8venus/) | Venus 硬件解码：H.264、VP9 | 相同 |

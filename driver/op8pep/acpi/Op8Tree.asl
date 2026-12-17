@@ -1,6 +1,13 @@
-/* The SSDT OP8TREE1 (OEM revision 3) that the IN2010 boot image adds to the firmware tables: the TREE device, GPU0's _DEP
- * on PEP0 (so the GPU starts after op8pep), and \_SB.PEP0.OPPM = 1. op8pep hands CPU0-7 to Windows PPM only when
- * OPPM is 1 (PEP_CpuPpm.inc). The image builder that patches it into the boot image is not part of this repository. */
+/* SPDX-License-Identifier: MIT */
+/*
+ * SSDT that the IN2010 boot image adds to the firmware's ACPI tables:
+ *
+ *   GPU0._DEP    GPU0 depends on PEP0, so qcdx starts after op8pep
+ *   PEP0.OPPM    1 = op8pep gives Windows the processor performance states (src/PEP_CpuPpm.c)
+ *   TREE         the device (QCOM2576) that Qualcomm's tree driver binds to
+ *
+ * A fourth object, PEP0.OP8A, is optional: 0 keeps op8pep from acting as the PEP (src/PEP_Feature.c).
+ */
 DefinitionBlock ("", "SSDT", 2, "OP8MU ", "OP8TREE1", 0x00000003)
 {
     External (\_SB.GPU0, DeviceObj)
