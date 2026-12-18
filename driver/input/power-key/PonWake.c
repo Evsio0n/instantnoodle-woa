@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-// The board SSDT publishes this function only after qualifying the PON release edge and PDC route.
+/* No button injection. ACPI\OPN0B09 supplies the PM8150 PON channel and
+   release interrupt. Report activity after more than a second of display-off
+   time. Write PnP status to the device key and counters to Parameters.
+   No driver-specific settings. */
 #include <ntddk.h>
 #include <wdf.h>
 
@@ -39,8 +42,8 @@ static VOID SaveCounters(WDFDEVICE device){
     WdfRegistryClose(key);
 }
 
-EVT_WDF_WORKITEM PersistCounters;
-VOID PersistCounters(WDFWORKITEM item){
+static EVT_WDF_WORKITEM PersistCounters;
+static VOID PersistCounters(WDFWORKITEM item){
     SaveCounters((WDFDEVICE)WdfWorkItemGetParentObject(item));
 }
 
@@ -60,14 +63,14 @@ static NTSTATUS DisplayNotice(LPCGUID setting,PVOID value,ULONG size,PVOID userd
     return STATUS_SUCCESS;
 }
 
-EVT_WDF_DEVICE_WAKE_FROM_S0_TRIGGERED FromS0;
-VOID FromS0(WDFDEVICE device){
+static EVT_WDF_DEVICE_WAKE_FROM_S0_TRIGGERED FromS0;
+static VOID FromS0(WDFDEVICE device){
     PON_WAKE *c=WakeContext(device);InterlockedIncrement(&c->wakeTriggers);WdfWorkItemEnqueue(c->persist);
 }
-EVT_WDF_DEVICE_WAKE_FROM_SX_TRIGGERED FromSx;
-VOID FromSx(WDFDEVICE device){FromS0(device);}
-EVT_WDF_OBJECT_CONTEXT_CLEANUP ReleaseNotifications;
-VOID ReleaseNotifications(WDFOBJECT object){
+static EVT_WDF_DEVICE_WAKE_FROM_SX_TRIGGERED FromSx;
+static VOID FromSx(WDFDEVICE device){FromS0(device);}
+static EVT_WDF_OBJECT_CONTEXT_CLEANUP ReleaseNotifications;
+static VOID ReleaseNotifications(WDFOBJECT object){
     PON_WAKE *c=WakeContext((WDFDEVICE)object);
     if(c->displaySubscription)PoUnregisterPowerSettingCallback(c->displaySubscription);
     if(c->persist)WdfWorkItemFlush(c->persist);
@@ -103,8 +106,8 @@ static NTSTATUS CloseRoute(PON_WAKE *context) {
     return result;
 }
 
-EVT_WDF_INTERRUPT_ENABLE EnablePowerInterrupt;
-NTSTATUS EnablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
+static EVT_WDF_INTERRUPT_ENABLE EnablePowerInterrupt;
+static NTSTATUS EnablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
     UNREFERENCED_PARAMETER(interrupt);
     PON_WAKE *context=WakeContext(device);
     if (!context->channel) return STATUS_DEVICE_NOT_READY;
@@ -120,13 +123,13 @@ NTSTATUS EnablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
     return STATUS_SUCCESS;
 }
 
-EVT_WDF_INTERRUPT_DISABLE DisablePowerInterrupt;
-NTSTATUS DisablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
+static EVT_WDF_INTERRUPT_DISABLE DisablePowerInterrupt;
+static NTSTATUS DisablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
     UNREFERENCED_PARAMETER(interrupt);return CloseRoute(WakeContext(device));
 }
 
-EVT_WDF_INTERRUPT_ISR KeyInterrupt;
-BOOLEAN KeyInterrupt(WDFINTERRUPT interrupt,ULONG messageId) {
+static EVT_WDF_INTERRUPT_ISR KeyInterrupt;
+static BOOLEAN KeyInterrupt(WDFINTERRUPT interrupt,ULONG messageId) {
     UNREFERENCED_PARAMETER(messageId);
     PON_WAKE *context=WakeContext(WdfInterruptGetDevice(interrupt));
     if (!context->channel || !context->gateOwned ||
@@ -140,7 +143,7 @@ BOOLEAN KeyInterrupt(WDFINTERRUPT interrupt,ULONG messageId) {
     LONG64 off=InterlockedCompareExchange64(&context->offSince,0,0);
     if(InterlockedCompareExchange(&context->display,0,0)==0 && off>0 &&
        (LONG64)KeQueryInterruptTime()-off>10000000){
-        // A real second release while the display is off is user activity. This pulse is not persistent.
+        // Send one activity pulse for this release.
         InterlockedIncrement(&context->darkReleases);PoSetSystemState(ES_USER_PRESENT|ES_DISPLAY_REQUIRED);
     }
     WdfWorkItemEnqueue(context->persist);
@@ -155,8 +158,8 @@ static VOID PnpStatus(WDFDEVICE device,ULONG phase,NTSTATUS status,ULONG irqFlag
         WdfRegistryClose(key);
     }
 }
-EVT_WDF_DEVICE_PREPARE_HARDWARE MapPon;
-NTSTATUS MapPon(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
+static EVT_WDF_DEVICE_PREPARE_HARDWARE MapPon;
+static NTSTATUS MapPon(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
     PON_WAKE *context=WakeContext(device);
     PCM_PARTIAL_RESOURCE_DESCRIPTOR memory=NULL,rawIrq=NULL,translatedIrq=NULL;
     ULONG count=WdfCmResourceListGetCount(translated), interrupts=0;
@@ -192,16 +195,16 @@ NTSTATUS MapPon(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
 
 }
 
-EVT_WDF_DEVICE_RELEASE_HARDWARE UnmapPon;
-NTSTATUS UnmapPon(WDFDEVICE device,WDFCMRESLIST resources) {
+static EVT_WDF_DEVICE_RELEASE_HARDWARE UnmapPon;
+static NTSTATUS UnmapPon(WDFDEVICE device,WDFCMRESLIST resources) {
     UNREFERENCED_PARAMETER(resources);
     PON_WAKE *context=WakeContext(device);NTSTATUS result=CloseRoute(context);
     if (context->channel) {MmUnmapIoSpace((PVOID)context->channel,CHANNEL_BYTES);context->channel=NULL;}
     return result;
 }
 
-EVT_WDF_DRIVER_DEVICE_ADD AddPon;
-NTSTATUS AddPon(WDFDRIVER driver,PWDFDEVICE_INIT init) {
+static EVT_WDF_DRIVER_DEVICE_ADD AddPon;
+static NTSTATUS AddPon(WDFDRIVER driver,PWDFDEVICE_INIT init) {
     UNREFERENCED_PARAMETER(driver);
     WDF_PNPPOWER_EVENT_CALLBACKS cb;WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&cb);
     cb.EvtDevicePrepareHardware=MapPon;cb.EvtDeviceReleaseHardware=UnmapPon;

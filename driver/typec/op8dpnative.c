@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+/* No hardware access. Provide qcdx with the port-0 state and callbacks through
+ * IRP_MN_QUERY_INTERFACE. The session outlives removal until the last release. */
 #include "op8dpnative.h"
 
 const GUID Op8DpNativeGuid = {0x86261f2e,0xb53a,0x4a26,{0x8f,0x26,0x32,0x79,0x00,0x33,0x1c,0xf8}};
@@ -131,6 +133,7 @@ NTSTATUS Op8DpNativeReport(OP8_DP_NATIVE *n,BOOLEAN configured,ULONG ccPin,ULONG
     if (s->Stopped) { Leave(s); return STATUS_DELETE_PENDING; }
     LONG next=configured && hpd ? (LONG)(dpPin+(ccPin==2?6:0)) : 0;
     InterlockedExchange(&s->State,next);
+    /* With no consumer, the next Query exposes this state through State[0]. */
     NTSTATUS status=STATUS_SUCCESS;
     ULONG queryGeneration=s->Queries;
     /* The report worker is passive. Serialize with the final interface dereference,
@@ -172,8 +175,7 @@ VOID Op8DpNativeStop(OP8_DP_NATIVE *n)
     OP8_DP_SESSION *s=n->Session;
     Enter(s);
     n->Session=NULL;
-    /* The wrapper first tears down its physical PD session. Deliver the final idle
-     * transition if an active subscriber still owns a negotiated pin. */
+    /* StopPort reports idle first. Retry here if the consumer still has a nonzero state. */
     InterlockedExchange(&s->State,0);
     if (s->References && s->Consumer && s->LastDelivered!=0) {
         ++s->StateCalls;

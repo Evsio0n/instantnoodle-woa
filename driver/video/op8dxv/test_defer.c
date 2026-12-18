@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* 2026-12-16: defer.h against a model. A D3D "context" draws and decodes at random; every read of a texture must see the newest picture
-   decoded into it, exactly as if decoding had happened at once. Built twice: -fsanitize=thread and -fsanitize=address,undefined. */
+/* Compare synchronous and threaded uploads with the newest picture per texture. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

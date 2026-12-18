@@ -25,7 +25,7 @@ srcs="src/Acpi_DeviceData.c src/Acpi_GpuStates.c src/Acpi_Object.c src/Acpi_Smmu
       src/PEP_GccReport.c src/PEP_GmuPrepare.c src/PEP_IdleWork.c src/PEP_Links.c
       src/PEP_Main.c src/PEP_Monitor.c src/PEP_Owner.c src/PEP_Perf.c
       src/PEP_QcdxPrivate.c src/PEP_ResourceInterface.c src/PEP_SleepStats.c src/PEP_Thermal.c
-      src/PEP_Utilities.c src/PEP_Wd.c"
+      src/PEP_Utilities.c src/PEP_Wd.c ../common/op8wd.c"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 objs=

@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
-/* op8vd4 HFI queues. Layout:
+/* HFI queues. Layout:
    table header = iris_hfi_queue.h:125-166 (version, size, qhdr0_offset, qhdr_size, num_q, num_active_q,
    u64 device_addr, name[256]) = 288 bytes; queue header = struct hfi_queue_header, venus hfi_venus.c:57-72
    (14 words); ring = IFACEQ_QUEUE_SIZE 1024*50*16 bytes (hfi_venus.c:36-44, 79-95); rings follow the table at 456.
 
-   vd4 changes (the D3 QUEUE_BAD fix, see hfi_queue.c): the receive path follows venus_read_queue
+   The receive path follows venus_read_queue
    (hfi_venus.c:239-342) and reports "not ready yet" separately from "corrupt"; the send path takes the Linux
    `sync` flag (venus_iface_cmdq_write_nolock, hfi_venus.c:391-428). */
 #include <stdint.h>
@@ -49,17 +49,17 @@ typedef struct {
 
 enum venus_queue_result {
     VenusQueueOk,            /* one packet copied and consumed */
-    VenusQueueEmpty,         /* read == write: -ENODATA (hfi_venus.c:278-284), rx_req re-armed */
+    VenusQueueEmpty,         /* read == write: -ENODATA (hfi_venus.c:278-284), rx_req re-armed (not for the debug queue) */
     VenusQueueFull,          /* send: -ENOSPC (hfi_venus.c:197-202) */
     VenusQueueShortBuffer,   /* caller's buffer smaller than VenusPacketMax */
     VenusQueueInvalid,       /* header unusable: -EINVAL before touching the ring (q_size / rd_ptr checks) */
-    VenusQueueNotReady,      /* size word 0, or the copied header disagrees with it, or it runs past write:
-                                -EINVAL in Linux (hfi_venus.c:292-294, 308-310) -- nothing is consumed and the
-                                same packet is retried on the next poll */
-    VenusQueueDropped        /* size > 12 KiB or read index past q_size: read = write, -EBADMSG (:311-315) */
+    VenusQueueNotReady,      /* size word 0, or the copied header disagrees with it (-EINVAL in Linux,
+                                hfi_venus.c:292-294, 308-310), or it runs past write (a local check) -- nothing is
+                                consumed and the same packet is retried on the next poll */
+    VenusQueueDropped        /* oversized packet, read = write, -EBADMSG (:311-315) */
 };
 
-/* Filled by venus_queue_receive for every result other than Ok/Empty (for the D4 bad-receive record). */
+/* Optional diagnostic snapshot for an invalid cursor, incomplete packet or drop. */
 typedef struct {
     uint32_t Header[VenusHeaderWords];   /* the queue header as read */
     uint32_t Ring[8];                    /* ring words at the read index */

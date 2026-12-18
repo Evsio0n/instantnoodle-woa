@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+/* Port-0 query interface, report delivery and statistics for the KMDF wrapper. */
 #pragma once
 #include <ntddk.h>
 
@@ -13,7 +14,7 @@ typedef struct {
     NTSTATUS LastStateStatus, LastIrqStatus;
 } OP8_DP_NATIVE_STATS;
 
-/* The board supports pins C/D/E. ccPin uses physical CC1=1, CC2=2.
+/* dpPin uses C=3, D=4, E=5. ccPin uses physical CC1=1, CC2=2.
  * No userspace ioctl is needed by this provider. */
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS Op8DpNativeInit(OP8_DP_NATIVE *,PDEVICE_OBJECT);
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS Op8DpNativeQuery(OP8_DP_NATIVE *,PIRP);

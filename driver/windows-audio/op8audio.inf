@@ -1,5 +1,5 @@
-; op8audio.inf -- OnePlus 8 (IN2010) speakers endpoint: PortCls WaveRT + topology, root device ROOT\OP8AUDIO.
-; The samples reach the ADSP through op8adsp.sys (\Callback\Op8Audio).
+; op8audio.inf -- PortCls WaveRT and topology for speakers and microphone on ROOT\OP8AUDIO.
+; Playback and capture share buffers with op8adsp.sys (\Callback\Op8Audio).
 [Version]
 Signature="$WINDOWS NT$"
 Class=MEDIA

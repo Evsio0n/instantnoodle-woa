@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
-/* op8vd4 result blob (Parameters\Result and the running Parameters\Partial). The VD4_FIELDS list below
-   (F = scalar, A = array; U32/S32/U64/U8) is the single description of the layout.
-   Bytes 0x000-0x4A0 keep the layout of the earlier op8vd3 probe. */
+/* Parameters\Partial and Parameters\Result share this versioned layout.
+   Keep unused slots (including Options, drain and hash fields) for readers.
+   VD4_FIELDS lists scalar fields (F) and arrays (A) in wire order. */
 #include <stdint.h>
 
 #define VD4_REG_COUNT 24
@@ -16,7 +16,6 @@
 #define VD4_BUF_WORDS 4             /* Type, DevAddr, Size, Tag */
 #define VD4_FWREQ_MAX 11            /* HFI_BUFFER_TYPE_MAX, hfi_helper.h:417 */
 #define VD4_SEQ_RAW 40
-#define VD4_FBD_WORDS 25
 
 #define VD4_FIELDS(F, A) \
     F(U32, Magic) F(U32, Version) F(U32, Bytes) F(U32, Stage) \
@@ -46,7 +45,7 @@
     F(U32, SfrBufSize) F(U32, LastRecv) F(U32, MsgCount) F(U32, MsgBytes) \
     F(U32, DbgCount) F(U32, DbgBytes) F(U32, Leaked) F(U32, RecheckGdscr) \
     A(U8, SfrText, 256) \
-    /* ---- 0x4A0: D4 ---- */ \
+    /* ---- 0x4A0: session status ---- */ \
     F(U32, Flags2) F(U32, StepCount) F(U32, PktCount) F(U32, PktTotal) \
     F(U32, DbgTextTotal) F(U32, FwDebugMask) F(U32, SessionId) F(U32, FwRev) \
     F(U32, WorkerUs) F(U32, VersionUs) F(U32, DrainAddr) F(U32, DeadlineHit) \
@@ -80,7 +79,6 @@
     F(U32, PictureBytes) F(U32, PictureStride) F(U32, PictureScanlines) F(U32, PictureUvScanlines) \
     F(U32, PictureWidth) F(U32, PictureHeight) F(U32, PictureFnv) F(S32, PictureWrite) \
     F(U32, PictureUntouched) F(U32, PictureOffset) F(U32, PictureDev) F(U32, PicturePad) \
-    /* ---- 2026-12-16, i1 (after test run #97) ---- */ \
     /* apps SMMU stream table after Activate: (index, SMR, S2CR) for Venus SIDs 0x21xx/0x25xx and CB 10/60 entries */ \
     F(U32, SmmuScr0) F(U32, SmmuIdr0) F(U32, SmrCount) F(U32, SmrTotal) \
     A(U32, SmrTable, 96) \
@@ -91,7 +89,6 @@
     F(U64, WatchHitFar) F(U32, WatchHitFsynr0) F(U32, WatchGfsr) \
     F(U64, WatchGfar) F(U32, WatchGfsynr0) F(U32, WatchGfsynr1) \
     F(U32, Bank60Sctlr) F(U32, Bank60Fsr) F(U32, WatchLastCtrl) F(U32, WatchFlushes) \
-    /* ---- 2026-12-16, op8vd6: whole streams ---- */ \
     F(U32, StreamStatus) F(U32, StreamWidth) F(U32, StreamHeight) F(U32, StreamFrames) \
     F(U32, StreamBytes) F(U32, StreamLargest) F(U32, RefCount) F(U32, WorkMode) \
     F(U32, InputsSent) F(U32, InputsReturned) F(U32, InputErrors) F(U32, InputBytes) \
@@ -100,7 +97,7 @@
     F(U32, Requeued) F(U32, BadReturns) F(U32, MaxInputs) F(U32, MaxOutputs) \
     F(U32, StreamUs) F(U32, HashUs) F(U32, DrainReturned) F(U32, StreamExit) \
     F(U32, TimerRes) F(U32, FirstOutUs) F(U32, LastOutUs) F(S32, FramesWrite) \
-    F(U32, EosFlags) F(U32, EosFilled) F(U32, PllL) F(U32, MvsDiv)     /* v3: video_pll0 L (x 19.2 MHz) and the mvs0 divider: the core clock */ \
+    F(U32, EosFlags) F(U32, EosFilled) F(U32, PllL) F(U32, MvsDiv)     /* video_pll0 L (x 19.2 MHz) and the mvs0 divider: the core clock */ \
     F(U32, LatCount) F(U32, LatMinUs) F(U32, LatMaxUs) F(U32, LatSumUs) \
     F(U32, Served) F(U32, ServeFail) F(U32, ServeNoPicture) F(U32, PicBytes) \
     F(U32, CopySumUs) F(U32, CopyMaxUs) F(U32, SyncSumUs) F(U32, SyncMaxUs) \
@@ -121,41 +118,36 @@ typedef struct { VD4_FIELDS(VD4_F, VD4_A) } VD4_RESULT;
 #undef VD4_F
 #undef VD4_A
 
-_Static_assert(__builtin_offsetof(VD4_RESULT, Power) == 0xA0, "vd3 head");
-_Static_assert(__builtin_offsetof(VD4_RESULT, Regs) == 0x110, "vd3 head");
-_Static_assert(__builtin_offsetof(VD4_RESULT, QueueRead) == 0x340, "vd3 head");
-_Static_assert(__builtin_offsetof(VD4_RESULT, SfrText) == 0x3A0, "vd3 head");
-_Static_assert(__builtin_offsetof(VD4_RESULT, Flags2) == 0x4A0, "d4 start");
+_Static_assert(__builtin_offsetof(VD4_RESULT, Power) == 0xA0, "result header");
+_Static_assert(__builtin_offsetof(VD4_RESULT, Regs) == 0x110, "result header");
+_Static_assert(__builtin_offsetof(VD4_RESULT, QueueRead) == 0x340, "result header");
+_Static_assert(__builtin_offsetof(VD4_RESULT, SfrText) == 0x3A0, "result header");
+_Static_assert(__builtin_offsetof(VD4_RESULT, Flags2) == 0x4A0, "session status");
 _Static_assert(VD4_STEP_MAX * VD4_STEP_WORDS == 360 && VD4_PKT_MAX * VD4_PKT_WORDS == 1408, "arrays");
 _Static_assert(VD4_BUF_MAX * VD4_BUF_WORDS == 256 && VD4_FWREQ_MAX * 8 == 88, "arrays");
 _Static_assert(__builtin_offsetof(VD4_RESULT, BufDevAddr) % 8 == 0, "u64 alignment");
-_Static_assert(sizeof(VD4_RESULT) % 8 == 0, "size");
+_Static_assert(sizeof(VD4_RESULT) == 15728, "size");
 _Static_assert(__builtin_offsetof(VD4_RESULT, WatchHitFar) % 8 == 0 && __builtin_offsetof(VD4_RESULT, WatchGfar) % 8 == 0,
-               "i1 u64 alignment");
+               "u64 alignment");
 
 #define VD4_MAGIC 0x52344456u      /* "VD4R" */
 #define VD4_VERSION 7
 
-/* op8vd6: one record per returned picture (Parameters\Frames) */
-typedef struct { uint32_t Input, Opb, Flags, Filled, DoneUs, HashOk, Width, Height; uint64_t Hash; } VD6_FRAME;
-_Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
-
-/* Flags2 (D4) */
+/* Flags2 */
 #define F2_SYS_PROPS 0x1           /* debug config + power control sent */
 #define F2_SESSION 0x2             /* SESSION_INIT_DONE, error 0 */
 #define F2_CONFIGURED 0x4          /* input/output properties sent */
-#define F2_FWREQ 0x8               /* firmware answered CONFIG_BUFFER_REQUIREMENTS */
+#define F2_FWREQ 0x8               /* firmware reported non-empty buffer requirements */
 #define F2_BUFS_SET 0x10           /* internal buffers given to the firmware */
 #define F2_LOADED 0x20             /* LOAD_RESOURCES done, error 0 */
 #define F2_STARTED 0x40            /* START done, error 0 */
-#define F2_ETB 0x80                /* keyframe queued */
+#define F2_ETB 0x80                /* first packet queued */
 #define F2_EBD 0x100
 #define F2_SEQ_EVENT 0x200
 #define F2_INSUFFICIENT 0x400
 #define F2_RECONFIG 0x800
 #define F2_OUTPUTS_QUEUED 0x1000
 #define F2_FBD_OPB 0x2000          /* an OUTPUT2 FBD with filled_len > 0 */
-#define F2_PICTURE 0x4000          /* Parameters\Picture written */
 #define F2_SESSION_ERROR 0x8000
 #define F2_FLUSHED 0x10000
 #define F2_STOPPED 0x20000
@@ -165,15 +157,14 @@ _Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
 #define F2_ABORTED 0x200000
 #define F2_BUF_ARENA 0x400000      /* second VCM reservation backed, walked, mapped */
 #define F2_VERSION_PARSED 0x800000
-#define F2_DRAIN 0x1000000
 #define F2_DEADLINE 0x2000000
 #define F2_ALLOC_FAIL 0x4000000
-#define F2_NOT_READY_SEEN 0x8000000   /* at least one NotReady receive (the D3 case) that later resolved */
-#define F2_WATCH_HIT 0x10000000       /* i1: a fault appeared on CB10 / bank 60 / global during the CTRL_INIT poll */
-#define F2_SMR_DUMP 0x20000000        /* i1: SmrTable filled */
-#define F2_PROGRESS 0x40000000        /* op8vd6: an input or output came back since the stream loop last looked */
+#define F2_NOT_READY_SEEN 0x8000000   /* at least one NotReady or Invalid receive that later resolved */
+#define F2_WATCH_HIT 0x10000000       /* a fault appeared on CB10 / bank 60 / global during the CTRL_INIT poll */
+#define F2_SMR_DUMP 0x20000000        /* SmrTable filled */
+#define F2_PROGRESS 0x40000000        /* an input or output came back, a sequence change arrived or a buffer reference was released since the stream loop last looked */
 
-/* Flags (bytes 0x14-0x17), same bits as op8vd3 plus F_GATE_ONLY. */
+/* Flags (bytes 0x14-0x17). */
 #define F_GATE_OK 0x1
 #define F_VCM_OK 0x2
 #define F_QUEUE_STAGED 0x4
@@ -190,29 +181,12 @@ _Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
 #define F_WATCHDOG 0x2000
 #define F_UNLOADED 0x4000
 #define F_LEAKED 0x8000
-#define F_DRY_RUN 0x10000          /* -DryRun: boot, SYS_INIT_DONE, image version, teardown (no session) */
-#define F_VIDEO_VAR 0x20000
-#define F_ARG3 0x40000
 #define F_STALE_CTRL 0x80000
 #define F_CTRL_ERR4 0x100000
 #define F_CTRL_TIMEOUT 0x200000
 #define F_QUEUE_BAD 0x400000
 #define F_REGS_RESTORED 0x800000
 #define F_MMIO_MAPPED 0x1000000
-#define F_GATE_ONLY 0x2000000      /* -GateOnly: the old op8vd3 dry run (no op8pil, no Venus writes) */
-
-/* Options (Parameters\Options). */
-#define OPT_VIDEO_VAR 0x1          /* TZ mem_protect_video_var after AUTH (iris order) */
-#define OPT_DRY_RUN 0x2            /* stop after SYS_INIT_DONE + image version (the QUEUE_BAD check) */
-#define OPT_ARG3 0x4               /* CPU_CS_SCIACMDARG3 = 1 after CTRL_INIT (iris_vpu_common.c:85) */
-#define OPT_GATE_ONLY 0x8          /* gate + VCM + read-only snapshot, no op8pil */
-#define OPT_NO_REALLOC 0x10        /* on a sequence-change event keep the internal buffers (skip intbufs_realloc) */
-#define OPT_FW_BUFREQ 0x20         /* also ask the firmware for CONFIG_BUFFER_REQUIREMENTS (Linux v6 never does) */
-#define OPT_NO_CONCEAL 0x40        /* do not send VDEC_CONCEAL_COLOR */
-#define OPT_MIN_INPUT 0x80         /* FRAME_SIZE(INPUT) = 128x128 like venus vdec_session_init (vdec.c:883-884) */
-#define OPT_NO_HASH 0x200            /* op8vd6: do not read the pictures back (speed only) */
-#define OPT_ONE_BY_ONE 0x400        /* i3: next packet only after the last one's output came back (a D3D11 DecoderEndFrame that waits) */
-#define OPT_SMR_ONLY 0x100         /* i1: read-only stream table dump (SmrTable, no gate/VCM/op8pil); works on the daily */
 
 /* Step table ids (Steps[i*5+0]); the worker also stores the current id in Stage. */
 #define VD4_STEP_GATE 1
@@ -222,7 +196,6 @@ _Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
 #define VD4_STEP_PIL_OPEN 5
 #define VD4_STEP_PIL_LOAD 6
 #define VD4_STEP_PIL_AUTH 7
-#define VD4_STEP_VIDEO_VAR 8
 #define VD4_STEP_CTRL_INIT 9
 #define VD4_STEP_SYS_INIT 10
 #define VD4_STEP_IMAGE_VERSION 11
@@ -231,7 +204,6 @@ _Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
 #define VD4_STEP_CONFIG_INPUT 14
 #define VD4_STEP_CONFIG_OUTPUT 15
 #define VD4_STEP_NUM_BUFS 16
-#define VD4_STEP_FW_BUFREQ 17
 #define VD4_STEP_ALLOC 18
 #define VD4_STEP_SET_BUFFERS 19
 #define VD4_STEP_LOAD_RES 20
@@ -243,9 +215,6 @@ _Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
 #define VD4_STEP_CONTINUE 26
 #define VD4_STEP_FTB 27
 #define VD4_STEP_WAIT_PICTURE 28
-#define VD4_STEP_DRAIN 29
-#define VD4_STEP_WAIT_DRAIN 30
-#define VD4_STEP_SAVE_PICTURE 31
 #define VD4_STEP_FLUSH 32
 #define VD4_STEP_STOP 33
 #define VD4_STEP_RELEASE_RES 34
@@ -256,11 +225,12 @@ _Static_assert(sizeof(VD6_FRAME) == 40, "frame record");
 #define VD4_STEP_PIL_UNLOAD 39
 #define VD4_STEP_RESTORE 40
 #define VD4_STEP_VCM_DOWN 41
-#define VD4_STEP_STREAM 42           /* op8vd6: the whole stream */
+#define VD4_STEP_STREAM 42           /* service loop */
 #define VD4_STEP_DONE 99
 
-/* Step status (Steps[i*5+1]): 0 ok, an HFI error code from the firmware, or one of these. */
-#define VD4_ST_PENDING 0xFFFFFFFFu   /* begun, never ended (the machine stopped inside it) */
+/* Step status (Steps[i*5+1]): 0 ok, an HFI error code from the firmware, an NTSTATUS, a register value,
+   a local error number, or one of these. */
+#define VD4_ST_PENDING 0xFFFFFFFFu   /* StepBegin recorded, StepEnd pending */
 #define VD4_ST_TIMEOUT 0xEEEE0001u   /* bounded wait expired */
 #define VD4_ST_FATAL 0xEEEE0002u     /* queue bad, SYS_ERROR, watchdog, or the deadline */
 #define VD4_ST_SEND 0xEEEE0003u      /* command queue refused the packet */

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* 2026-12-16: fit.h against the definition, every byte, under ASan. */
+/* Check visible NV12 bytes after cropping and extending at the right and bottom edges. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "fit.h"

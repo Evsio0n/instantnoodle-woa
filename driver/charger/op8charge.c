@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* Windows PnP/power owner for the IN2010 management device, ACPI\OPN0B08. */
+/* No direct PMIC access or charging policy. ACPI\OPN0B08 supplies CCTL for
+   D0 entry, polling and exit. Record status and firmware reports under the
+   device's volatile ChargeRuntime key. No configuration values. */
 #include <ntddk.h>
 #include <wdf.h>
 #include <acpiioct.h>
@@ -29,10 +31,6 @@ typedef struct {
     WDFKEY Log;
     BOOLEAN Online;
     BOOLEAN Polling;
-#if defined(OP8_CHARGE_GAP_AFTER_POLL)
-    BOOLEAN GapArmed;
-    BOOLEAN GapTaken;
-#endif
 } OWNER_CONTEXT;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(OWNER_CONTEXT, OwnerContext)
 
@@ -81,21 +79,11 @@ static NTSTATUS Record(WDFDEVICE Device, ULONG Operation, WDF_POWER_DEVICE_STATE
     event.Evaluation = Evaluate(Device, Operation, &event.Firmware);
     event.InterruptTime = KeQueryInterruptTime();
     WdfRegistryAssignValue(OwnerContext(Device)->Log, Name, REG_BINARY, sizeof(event), &event);
-#if defined(OP8_CHARGE_GAP_AFTER_POLL)
-    OWNER_CONTEXT *ctx = OwnerContext(Device);
-    if (Operation == OwnerPoll && !ctx->GapTaken && NT_SUCCESS(event.Evaluation) &&
-        event.Firmware.Claimed && !event.Firmware.Holds && !event.Firmware.ChargeEnable &&
-        event.Firmware.ChargeState == 7 && event.Firmware.GaugeCurrentWord == 0) {
-        DECLARE_CONST_UNICODE_STRING(armed, L"LastGapArm");
-        ctx->GapArmed = NT_SUCCESS(WdfRegistryAssignValue(ctx->Log, &armed, REG_BINARY,
-                                                         sizeof(event), &event));
-    }
-#endif
     return event.Evaluation;
 }
 
-EVT_WDF_TIMER ChargeTick;
-VOID ChargeTick(WDFTIMER Timer)
+static EVT_WDF_TIMER ChargeTick;
+static VOID ChargeTick(WDFTIMER Timer)
 {
     WDFDEVICE device = (WDFDEVICE)WdfTimerGetParentObject(Timer);
     OWNER_CONTEXT *ctx = OwnerContext(device);
@@ -106,12 +94,6 @@ VOID ChargeTick(WDFTIMER Timer)
         NTSTATUS status = Record(device, OwnerPoll, WdfPowerDeviceD0, &sample);
         if (NT_SUCCESS(status)) {
             ULONG seconds = 2;
-#if defined(OP8_CHARGE_GAP_AFTER_POLL)
-            if (ctx->GapArmed && !ctx->GapTaken) {
-                ctx->GapTaken = TRUE;
-                seconds = 16;
-            }
-#endif
             WdfTimerStart(ctx->Timer, WDF_REL_TIMEOUT_IN_SEC(seconds));
         } else {
             ctx->Polling = FALSE;
@@ -122,8 +104,8 @@ VOID ChargeTick(WDFTIMER Timer)
     WdfWaitLockRelease(ctx->Lock);
 }
 
-EVT_WDF_DEVICE_D0_ENTRY ChargeEnter;
-NTSTATUS ChargeEnter(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previous)
+static EVT_WDF_DEVICE_D0_ENTRY ChargeEnter;
+static NTSTATUS ChargeEnter(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previous)
 {
     OWNER_CONTEXT *ctx = OwnerContext(Device);
     DECLARE_CONST_UNICODE_STRING(entry, L"LastEnter");
@@ -132,28 +114,19 @@ NTSTATUS ChargeEnter(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previous)
     NTSTATUS status = Record(Device, OwnerEnter, Previous, &entry);
     ctx->Online = NT_SUCCESS(status);
     ctx->Polling = ctx->Online;
-#if defined(OP8_CHARGE_GAP_AFTER_POLL)
-    ctx->GapArmed = ctx->GapTaken = FALSE;
-#endif
     if (ctx->Online) {
-#if defined(OP8_CHARGE_GAP_TEST)
-        /* ABI 1 has only an inhibit actuator. Deliberately miss its 8 s lease
-           on this separately packaged commissioning driver, while still in D0. */
-        WdfTimerStart(ctx->Timer, WDF_REL_TIMEOUT_IN_SEC(16));
-#else
         WdfTimerStart(ctx->Timer, WDF_REL_TIMEOUT_IN_MS(100));
-#endif
     } else if (status != STATUS_OBJECT_NAME_NOT_FOUND && status != STATUS_NOT_SUPPORTED &&
                status != STATUS_INVALID_DEVICE_REQUEST) {
         Record(Device, OwnerExit, Previous, &stop);
     }
     WdfWaitLockRelease(ctx->Lock);
-    /* Daily firmware from before CCTL still provides CmBatt independently. */
+    /* CCTL failure stops polling but must not block D0 entry. CmBatt runs independently. */
     return STATUS_SUCCESS;
 }
 
-EVT_WDF_DEVICE_D0_EXIT ChargeExit;
-NTSTATUS ChargeExit(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
+static EVT_WDF_DEVICE_D0_EXIT ChargeExit;
+static NTSTATUS ChargeExit(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
 {
     OWNER_CONTEXT *ctx = OwnerContext(Device);
     DECLARE_CONST_UNICODE_STRING(exitName, L"LastExit");
@@ -169,8 +142,8 @@ NTSTATUS ChargeExit(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
     return status;
 }
 
-EVT_WDF_DRIVER_DEVICE_ADD ChargeAdd;
-NTSTATUS ChargeAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
+static EVT_WDF_DRIVER_DEVICE_ADD ChargeAdd;
+static NTSTATUS ChargeAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
 {
     UNREFERENCED_PARAMETER(Driver);
     WDF_PNPPOWER_EVENT_CALLBACKS power;

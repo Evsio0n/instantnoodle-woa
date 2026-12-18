@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: MIT */
+/* GPU0 pass-through filter (service IntrTrace). No settings or trace output.
+   With no I/O queue, KMDF forwards requests to the next driver. */
 #include <ntddk.h>
 #include <wdf.h>
 
-/* Preserve the PnP filter position during the no-instrumentation test.
- * Without an I/O queue KMDF forwards the filtered device's requests. */
-EVT_WDF_DRIVER_DEVICE_ADD Op8AddDevice;
+static EVT_WDF_DRIVER_DEVICE_ADD Op8AddDevice;
 
-NTSTATUS Op8AddDevice(WDFDRIVER driver, PWDFDEVICE_INIT init)
+static NTSTATUS Op8AddDevice(WDFDRIVER driver, PWDFDEVICE_INIT init)
 {
     WDFDEVICE device;
     UNREFERENCED_PARAMETER(driver);

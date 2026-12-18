@@ -1,18 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
-/* 2026-12-16: the interface of op8venus.sys, shared by the driver, the test tool and later the
-   D3D11 video shim. Device \\.\Op8Venus, one decoder at a time.
-     OPEN    in OP8V_OPEN, out OP8V_OPENED. Starts Venus and a VP9 or H.264 session for this size (about 0.3 s). The handle owns the decoder
-             until CLOSE or until the handle goes away. Another caller gets STATUS_DEVICE_BUSY.
-     DECODE  in OP8V_DECODE followed by one VP9 frame (a superframe must be split first: refused), out the picture. Returns when the
-             picture is there. Output = linear NV12: OutPitch * Height luma bytes, then OutPitch * Height / 2 chroma bytes.
-             ShowSlot: OP8V_NO_SLOT for a shown frame. For a hidden one (show_frame = 0) a slot this frame refreshes: the driver then
-             adds a show_existing_frame packet, because Venus never gives out a hidden picture by itself.
-             H.264 (v3): one access unit in Annex B, SPS and PPS in the first one, 8-bit 4:2:0, progressive; Width and Height of OPEN are
-             the coded size (multiples of 16); ShowSlot = OP8V_NO_SLOT. Pictures come back in decode order, one per DECODE.
-             An error ends the decoder: CLOSE and OPEN again.
-     CLOSE   ends the session and stops Venus.
-   v2: opened by administrators and by ordinary users down to low integrity (a browser's GPU process); see Protect() in op8venus.c. */
+/* \\.\Op8Venus accepts one decoder owner at a time. All reserved fields must be zero.
+   OPEN takes OP8V_OPEN and returns OP8V_OPENED. The file object owns the
+   decoder until CLOSE or cleanup. Another owner receives STATUS_DEVICE_BUSY.
+   DECODE takes OP8V_DECODE followed by FrameBytes bytes and returns linear NV12.
+   OutPitch is the byte stride for Height luma rows and Height/2 chroma rows.
+   VP9 profile 0 takes one frame without a superframe index. Use OP8V_NO_SLOT
+   for a visible frame or a refreshed slot (0..7) to show a hidden frame.
+   H.264 takes one progressive 8-bit 4:2:0 Annex B access unit in decode order.
+   Include SPS/PPS at startup, use coded dimensions and set ShowSlot to OP8V_NO_SLOT.
+   STATUS_DATA_ERROR returns a damaged picture. STATUS_NO_DATA_DETECTED returns
+   no picture. Neither result alone ends the session. CLOSE waits for teardown. */
 #include <stdint.h>
 #define OP8V_VERSION 1u
 #define OP8V_CODEC_VP9 0x30395056u          /* 'VP90' */

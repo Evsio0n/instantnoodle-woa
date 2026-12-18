@@ -1,38 +1,21 @@
 /* SPDX-License-Identifier: MIT */
-/* op8dpp.sys -- OnePlus 8 (IN2010) Windows: the phone's own Wi-Fi MAC through Qualcomm's DPP interface.
-   Written 2026-12-09 so that the Wi-Fi MAC address no longer changes at every boot:
-   no per-unit value is copied anywhere; every phone reads its own persist partition at boot.
+/* No general DPP store. Serve only QCOM\WLAN.PROVISION to kernel callers of
+   \DosDevices\QcSOCPartitionDevice. Read qca6390/wlan_mac.bin from the GPT
+   persist partition on demand. Cache the item in memory and write status and
+   counters, never addresses, to the service key. No registry settings.
 
-   qcwlan6800sc81.sys (QCA6390 on PCIe0) calls get_macaddress_from_DPP (sub_140125920) from ol_ath_open on every load.
-   It opens \DosDevices\QcSOCPartitionDevice by name (WdfIoTargetOpen, sub_140126CC0) and sends, with
-   WdfIoTargetSendIoctlSynchronously and buffer descriptors:
-     0xECAF32C6 ol_ath_dpp_item_size (sub_140126710): in 296 bytes, out 300 bytes; reads out+4 (status, negative =
-       error) and out+20 (item size);
-     0xECAF32C2 ol_ath_dpp_item_read (sub_140126430): in 296 bytes, out size+296 (out+16 = size on entry); reads
-       out+4 (status), out+16 (length) and the item at out+20.
-   The 296-byte request starts with GUID {F97B8793-3ABF-4719-896B-7C3E9B85E104} and carries the item path as
-   UTF-16 "QCOM\WLAN.PROVISION" (snwprintf "%s\%s"). On Qualcomm laptops QcSOCPartition.sys (ACPI QCOM25AA) serves
-   these from the factory DPP partition. A phone has no DPP; Android keeps the addresses in persist
-   qca6390/wlan_mac.bin ("Intf0MacAddress=..." .. Intf3). This driver answers only WLAN.PROVISION, built from that
-   file (persist_ext4.c); every other item (WLAN_CLPC.PROVISION, WLAN_SAR2CFG.PROVISION) fails with
-   STATUS_NOT_FOUND, which takes qcwlan down the same fallback as when the device does not exist.
-   With a valid item qcwlan logs "At wlan load use Mac Address in DPP" in ol_ath_wmi_ready_event; NetworkAddress
-   (locally administered only) still wins over it.
-
-   The persist partition is found by GPT name "persist" on any disk (IOCTL_DISK_GET_DRIVE_LAYOUT_EX) and read raw,
-   4 KB aligned, on the first request (storage is long up by then; qcwlan loads its firmware files before
-   ol_ath_open). Results go to the service key as DWORDs (never the addresses): Opens, Ioctls, LastIoctl, Requests,
-   Served, FindStatus, Ext4Result, FileBytes, ProvisionCount, State (1 ok, 2 retry, 3 no usable file), Tries, ItemOffset.
-   Opens from user mode are refused, so only kernel components can read the addresses.
-   Legacy driver, service type 1, Start 1 (system), ErrorControl 0; sc stop works (DriverUnload). */
+   qcwlan6800sc81.sys get_macaddress_from_DPP (sub_140125920) opens the link
+   via sub_140126CC0. Both requests carry a GUID and UTF-16 path in 296 bytes.
+   ol_ath_dpp_item_size (sub_140126710) reads status at +4 and size at +20.
+   ol_ath_dpp_item_read (sub_140126430) reads status at +4, length at +16
+   and the item at +20. */
 #include <ntddk.h>
 #include <ntdddisk.h>
 #include <initguid.h>
 #include <ntddstor.h>
 #include "persist_ext4.h"
 
-/* qcwlan passes 3970904770 / 3970904774 (decimal in the decompile): device type 0xECAF, functions 0xCB0 / 0xCB1,
-   METHOD_OUT_DIRECT, FILE_ANY_ACCESS. The first build of 12-09 had 0xECAFC0C2/C6 here and refused every request. */
+/* Device type 0xECAF, functions 0xCB0 and 0xCB1, METHOD_OUT_DIRECT, FILE_ANY_ACCESS. */
 #define IOCTL_SOCP_READ 0xECAF32C2u
 #define IOCTL_SOCP_SIZE 0xECAF32C6u
 #define REQ_LEN 296u
@@ -158,6 +141,7 @@ static NTSTATUS Create(PDEVICE_OBJECT d, PIRP irp)
         if (irp->RequestorMode != KernelMode) return Complete(irp, STATUS_ACCESS_DENIED, 0);
         PutV(L"Opens", (ULONG)InterlockedIncrement(&Opens));
     }
+    /* No per-open state to allocate, clean up or close. */
     return Complete(irp, STATUS_SUCCESS, 0);
 }
 
@@ -210,7 +194,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING path)
     if (!NT_SUCCESS(st)) return st;
     st = IoCreateSymbolicLink(&LinkName, &DevName);
     PutV(L"LinkStatus", (ULONG)st);
-    if (!NT_SUCCESS(st)) { IoDeleteDevice(Dev); Dev = NULL; return st; }   /* the real QcSOCPartition is present */
+    if (!NT_SUCCESS(st)) { IoDeleteDevice(Dev); Dev = NULL; return st; }
     Linked = TRUE;
     drv->MajorFunction[IRP_MJ_CREATE] = Create;
     drv->MajorFunction[IRP_MJ_CLOSE] = Create;

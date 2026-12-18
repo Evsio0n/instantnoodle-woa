@@ -1,17 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* op8wd.sys -- OnePlus 8 (IN2010) Windows: turn a CPU that stops running into a bugcheck, so a hard hang becomes a
-   900E capture (the phone then waits in 900E until the USB cable is back).
-   Every CPU gets its own 250 ms timer DPC (targeted, high importance) that stamps Last[cpu]; whichever DPC runs also
-   checks the others. A CPU whose stamp is older than ThresholdMs (registry, default 8000) -> KeBugCheckEx(0xE2
-   MANUALLY_INITIATED_CRASH, 'OP8W' 0x4f503857, stalled cpu, stalled ms, detecting cpu). Written 2026-12-02 for the hard
-   hangs seen with the USB host (12:25, 12:47, 13:15) and suspected GPU hangs: neither gave a 900E by itself.
-   A hang that stops every CPU at once is not caught. Legacy driver: sc start op8wd (started by C:\op8\slpi-start.cmd).
-   Storm catcher (2026-12-02, the CPU0 interrupt storms that end in 0x133): a thread on CPU 7 reads every CPU's interrupt
-   count (SystemProcessorPerformanceInformation) every 100 ms. When CPU0 takes more than StormPer100ms (default 20000)
-   in StormSamples (default 3) samples in a row, it records 5 samples of GICD ISPENDR/ISACTIVER (SPI 32..1023), CPU0's
-   GICR ISPENDR0/ISACTIVER0 and MDSS HW_INTR_STATUS (only when the MDSS GDSC is on) as text appended to op8usb's marker
-   log (+0xF000 'OP8USB01' -> STK_OP8USB.txt in the 900E capture) and to the registry, then KeBugCheckEx(0xE2,
-   'OP8S' 0x4f503853, first active SPI, CPU0 interrupts in the last 100 ms, MDSS HW_INTR_STATUS). StormPer100ms 0 = off. */
+/* A stall on every CPU at once leaves no DPC to detect it. Each CPU checks its peers
+   every 250 ms. A separate thread counts CPU0 interrupts and samples GIC and MDSS on
+   a storm. Both paths request bugcheck 0xE2. Thresholds and status live in the service
+   key. Storm details also go to the OP8H marker page shared with op8usb. */
 #include <ntddk.h>
 #include <ntstrsafe.h>
 #define MAXC 16
@@ -58,48 +49,13 @@ static VOID Note(PCSTR f, ...)
 static VOID MarkerAppend(VOID)
 {
     if (!Mark) return;
-    if (READ_REGISTER_ULONG64((volatile ULONG64 *)Mark) != 0x313042535538504fULL) {   /* nothing there yet: claim it */
+    if (READ_REGISTER_ULONG64((volatile ULONG64 *)Mark) != 0x313042535538504fULL) {   /* Initialize the page if the signature differs. */
         WRITE_REGISTER_ULONG64((volatile ULONG64 *)Mark, 0x313042535538504fULL); WRITE_REGISTER_ULONG64((volatile ULONG64 *)(Mark + 8), 0);
     }
     ULONG64 used = READ_REGISTER_ULONG64((volatile ULONG64 *)(Mark + 8));
     for (SIZE_T i = 0; i < TextAt && used < 0x1000 - 0x10; i++) WRITE_REGISTER_UCHAR(Mark + 0x10 + used++, (UCHAR)Text[i]);
     WRITE_REGISTER_ULONG64((volatile ULONG64 *)(Mark + 8), used);
     __asm__ volatile("dsb sy" ::: "memory");
-}
-/* MMU1 (GPU SMMU 0x3DA0000) context bank 0 fault log: FAR keeps the last fault address after qcsmmu clears FSR, so a change of
-   FAR/FSYNR0 (read only while GPU_CC CX GDSC 0x3D9106C bit 31 is on) means a new fault. Logged with time and TTBR0 to
-   C:\op8\op8wd-mmu1.log (and registry Mmu1Faults / Mmu1LastFar*). Mmu1Watch 0 = off. */
-static volatile UCHAR *GpuCc, *Mmu1Cb0, *GccGpu; static ULONG Mmu1Faults, Mmu1Watch = 0; static ULONG64 LastFar = ~0ULL; static ULONG LastSyn = ~0u;
-static CHAR WLog[4096]; static SIZE_T WAt;
-static VOID WSay(PCSTR f, ...) { va_list a; size_t left; va_start(a, f); RtlStringCbVPrintfExA(WLog + WAt, sizeof(WLog) - WAt, NULL, &left, 0, f, a); va_end(a); WAt = sizeof(WLog) - left; }
-static VOID WFlush(VOID)
-{
-    if (!WAt) return;
-    UNICODE_STRING n; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK io; HANDLE h;
-    RtlInitUnicodeString(&n, L"\\??\\C:\\op8\\op8wd-mmu1.log");
-    InitializeObjectAttributes(&oa, &n, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
-    if (NT_SUCCESS(ZwCreateFile(&h, FILE_APPEND_DATA | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN_IF,
-                                FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH, NULL, 0))) { ZwWriteFile(h, NULL, NULL, NULL, &io, WLog, (ULONG)WAt, NULL, NULL); ZwClose(h); }
-    WAt = 0;
-}
-static VOID Mmu1Check(VOID)
-{
-    /* 16:46 900E: with the screen off the PEP gates gcc_gpu_cfg_ahb and a GPU_CC read hung the NoC. GCC is always reachable:
-       go on only while GCC GPU_CFG_AHB (0x71004), GPU_MEMNOC_GFX (0x7100c) and GPU_SNOC_DVM_GFX (0x71018) report CLK_OFF 0. */
-    if (!GccGpu || (R32(GccGpu, 0x004) >> 31) || (R32(GccGpu, 0x00c) >> 31) || (R32(GccGpu, 0x018) >> 31)) return;
-    if (!GpuCc || !Mmu1Cb0 || !(R32(GpuCc, 0x6c) >> 31 & 1)) return;   /* CX GDSC off: SMMU registers not reachable */
-    if (R32(GpuCc, 0x78) >> 31) return;                                  /* gpu_cc_ahb_clk (the SMMU's register clock) off */
-    ULONG fsr = R32(Mmu1Cb0, 0x58), syn0 = R32(Mmu1Cb0, 0x68), syn1 = R32(Mmu1Cb0, 0x6c);
-    ULONG64 far = (ULONG64)R32(Mmu1Cb0, 0x64) << 32 | R32(Mmu1Cb0, 0x60);
-    if (LastFar == ~0ULL) { LastFar = far; LastSyn = syn0; return; }   /* first look: whatever is there is history */
-    if (far == LastFar && syn0 == LastSyn && !(fsr & 0x1fe)) return;
-    LastFar = far; LastSyn = syn0; Mmu1Faults++;
-    LARGE_INTEGER st, lt; TIME_FIELDS tf; KeQuerySystemTimePrecise(&st); ExSystemTimeToLocalTime(&st, &lt); RtlTimeToTimeFields(&lt, &tf);
-    ULONG64 ttbr0 = (ULONG64)R32(Mmu1Cb0, 0x24) << 32 | R32(Mmu1Cb0, 0x20);
-    WSay("%02u:%02u:%02u.%03u fault %lu: FAR %llx FSR %lx FSYNR0 %lx (%s, level %lu) FSYNR1 %lx TTBR0 %llx SCTLR %lx\r\n", tf.Hour, tf.Minute, tf.Second,
-         tf.Milliseconds, Mmu1Faults, far, fsr, syn0, syn0 >> 4 & 1 ? "write" : "read", syn0 & 3, syn1, ttbr0, R32(Mmu1Cb0, 0));
-    PutV(L"Mmu1Faults", Mmu1Faults); PutV(L"Mmu1LastFarHi", (ULONG)(far >> 32)); PutV(L"Mmu1LastFarLo", (ULONG)far);
-    WFlush();
 }
 static VOID StormMain(PVOID ctx)
 {
@@ -111,8 +67,7 @@ static VOID StormMain(PVOID ctx)
     for (ULONG tick = 0;; tick++) {
         LARGE_INTEGER d; d.QuadPart = -200000;   /* 20 ms */
         if (KeWaitForSingleObject(&StormStop, Executive, KernelMode, FALSE, &d) == STATUS_SUCCESS) break;
-        if (Mmu1Watch) Mmu1Check();
-        if (tick % 5) continue;                  /* the storm check every 100 ms */
+        if (tick % 5) continue;                  /* Baseline at start; first delta after 20 ms, then every fifth wait. */
         if (!NT_SUCCESS(ZwQuerySystemInformation(8, cur, sizeof(OP8_PPI) * N, &len))) continue;
         ULONG c0 = cur[0].InterruptCount - prev[0].InterruptCount;
         if (c0 > peak) { peak = c0; PutV(L"StormPeakPer100ms", peak); }
@@ -151,9 +106,6 @@ static VOID Unload(PDRIVER_OBJECT drv)
     if (Gicr0) MmUnmapIoSpace((PVOID)Gicr0, 0x1000);
     if (Mdss) MmUnmapIoSpace((PVOID)Mdss, 0x1000);
     if (DispCc) MmUnmapIoSpace((PVOID)DispCc, 0x4000);
-    if (GpuCc) MmUnmapIoSpace((PVOID)GpuCc, 0x1000);
-    if (Mmu1Cb0) MmUnmapIoSpace((PVOID)Mmu1Cb0, 0x1000);
-    if (GccGpu) MmUnmapIoSpace((PVOID)GccGpu, 0x1000);
     if (Mark) MmUnmapIoSpace((PVOID)Mark, 0x1000);
     if (KeyCopy.Buffer) ExFreePoolWithTag(KeyCopy.Buffer, 'dw8o');
     InterlockedExchange(&Stopping, 1);
@@ -197,12 +149,6 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
         if (StormPer100ms) {
             Gicd = MapPa(0x17a00000ULL, 0x1000); Gicr0 = MapPa(0x17a70000ULL, 0x1000);   /* GICR0 SGI frame = RD 0x17a60000 + 0x10000 */
             Mdss = MapPa(0x0ae00000ULL, 0x1000); DispCc = MapPa(0x0af00000ULL, 0x4000);
-            GpuCc = MapPa(0x03d91000ULL, 0x1000); Mmu1Cb0 = MapPa(0x03da8000ULL, 0x1000);   /* GPU_CC +0x1000 page; MMU1 CB0 */
-            GccGpu = MapPa(0x00171000ULL, 0x1000);                                           /* GCC 0x100000 + 0x71000 */
-            { ULONG mw = 0, mz = 0; RTL_QUERY_REGISTRY_TABLE q3[2]; RtlZeroMemory(q3, sizeof(q3));
-              q3[0].Flags = RTL_QUERY_REGISTRY_DIRECT | RTL_QUERY_REGISTRY_TYPECHECK; q3[0].Name = L"Mmu1Watch"; q3[0].EntryContext = &mw;
-              q3[0].DefaultType = (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT) | REG_DWORD; q3[0].DefaultData = &mz; q3[0].DefaultLength = 4;
-              RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, reg->Buffer, q3, NULL, NULL); Mmu1Watch = mw; }
             MarkerAttach();
             KeInitializeEvent(&StormStop, NotificationEvent, FALSE);
             HANDLE h; if (NT_SUCCESS(PsCreateSystemThread(&h, THREAD_ALL_ACCESS, NULL, NULL, NULL, StormMain, NULL))) {

@@ -17,10 +17,7 @@
  */
 #include "op8pep.h"
 #include <ntstrsafe.h>
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-function" /* op8wd.h's Op8WdStop: op8pep never unloads */
 #include "op8wd.h"
-#pragma clang diagnostic pop
 
 static OP8_WD g_Wd;
 static WDFKEY g_WdKey;           /* Parameters, opened once; the driver never unloads */

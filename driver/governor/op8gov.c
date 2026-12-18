@@ -1,39 +1,13 @@
 /* SPDX-License-Identifier: MIT */
-/* 2026-12-08: load + thermal governor for the three EPSS CPU domains, no Windows PPM involved.
-   op8dvfs (boot of 12-08 01:43) proved that writing EPSS PERF_STATE (+0x320) moves the domain clock at once
-   (gold 710 -> 2419 MHz, prime 845 -> 2842 MHz, single-core bench x3.3), and that a static top row reaches a 75 C
-   sensor peak within seconds of an 8-thread burn. This driver picks the row every PeriodMs from the CPU load and caps
-   it from the hottest TSENS sensor:
-     load:    per-CPU busy time from ZwQuerySystemInformation(SystemProcessorPerformanceInformation) over wall time;
-              domain load = busiest CPU of the domain (silver CPU0-3, gold CPU4-6, prime CPU7). Target frequency =
-              fmax * load * MarginPct/100 (schedutil shape); load >= 90% goes straight to the cap row. Up at once,
-              down after DownHold quiet periods.
-     thermal: hottest valid sensor >= HotDeciC lowers every domain cap by one row each 100 ms (down to Floor);
-              below CoolDeciC raises it by one row each 500 ms; >= GuardDeciC writes the firmware rows and holds them
-              until the hottest sensor is below CoolDeciC again.
-   v3 (12-11, EL2 daily): Windows charges CPU time per 15.6 ms clock tick, so a 40 ms window reads 0, 39, 78 or 117 %
-   busy. On the idle daily system (Task Manager open, 9-17 % real load) many windows read 78-117 % and v2 sat at the top
-   rows. v3 keeps the 40 ms period but uses the busy time over the last AvgWin periods (default 5 = 200 ms, ~8 % steps);
-   a window whose busy time is the whole window still goes straight to the cap row.
-   Unload writes the firmware rows back. Stats (every 2 s) and Final (at unload) go to the service Parameters key.
-   Register layout: upstream Linux qcom-cpufreq-hw.c epss_soc_data.
-   v3d (2026-12-15, PEP stage 4b): Windows PPM now hands the CPUs
-   to op8pep and asks rows per cluster (#52/#53). op8pep 1.2.13.0 publishes those rows on \Callback\Op8In2010CpuDemandV1
-   (../op8pep/inc/Op8CpuDemand.h). While a fresh packet (<= 1 s) names a domain, that row replaces the load estimate for
-   the domain, still below Cap and never while Tripped; SetRow, the cap steps, the guard and RestoreFirmware are v3's.
-   Without packets (gate off: every daily image) this is v3. PpmDemand=0 in Parameters turns the input off.
-   Stats keep v3's layout (Version 3) for the existing readers; the demand counters go to a separate value "Ppm".
-   v3e (2026-12-15, PEP stage 5a): Windows does not know when the cap below
-   holds its rows down. op8gov now publishes its cap rows and the guard state on \Callback\Op8In2010CpuLimitV1
-   (../op8pep/inc/Op8CpuLimit.h): at the end of a tick when the packet changed, and every 2 s; "no limit" (valid 0) at
-   unload; a change waits until 250 ms after the previous packet. op8pep 1.2.14.0 reports it to Windows as a
-   PERFORMANCE_LIMIT_THERMAL constraint. Tick, the cap, the guard
-   and every EPSS write are v3d's; counters go to "Lim". PpmLimit=0 in Parameters turns the publishing off. */
-#ifndef OP8_GOV_HOST_TEST
+/* CPU frequency only, no idle-state control. Each PeriodMs, write EPSS rows
+   for the three clusters as needed. Use fresh PPM requests from op8pep or fall
+   back to the busiest CPU in each cluster. TSENS limits both paths. Publish
+   caps to op8pep and restore firmware rows on a trip or unload. Settings and
+   binary reports share the service Parameters key.
+   See epss_soc_data in Linux qcom-cpufreq-hw.c for the register layout. */
 #include <ntifs.h>
-#endif
 #include "../op8pep/inc/Op8CpuDemand.h"
-#include "../op8pep/inc/Op8CpuLimit.h"   /* v3e */
+#include "../op8pep/inc/Op8CpuLimit.h"
 
 #define EPSS_SILVER 0x18591000ULL
 #define EPSS_GOLD   0x18592000ULL
@@ -79,11 +53,11 @@ static GOV_STATS S;
 static PROC_PERF Prev[NCPU], Now[NCPU];
 static ULONG64 PrevTime;
 static ULONG Down[3];
-static ULONG64 RingBusy[8][NCPU], RingWall[8];   /* v3: last AvgWin periods, 100 ns */
+static ULONG64 RingBusy[8][NCPU], RingWall[8];   /* last AvgWin periods, 100 ns */
 static ULONG RingPos, AvgWin;
 static ULONG64 LastCapDown, LastCapUp;
 static const ULONG DomainCpus[3] = {0x0F, 0x70, 0x80};
-/* v3d: Windows' rows from op8pep. */
+/* Windows performance requests from op8pep. */
 typedef struct {
     ULONG Version, Enabled;
     NTSTATUS CbStatus;
@@ -97,7 +71,7 @@ static PVOID DemandReg;
 static CALLBACK_FUNCTION OnDemand;
 static VOID OnDemand(PVOID ctx, PVOID stamp, PVOID packet)
 {
-    /* op8pep's PPM notification, up to DISPATCH_LEVEL: two stores and a counter, nothing else. */
+    /* A PPM notification can arrive at DISPATCH_LEVEL. Leave EPSS writes to Tick. */
     ULONG64 p = (ULONG64)(ULONG_PTR)packet;
     UNREFERENCED_PARAMETER(ctx);
     if (!Op8DemandWellFormed(p)) { InterlockedIncrement((volatile LONG *)&Ppm.BadPackets); return; }
@@ -105,7 +79,7 @@ static VOID OnDemand(PVOID ctx, PVOID stamp, PVOID packet)
     InterlockedExchange64(&DemandStamp, (LONG64)(ULONG64)(ULONG_PTR)stamp);
     InterlockedIncrement((volatile LONG *)&Ppm.Packets);
 }
-/* v3e: the cap -> op8pep. Only the governor thread (Tick) and Unload (after the thread ended) publish. */
+/* Only Tick and Unload (after joining the thread) publish caps to op8pep. */
 typedef struct {
     ULONG Version, Enabled;
     NTSTATUS CbStatus;
@@ -117,14 +91,12 @@ static PCALLBACK_OBJECT LimitCb;
 static ULONG64 LimitLast, LimitSentAt;
 static void PublishLimit(ULONG64 now, int final)
 {
-    /* Tripped: RestoreFirmware left the firmware rows (Orig) and nothing is written until below Cool, so the domain is
-       held there; report the lower of that and the cap. */
+    /* While tripped, report the lower of the restored firmware row and the cap. */
     unsigned cap[3];
     for (int d = 0; d < 3; d++) cap[d] = (unsigned)(S.Tripped && S.Orig[d] < S.Cap[d] ? S.Orig[d] : S.Cap[d]);
     ULONG64 p = Op8PackLimit(final ? 0u : (unsigned)S.Mask, cap, final ? 0u : (unsigned)S.Tripped);
     if (!LimitCb || !Lim.Enabled) return;
-    /* unchanged: heartbeat every 2 s; changed: at most every 250 ms (the cap steps every StepMs while hot; each packet
-       costs op8pep a PoFx request per processor), so the newest cap goes out within one tick after that. */
+    /* Rate-limit changes to 250 ms and repeat unchanged caps every two seconds; the final withdrawal goes at once. */
     if (!final && now - LimitSentAt < (p == LimitLast ? 20000000ull : 2500000ull)) return;
     if (p != LimitLast) Lim.Changes++; else Lim.Heartbeats++;
     ExNotifyCallback(LimitCb, (PVOID)(ULONG_PTR)now, (PVOID)(ULONG_PTR)p);
@@ -159,7 +131,7 @@ static LONG SensorDeciC(int ctl, int n, int tries)
 }
 static LONG Hottest(ULONG *where)
 {
-    LONG max = -1000;
+    LONG max = -1000;   /* Without a valid reading, Tick treats this as below CoolDeciC. */
     for (int c = 0; c < 2; c++) for (int n = 0; n < NSENS; n++) {
         if (!(S.SensorMask & (1u << (c * 16 + n)))) continue;
         LONG t = SensorDeciC(c, n, 40);
@@ -199,11 +171,11 @@ static void Tick(void)
             LONG64 idle = Now[c].IdleTime.QuadPart - Prev[c].IdleTime.QuadPart, busy = total - idle;
             if (busy < 0) busy = 0;
             ULONG64 pm = (ULONG64)busy * 1000 / dt; fast[c] = pm > 1000 ? 1000 : (ULONG)pm;
-            /* v3: average over the ring; before it is full, the empty slots count as idle time of 0 length */
+            /* Empty slots contribute neither busy nor wall time. */
             RingBusy[slot][c] = (ULONG64)busy; ULONG64 sum = 0;
             for (ULONG k = 0; k < AvgWin; k++) sum += RingBusy[k][c];
             pm = wall ? sum * 1000 / wall : 0; load[c] = pm > 1000 ? 1000 : (ULONG)pm;
-            if (fast[c] >= 1000) load[c] = 1000;   /* the whole last period was busy: treat as saturated now */
+            if (fast[c] >= 1000) load[c] = 1000;   /* A full busy period overrides the average. */
             Prev[c] = Now[c];
         }
     } else S.Errors++;
@@ -213,8 +185,7 @@ static void Tick(void)
     if (hot >= S.GuardDeciC) { if (!S.Tripped) { S.Tripped = 1; S.Trips++; if (!S.TripTick) { S.TripTick = S.Ticks; S.TripDeciC = hot; } RestoreFirmware(); } }
     else if (S.Tripped && hot < S.CoolDeciC) S.Tripped = 0;
     if (hot >= S.HotDeciC && t - LastCapDown >= (ULONG64)S.StepMs * 10000) {
-        /* v2: the step grows with the excess (1 row at Hot, one more per StepDeciC above it): gov1 saw a 76.0 C
-           peak at the start of an 8-thread burn because one row per 100 ms could not keep up. */
+        /* Drop one row at HotDeciC and one more per StepDeciC above it. */
         ULONG step = 1 + (ULONG)(hot - S.HotDeciC) / S.StepDeciC;
         LastCapDown = t;
         for (int d = 0; d < 3; d++) {
@@ -239,7 +210,7 @@ static void Tick(void)
         if (!S.Tripped && hw != (S.Khz[d][S.Cur[d]] / 19200) && S.Khz[d][S.Cur[d]] % 19200 == 0) S.Mismatch[d]++;
         ULONG asked = Ppm.Enabled ? Op8DemandRow(demand, demandStamp, now, (unsigned)d, S.Rows[d]) : 32;
         if (!S.Tripped && asked < 32) {
-            /* v3d: Windows decided (its own hysteresis); the cap still wins. */
+            /* Apply the requested row immediately, subject to the thermal cap. */
             ULONG want = asked;
             Ppm.Want[d] = asked;
             if (want > S.Cap[d]) { want = S.Cap[d]; Ppm.Clamped[d]++; }
@@ -255,14 +226,13 @@ static void Tick(void)
         S.Res[d][S.Cur[d]]++;
         S.ReadBack[d] = Rd(Epss[d], R_PERF);
     }
-    PublishLimit(t, 0);   /* v3e */
+    PublishLimit(t, 0);
 }
-#ifndef OP8_GOV_HOST_TEST   /* v3d: the host test (test-gov3d.c) drives Tick() and OnDemand() only */
 static KSTART_ROUTINE Governor;
 static VOID Governor(PVOID ctx)
 {
     UNREFERENCED_PARAMETER(ctx);
-    KeSetPriorityThread(KeGetCurrentThread(), LOW_REALTIME_PRIORITY);   /* an 8-thread burn must not starve the thermal cap */
+    KeSetPriorityThread(KeGetCurrentThread(), LOW_REALTIME_PRIORITY);   /* Keep checking temperature under full load. */
     LARGE_INTEGER period; period.QuadPart = -(LONGLONG)S.PeriodMs * 10000;
     ULONG n = 0, every = 2000 / S.PeriodMs;
     for (;;) {
@@ -283,8 +253,8 @@ static VOID Unload(PDRIVER_OBJECT driver)
     UNREFERENCED_PARAMETER(driver);
     KeSetEvent(&StopEvent, IO_NO_INCREMENT, FALSE);
     if (ThreadHandle) { ZwWaitForSingleObject(ThreadHandle, FALSE, NULL); ZwClose(ThreadHandle); }
-    if (DemandReg) { ExUnregisterCallback(DemandReg); DemandReg = NULL; }   /* v3d */
-    if (LimitCb) { PublishLimit(KeQueryInterruptTime(), 1); ObDereferenceObject(LimitCb); LimitCb = NULL; }   /* v3e: no limit */
+    if (DemandReg) { ExUnregisterCallback(DemandReg); DemandReg = NULL; }
+    if (LimitCb) { PublishLimit(KeQueryInterruptTime(), 1); ObDereferenceObject(LimitCb); LimitCb = NULL; }   /* Withdraw the limit. */
     RestoreFirmware();
     for (int d = 0; d < 3; d++) { S.ReadBack[d] = Rd(Epss[d], R_PERF); S.DomainL[d] = Rd(Epss[d], R_DOMAIN) & 0xFF; }
     S.Stage = 100;
@@ -319,7 +289,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING serviceKey)
     S.CoolDeciC = (LONG)ReadDword(L"CoolDeciC", 650); if (S.CoolDeciC < 300 || S.CoolDeciC >= S.HotDeciC) S.CoolDeciC = S.HotDeciC - 50;
     S.StepMs = ReadDword(L"StepMs", 50); if (S.StepMs < 20 || S.StepMs > 500) S.StepMs = 50;
     S.StepDeciC = ReadDword(L"StepDeciC", 15); if (S.StepDeciC < 5 || S.StepDeciC > 100) S.StepDeciC = 15;
-    AvgWin = ReadDword(L"AvgWin", 5); if (AvgWin < 1 || AvgWin > 8) AvgWin = 5;   /* v3; 1 = the v2 behaviour */
+    AvgWin = ReadDword(L"AvgWin", 5); if (AvgWin < 1 || AvgWin > 8) AvgWin = 5;
     S.CpuCount = KeQueryActiveProcessorCount(NULL); if (S.CpuCount > NCPU) S.CpuCount = NCPU;
     const ULONG64 bases[3] = {EPSS_SILVER, EPSS_GOLD, EPSS_PRIME}, tb[2] = {TSENS0, TSENS1};
     const ULONG floors[3] = {4, 0, 0};
@@ -355,7 +325,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING serviceKey)
     if (!NT_SUCCESS(status) || S.Mask == 0 || S.SensorMask == 0) { if (NT_SUCCESS(status)) status = STATUS_NOT_SUPPORTED; S.Status = status; goto fail_write; }
     PrevTime = LastCapDown = LastCapUp = KeQueryInterruptTime();
     S.Stage = 2; S.Status = STATUS_SUCCESS;
-    /* v3d: listen for op8pep's rows. A failure leaves v3's load path; it never stops the governor. */
+    /* If registration fails, keep selecting rows from load. */
     Ppm.Version = 1; Ppm.Enabled = ReadDword(L"PpmDemand", 1) == 1; Ppm.CbStatus = STATUS_PENDING;
     if (Ppm.Enabled) {
         UNICODE_STRING dn; OBJECT_ATTRIBUTES da; PCALLBACK_OBJECT cb = NULL;
@@ -370,7 +340,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING serviceKey)
         if (!NT_SUCCESS(Ppm.CbStatus)) Ppm.Enabled = 0;
     }
     WriteValue(L"Ppm", REG_BINARY, &Ppm, sizeof(Ppm));
-    /* v3e: publish the cap for op8pep. A failure only stops the publishing. */
+    /* Local thermal limits apply even if publication fails. */
     Lim.Version = 1; Lim.Enabled = ReadDword(L"PpmLimit", 1) == 1; Lim.CbStatus = STATUS_PENDING;
     if (Lim.Enabled) {
         UNICODE_STRING ln; OBJECT_ATTRIBUTES la;
@@ -392,4 +362,3 @@ fail:
     Unmap(); ZwClose(ParametersKey);
     return status;
 }
-#endif

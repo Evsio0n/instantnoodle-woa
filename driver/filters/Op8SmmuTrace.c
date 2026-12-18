@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+/* No SMMU register access or fault handling. This lower filter on ACPI\OPN0F51
+   forwards IRPs and records start, power and removal events in the OP8H page
+   when available. No registry settings. */
 #include <ntddk.h>
 
 typedef struct {
@@ -8,6 +11,8 @@ typedef struct {
 
 static volatile UINT64 *Marker;
 
+/* Word 44 allocates sequence numbers. Publish each of the six slots by writing
+   its sequence last, after the timestamp and event/status pair. */
 static VOID Mark(UINT32 event, UINT32 value)
 {
     if (!Marker)

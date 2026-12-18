@@ -1,12 +1,19 @@
 /* SPDX-License-Identifier: MIT */
-/* One Windows service registry for the SLPI and ADSP IPCRTR channels.
-   GLINK FIFO access and transport credits belong to the respective reader. */
+/*
+ * GLINK I/O and credits stay in the DSP drivers. This kernel service tracks
+ * IPCRTR servers and one client binding per edge. It publishes both directories
+ * and launch status in the service key.
+ *
+ * NativeLaunch starts a worker that waits for AppsSmmu, loads op8slpi and
+ * waits for its handoff before loading op8adsp. Files noslpi and noadsp in
+ * C:\op8 skip the corresponding steps. There is no ADSP readiness wait.
+ */
 #include <ntifs.h>
 #include "api.h"
-#define OP8_QRTR_PROVIDER
 #include "directory.h"
 #include "hk_qrtr_wire.h"
 
+/* Published as REG_BINARY. Keep the layout in sync with readers of both directory values. */
 typedef struct {
     struct op8_qrtr_directory dir;
     ULONG64 token;
@@ -26,13 +33,19 @@ static void Store(PCWSTR name,ULONG type,const void *data,ULONG size)
     UNICODE_STRING n; RtlInitUnicodeString(&n,name);
     ZwSetValueKey(Key,&n,0,type,(PVOID)data,size);
 }
+
 static void Word(PCWSTR name,ULONG data){Store(name,REG_DWORD,&data,sizeof(data));}
+
 static void Stamp(PCWSTR name){ULONG64 ms=KeQueryInterruptTime()/10000;Store(name,REG_QWORD,&ms,sizeof(ms));}
+
+/* Caller holds Guard. Fields of the returned edge are read and written under Guard. */
 static EDGE *Find(ULONG64 token)
 {
     for(ULONG i=0;token && i<QrDomainCount;i++) if(Edges[i].token==token) return &Edges[i];
     return NULL;
 }
+
+/* Copy under Guard, then release it before calling the registry at PASSIVE_LEVEL. */
 static void Publish(enum qr_domain domain)
 {
     EDGE copy;
@@ -41,6 +54,8 @@ static void Publish(enum qr_domain domain)
     ExReleaseFastMutex(&Guard);
     Store(domain==QrSlpi ? L"SlpiDirectory" : L"AdspDirectory",REG_BINARY,&copy,sizeof(copy));
 }
+
+/* A new attachment gets a fresh token so an old connection cannot update its replacement. */
 static NTSTATUS Attach(enum qr_domain domain,ULONG64 *token)
 {
     if((unsigned)domain>=QrDomainCount || !token) return STATUS_INVALID_PARAMETER;
@@ -55,12 +70,14 @@ static NTSTATUS Attach(enum qr_domain domain,ULONG64 *token)
     if(NT_SUCCESS(s)) Publish(domain);
     return s;
 }
+
 static void Detach(ULONG64 token)
 {
     ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
     if(e) RtlZeroMemory(e,sizeof(*e));
     ExReleaseFastMutex(&Guard); if(e) Publish((enum qr_domain)(e-Edges));
 }
+
 static bool Update(ULONG64 token,bool add,uint32_t service,uint32_t instance,uint32_t node,uint32_t port)
 {
     ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
@@ -69,12 +86,14 @@ static bool Update(ULONG64 token,bool add,uint32_t service,uint32_t instance,uin
     ExReleaseFastMutex(&Guard); if(changed) Publish((enum qr_domain)(e-Edges));
     return changed;
 }
+
 static void Forget(ULONG64 token,uint32_t node,bool all)
 {
     ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
     if(e){op8_qrtr_forget(&e->dir,node,all);if(all || e->node==node)e->client=0;}
     ExReleaseFastMutex(&Guard);if(e) Publish((enum qr_domain)(e-Edges));
 }
+
 static bool Lookup(ULONG64 token,bool address,uint32_t a,uint32_t b,struct op8_qrtr_server *out)
 {
     ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
@@ -83,6 +102,7 @@ static bool Lookup(ULONG64 token,bool address,uint32_t a,uint32_t b,struct op8_q
     if(row)*out=*row;
     ExReleaseFastMutex(&Guard);return row!=NULL;
 }
+
 C_ASSERT(sizeof(struct qr_snapshot)==sizeof(struct op8_qrtr_directory));
 static bool Snapshot(ULONG64 token,struct qr_snapshot *out)
 {
@@ -90,6 +110,9 @@ static bool Snapshot(ULONG64 token,struct qr_snapshot *out)
     if(e)RtlCopyMemory(out,&e->dir,sizeof(*out));
     ExReleaseFastMutex(&Guard);return e!=NULL;
 }
+
+/* Each edge has one binding. A change of the bound server (same node and port), a BYE from its node
+   or forgetting all nodes clears it. */
 static bool Bind(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
 {
     ExAcquireFastMutex(&Guard);EDGE *e=Find(token);
@@ -98,13 +121,16 @@ static bool Bind(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
     if(changed){e->client=client;e->node=node;e->port=port;++e->binds;}
     ExReleaseFastMutex(&Guard);if(changed)Publish((enum qr_domain)(e-Edges));return found;
 }
+
 static bool Accept(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
 {
     ExAcquireFastMutex(&Guard);EDGE *e=Find(token);
     bool ok=e && client && e->client==client && e->node==node && e->port==port;
+    /* Publish the first delivery and then every 1024th delivery after it. */
     bool sample=ok && ((++e->delivered & 1023)==1);
     ExReleaseFastMutex(&Guard);if(sample)Publish((enum qr_domain)(e-Edges));return ok;
 }
+
 /* GLINK passes the reassembled datagram, including QRTR alignment bytes. */
 static bool Decode(ULONG64 token,const void *packet,unsigned bytes,unsigned maximum,struct hk_qrtr_wire_datagram *d)
 {
@@ -115,12 +141,15 @@ static bool Decode(ULONG64 token,const void *packet,unsigned bytes,unsigned maxi
     if(d->version==HK_QRTR_WIRE_VERSION_2 && d->to_node==UINT16_MAX)d->to_node=UINT32_MAX;
     return d->to_port==HK_QRTR_WIRE_PORT_CONTROL || d->type==HK_QRTR_WIRE_DATA || d->type==HK_QRTR_WIRE_RESUME_TX;
 }
+
+/* Only a valid SLPI token can signal the handoff. */
 static void Ready(ULONG64 token)
 {
     ExAcquireFastMutex(&Guard);
     if(token && Edges[QrSlpi].token==token)KeSetEvent(&SlpiReady,IO_NO_INCREMENT,FALSE);
     ExReleaseFastMutex(&Guard);
 }
+
 static const struct qr_api Api={sizeof(Api),OP8_QRTR_ABI,Attach,Detach,Update,Forget,Lookup,Snapshot,Bind,Accept,Decode,Ready};
 
 static NTSTATUS Dispatch(PDEVICE_OBJECT dev,PIRP irp)
@@ -129,6 +158,7 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT dev,PIRP irp)
     PIO_STACK_LOCATION s=IoGetCurrentIrpStackLocation(irp);
     NTSTATUS status=STATUS_INVALID_DEVICE_REQUEST;
     irp->IoStatus.Information=0;
+    /* There is no per-open state. Clients detach explicitly before releasing the file. */
     if(s->MajorFunction==IRP_MJ_CLOSE || s->MajorFunction==IRP_MJ_CLEANUP) status=STATUS_SUCCESS;
     else if(irp->RequestorMode!=KernelMode)status=STATUS_ACCESS_DENIED;
     else if(s->MajorFunction==IRP_MJ_CREATE)status=STATUS_SUCCESS;
@@ -139,6 +169,8 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT dev,PIRP irp)
     }
     irp->IoStatus.Status=status;IoCompleteRequest(irp,IO_NO_INCREMENT);return status;
 }
+
+/* AppsSmmu notifications include interfaces already present at registration. */
 static NTSTATUS Notify(PVOID info,PVOID ignored)
 {
     UNREFERENCED_PARAMETER(ignored);
@@ -147,16 +179,20 @@ static NTSTATUS Notify(PVOID info,PVOID ignored)
     else KeClearEvent(&Smmu);
     return STATUS_SUCCESS;
 }
+
 static NTSTATUS WaitReady(PKEVENT event,LONG seconds)
 {
     PVOID objects[]={&Stop,event}; LARGE_INTEGER t;t.QuadPart=-10000000LL*seconds;
     NTSTATUS s=KeWaitForMultipleObjects(2,objects,WaitAny,Executive,KernelMode,FALSE,&t,NULL);
     return s==STATUS_WAIT_1 ? STATUS_SUCCESS : s==STATUS_WAIT_0 ? STATUS_CANCELLED : s;
 }
+
 static NTSTATUS Load(PCWSTR path)
 {
     UNICODE_STRING n;RtlInitUnicodeString(&n,path); return ZwLoadDriver(&n);
 }
+
+/* Treat a missing file name as no skip request. Other errors, including a missing path, abort startup. */
 static NTSTATUS Skipped(PCWSTR path,BOOLEAN *skip)
 {
     UNICODE_STRING n; OBJECT_ATTRIBUTES a; FILE_NETWORK_OPEN_INFORMATION b;
@@ -164,6 +200,8 @@ static NTSTATUS Skipped(PCWSTR path,BOOLEAN *skip)
     NTSTATUS s=ZwQueryFullAttributesFile(&a,&b);*skip=NT_SUCCESS(s);
     return s==STATUS_OBJECT_NAME_NOT_FOUND ? STATUS_SUCCESS : s;
 }
+
+/* STATUS_TIMEOUT passes NT_SUCCESS, so both waits require STATUS_SUCCESS. */
 static NTSTATUS StartDsps(void)
 {
     BOOLEAN noSlpi,noAdsp;
@@ -186,11 +224,13 @@ static NTSTATUS StartDsps(void)
     }
     return s;
 }
+
 static void StartWorker(PVOID unused)
 {
     UNREFERENCED_PARAMETER(unused);
     NTSTATUS s=StartDsps();Word(L"LaunchStatus",s);Stamp(L"DispatchFinishedMs");PsTerminateSystemThread(s);
 }
+
 static void Unload(PDRIVER_OBJECT d)
 {
     if(Notification)IoUnregisterPlugPlayNotificationEx(Notification);
@@ -198,6 +238,7 @@ static void Unload(PDRIVER_OBJECT d)
     if(Worker){ZwWaitForSingleObject(Worker,FALSE,NULL);ZwClose(Worker);}
     IoDeleteDevice(d->DeviceObject);ZwClose(Key);
 }
+
 NTSTATUS DriverEntry(PDRIVER_OBJECT d,PUNICODE_STRING path)
 {
     OBJECT_ATTRIBUTES a;InitializeObjectAttributes(&a,path,OBJ_KERNEL_HANDLE|OBJ_CASE_INSENSITIVE,NULL,NULL);
@@ -214,6 +255,8 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT d,PUNICODE_STRING path)
     d->DriverUnload=Unload; device->Flags&=~DO_DEVICE_INITIALIZING;
     Generation=KeQueryInterruptTime();Stamp(L"RouterStartMs");Word(L"InterfaceVersion",OP8_QRTR_ABI);
     Publish(QrSlpi);Publish(QrAdsp);
+
+    /* The directory also runs on its own when NativeLaunch is absent or zero. */
     UNICODE_STRING opt=RTL_CONSTANT_STRING(L"NativeLaunch");
     UCHAR storage[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION,Data)+sizeof(ULONG)];
     ULONG bytes; PKEY_VALUE_PARTIAL_INFORMATION v=(PVOID)storage;

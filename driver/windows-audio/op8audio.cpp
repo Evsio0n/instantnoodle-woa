@@ -1,11 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* op8audio.sys -- the OnePlus 8 (IN2010) "Speakers" endpoint for Windows: a PortCls adapter with a WaveRT render filter
-   ("Wave") and a topology filter ("Topology", speaker pin), root-enumerated (ROOT\OP8AUDIO, op8audio.inf).
-   One format: 48 kHz, 16-bit, 2 channels PCM (the audio engine converts to it). The WaveRT buffer (at least 64 periods
-   of 10 ms) is handed to op8adsp.sys through \Callback\Op8Audio (op8audio_shared.h): op8adsp copies 10 ms at a time into
-   the ADSP's periods (TERT_MI2S 0x1004, TFA9874 x2: left = earpiece, right = bottom) and advances ReadPos, which is
-   what GetPosition reports. No volume node: Windows' endpoint volume is applied by the engine; op8adsp caps the level.
-   Polled (no notification events): the engine reads the position each period. */
+/* No hardware programming, volume node or notification events. PortCls exposes
+   stereo render and mono capture on ROOT\OP8AUDIO, both 48 kHz 16-bit PCM.
+   Pass WaveRT rings to op8adsp over \Callback\Op8Audio and report its byte
+   positions to the engine. The service key holds diagnostics only. */
 #include <initguid.h>
 #include <portcls.h>
 #include <ksmedia.h>
@@ -17,7 +14,7 @@ void *__cdecl operator new(size_t n) { return ExAllocatePool2(POOL_FLAG_NON_PAGE
 void __cdecl operator delete(void *p) { if (p) ExFreePoolWithTag(p, TAG); }
 void __cdecl operator delete(void *p, size_t) { if (p) ExFreePoolWithTag(p, TAG); }
 
-/* ---- the one shared block and the callback object ---- */
+/* One shared block per direction and a common callback object. */
 static OP8_AUDIO_SHARED *Shared, *SharedCap;
 static PCALLBACK_OBJECT AudioCb;
 static PUNICODE_STRING SvcKey; static WCHAR SvcKeyBuf[256]; static UNICODE_STRING SvcKeyStr;
@@ -90,7 +87,7 @@ class CTopo : public IMiniportTopology {
 public:
     REFCOUNT_IMPL
     PPCFILTER_DESCRIPTOR Desc = &TopoFilter;
-    virtual ~CTopo() {}
+    virtual ~CTopo() = default;
     STDMETHODIMP_(NTSTATUS) QueryInterface(REFIID iid, PVOID *out)
     {
         if (IsEqualGUIDAligned(iid, IID_IUnknown) || IsEqualGUIDAligned(iid, IID_IMiniport) || IsEqualGUIDAligned(iid, IID_IMiniportTopology)) {
@@ -100,6 +97,7 @@ public:
     }
     STDMETHODIMP_(NTSTATUS) GetDescription(PPCFILTER_DESCRIPTOR *d) { *d = Desc; return STATUS_SUCCESS; }
     STDMETHODIMP_(NTSTATUS) DataRangeIntersection(ULONG, PKSDATARANGE, PKSDATARANGE, ULONG, PVOID, PULONG) { return STATUS_NOT_IMPLEMENTED; }
+    /* Static pins and connections need no hardware initialization. */
     STDMETHODIMP_(NTSTATUS) Init(PUNKNOWN, PRESOURCELIST, PPORTTOPOLOGY) { return STATUS_SUCCESS; }
 };
 
@@ -121,6 +119,7 @@ public:
         if (!Sh) return;
         InterlockedExchange(&Sh->State, 0);
         if (AudioCb) ExNotifyCallback(AudioCb, (PVOID)(ULONG_PTR)(Capture ? OP8_AUDIO_CAPTURE_STOP : OP8_AUDIO_STOP), Sh);
+        /* Bounded wait after notification. FreeAudioBuffer can still run on timeout. */
         for (ULONG i = 0; i < 100 && Sh->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -100000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
         Note(Capture ? L"CapStopStreaming" : L"StopStreaming", (ULONG)Sh->Streaming);
     }
@@ -142,6 +141,7 @@ public:
             if (CallbackOpen()) ExNotifyCallback(AudioCb, (PVOID)(ULONG_PTR)(Capture ? OP8_AUDIO_CAPTURE_RUN : OP8_AUDIO_RUN), Sh);
         } else if (s != KSSTATE_RUN && State == KSSTATE_RUN) Stop();
         if (s == KSSTATE_STOP && Sh) { Sh->ReadPos = 0; Sh->ReadTotal = 0; }
+        /* Success acknowledges the local state. The callback returns no backend status. */
         State = s;
         return STATUS_SUCCESS;
     }
@@ -153,7 +153,7 @@ public:
     }
     STDMETHODIMP_(NTSTATUS) AllocateAudioBuffer(ULONG req, PMDL *mdl, ULONG *actual, ULONG *offset, MEMORY_CACHING_TYPE *cache)
     {
-        ULONG n = req < 64 * 1920 ? 64 * 1920 : req;      /* at least 640 ms (render) / 1.3 s (capture) */
+        ULONG n = req < 64 * 1920 ? 64 * 1920 : req;      /* minimum 640 ms render or 1280 ms capture */
         n = (n + 1919) / 1920 * 1920;                     /* whole periods: 10 ms of stereo, 20 ms of mono */
         PHYSICAL_ADDRESS lo, hi; lo.QuadPart = 0; hi.QuadPart = -1LL;
         Mdl = Port->AllocatePagesForMdl(hi, (SIZE_T)n);
@@ -182,7 +182,7 @@ class CWave : public IMiniportWaveRT {
 public:
     REFCOUNT_IMPL
     BOOLEAN Capture = FALSE;
-    virtual ~CWave() {}
+    virtual ~CWave() = default;
     STDMETHODIMP_(NTSTATUS) QueryInterface(REFIID iid, PVOID *out)
     {
         if (IsEqualGUIDAligned(iid, IID_IUnknown) || IsEqualGUIDAligned(iid, IID_IMiniport) || IsEqualGUIDAligned(iid, IID_IMiniportWaveRT)) {
@@ -192,6 +192,7 @@ public:
     }
     STDMETHODIMP_(NTSTATUS) GetDescription(PPCFILTER_DESCRIPTOR *d) { *d = Capture ? &WaveInFilter : &WaveFilter; return STATUS_SUCCESS; }
     STDMETHODIMP_(NTSTATUS) DataRangeIntersection(ULONG, PKSDATARANGE, PKSDATARANGE, ULONG, PVOID, PULONG) { return STATUS_NOT_IMPLEMENTED; }
+    /* NewStream binds the port. The miniport needs no device resources. */
     STDMETHODIMP_(NTSTATUS) Init(PUNKNOWN, PRESOURCELIST, PPORTWAVERT) { return STATUS_SUCCESS; }
     STDMETHODIMP_(NTSTATUS) NewStream(PMINIPORTWAVERTSTREAM *out, PPORTWAVERTSTREAM port, ULONG pin, BOOLEAN capture, PKSDATAFORMAT fmt)
     {
