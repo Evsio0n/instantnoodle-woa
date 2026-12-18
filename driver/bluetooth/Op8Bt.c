@@ -1,39 +1,16 @@
 /* SPDX-License-Identifier: MIT */
-// Board-specific H4 transport for the powered, firmware-initialized QCA6390 on QUP0 SE6.
-/* 2026-12-15 (PEP stage 6b-1): idle back-off. A WPR trace of one
-   power-key standby showed this driver's 1 ms high-resolution passive timer waking the platform
-   520-980 times a second (each tick is a system work item), while the device stays in D0 through standby. The
-   QCA in-band sleep protocol makes a slower poll safe only while the controller is asleep: after it sends 0xFE
-   (sleep), anything it wants to send starts with 0xFD (wake) and waits for our 0xFC. So: while the controller is
-   asleep and the last IDLE_QUIET_POLLS polls read nothing, poll on a second, normal-resolution coalescable timer every
-   IDLE_POLL_MS; any received byte, or a host write, goes back to the 1 ms high-resolution timer. While the controller
-   is awake the RX FIFO is 32 words, so the 1 ms poll stays. The snapshot is written only when it changes, plus the
-   poll counters (Op8BtPollV1) once a minute: that also stops the registry write every 5 s. */
-#define IDLE_POLL_MS 20
+/* Firmware must power and initialize the QCA6390 and QUP0 SE6 UART.
+   ACPI\OPN0639 supplies the UART window. Exchange H4 commands, events and ACL
+   with the Windows HCI child. No SCO packets or registry settings. Handshake.c
+   records transport status and poll counters in the device key. */
+#include "Handshake.h"
+#include <bthxddi.h>
+
 #define IDLE_TOLERANCE_MS 10
 #define IDLE_QUIET_POLLS 3
-#include <ntddk.h>
-#include <wdf.h>
-#include <bthxddi.h>
-#define MAX_BODY 1025
-#define RING_SIZE 12
 #define UART_BYTES 0x4000
 enum { FW_REV=0x68,GENI_STATE=0x40,TX_LEN=0x270,M_CMD=0x600,M_STATUS=0x610,M_CLEAR=0x618,
        S_CLEAR=0x648,TX_FIFO=0x700,RX_FIFO=0x780,TX_COUNT=0x800,RX_COUNT=0x804,IRQ_ROUTE=0xe1c,DMA_MODE=0x258 };
-typedef struct {USHORT length;UCHAR body[MAX_BODY];} H4_FRAME;
-typedef struct {H4_FRAME frames[RING_SIZE];ULONG first,count;} FRAME_RING;
-typedef struct {
- volatile ULONG *uart;
- WDFWAITLOCK lock;WDFTIMER poll;WDFDEVICE child;WDFQUEUE reads[2];
- WDFTIMER idle;BOOLEAN ctrlSleeping,slowArmed;ULONG rxBytes,quietPolls,pollStats[10],lastSnap[20];ULONGLONG nextStats;   /* 6b-1 */
- BOOLEAN running,asleep,failed;
- UCHAR type;USHORT used,expected;UCHAR partial[MAX_BODY];FRAME_RING inbox[2];
- ULONG commands,events,aclTx,aclRx,parseErrors;
- ULONG calls[5],lastControl,lastStatus,lastOp,lastEventOp,lastHciStatus,denied,delivered,sawGetCaps,firstFailure;
- ULONGLONG nextSnapshot;
-} RADIO;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(RADIO,GetRadio);
-#include "Handshake.inc"
 static ULONG regRead(RADIO *r,ULONG offset){return READ_REGISTER_ULONG(r->uart+offset/4);}
 static void regWrite(RADIO *r,ULONG offset,ULONG value){WRITE_REGISTER_ULONG(r->uart+offset/4,value);}
 static void pauseTx(void){LARGE_INTEGER delay;delay.QuadPart=-5000;KeDelayExecutionThread(KernelMode,FALSE,&delay);}
@@ -69,7 +46,7 @@ static void deliver(RADIO *r,ULONG ix,COMPLETIONS *complete){
  }
 }
 static BOOLEAN consume(RADIO *r,UCHAR b,COMPLETIONS *complete){
- r->rxBytes++;   /* 6b-1: any byte keeps the 1 ms poll */
+ r->rxBytes++;   /* Any byte resets the quiet count in Poll. */
  if(!r->type){
   if(b==0xfe){r->asleep=TRUE;r->ctrlSleeping=TRUE;r->pollStats[3]++;return TRUE;}
   r->ctrlSleeping=FALSE;
@@ -108,14 +85,14 @@ static BOOLEAN pump(RADIO *r,COMPLETIONS *complete){
 static void rejectReads(RADIO *r,NTSTATUS st){
  for(ULONG i=0;i<2;i++){WDFREQUEST req;while(r->reads[i]&&NT_SUCCESS(WdfIoQueueRetrieveNextRequest(r->reads[i],&req)))WdfRequestComplete(req,st);}
 }
-/* 6b-1: arm the next poll, lock held. Slow only while the controller is asleep and nothing came in lately. */
+/* With the lock held, slow down only after 0xfe (sleep) and three quiet polls. */
 static void arm(RADIO *r){
  BOOLEAN slow=r->ctrlSleeping&&r->quietPolls>=IDLE_QUIET_POLLS;r->slowArmed=slow;
  if(slow){r->pollStats[2]++;WdfTimerStart(r->idle,WDF_REL_TIMEOUT_IN_MS(IDLE_POLL_MS));}
  else{r->pollStats[1]++;WdfTimerStart(r->poll,WDF_REL_TIMEOUT_IN_MS(1));}
 }
-EVT_WDF_TIMER Poll;
-VOID Poll(WDFTIMER timer){
+static EVT_WDF_TIMER Poll;
+static VOID Poll(WDFTIMER timer){
  COMPLETIONS complete={0};RADIO *r=GetRadio((WDFDEVICE)WdfTimerGetParentObject(timer));WdfWaitLockAcquire(r->lock,NULL);
  ULONG seen=r->rxBytes;
  if(r->running&&!r->failed){deliver(r,0,&complete);deliver(r,1,&complete);if(!pump(r,&complete)){r->failed=TRUE;r->parseErrors++;}}
@@ -124,7 +101,7 @@ VOID Poll(WDFTIMER timer){
  if(save)r->nextSnapshot=now+50000000;
  BOOLEAN again=r->running&&!r->failed,failed=r->failed;WdfWaitLockRelease(r->lock);finish(&complete);if(failed)rejectReads(r,STATUS_DEVICE_DATA_ERROR);
  if(save||failed)snapshotTransport((WDFDEVICE)WdfTimerGetParentObject(timer));
- if(again){WdfWaitLockAcquire(r->lock,NULL);if(r->running&&!r->failed)arm(r);WdfWaitLockRelease(r->lock);}   /* 6b-1: was WdfTimerStart(timer,1 ms) */
+ if(again){WdfWaitLockAcquire(r->lock,NULL);if(r->running&&!r->failed)arm(r);WdfWaitLockRelease(r->lock);}
 }
 static NTSTATUS writePacket(RADIO *r,WDFREQUEST request,SIZE_T *info,COMPLETIONS *complete){
  PBTHX_HCI_READ_WRITE_CONTEXT src=NULL;size_t n=0,off=FIELD_OFFSET(BTHX_HCI_READ_WRITE_CONTEXT,Data);ULONG *out=NULL;
@@ -144,11 +121,11 @@ static NTSTATUS writePacket(RADIO *r,WDFREQUEST request,SIZE_T *info,COMPLETIONS
   if(!awake)return STATUS_IO_TIMEOUT;
  }
  if(!tx(r,pkt,bytes+1))return STATUS_IO_TIMEOUT;
- if(r->slowArmed&&WdfTimerStop(r->idle,FALSE)){r->pollStats[6]++;r->quietPolls=0;arm(r);}   /* 6b-1: the reply comes soon */
+ if(r->slowArmed&&WdfTimerStop(r->idle,FALSE)){r->pollStats[6]++;r->quietPolls=0;arm(r);}   /* Resume fast polling for the reply. */
  if(pkt[0]==HciPacketCommand){r->commands++;r->lastOp=pkt[1]|((ULONG)pkt[2]<<8);}else r->aclTx++;*out=bytes;*info=sizeof(*out);return STATUS_SUCCESS;
 }
-EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL HciIo;
-VOID HciIo(WDFQUEUE queue,WDFREQUEST request,size_t outSize,size_t inSize,ULONG code){
+static EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL HciIo;
+static VOID HciIo(WDFQUEUE queue,WDFREQUEST request,size_t outSize,size_t inSize,ULONG code){
  UNREFERENCED_PARAMETER(outSize);UNREFERENCED_PARAMETER(inSize);
 
  COMPLETIONS pending={0};COMPLETIONS *complete=&pending;WDFDEVICE child=WdfIoQueueGetDevice(queue);RADIO *r=GetRadio(WdfPdoGetParent(child));NTSTATUS st=STATUS_INVALID_DEVICE_REQUEST;size_t info=0;
@@ -159,8 +136,9 @@ VOID HciIo(WDFQUEUE queue,WDFREQUEST request,size_t outSize,size_t inSize,ULONG 
  if(!r->running||r->failed){st=STATUS_DEVICE_NOT_READY;goto done;}
  switch(code){
  case IOCTL_BTHX_GET_VERSION:{PBTHX_VERSION v;st=WdfRequestRetrieveOutputBuffer(request,sizeof(*v),(PVOID*)&v,NULL);if(NT_SUCCESS(st)){v->Version=BTHX_DDI_VERSION_1;info=sizeof(*v);}break;}
+ // Only version 1 is supported, so negotiation needs no state change.
  case IOCTL_BTHX_SET_VERSION:{PBTHX_VERSION v;st=WdfRequestRetrieveInputBuffer(request,sizeof(*v),(PVOID*)&v,NULL);if(NT_SUCCESS(st)&&v->Version!=BTHX_DDI_VERSION_1)st=STATUS_REVISION_MISMATCH;break;}
- case IOCTL_BTHX_QUERY_CAPABILITIES:{PBTHX_CAPABILITIES cap;st=WdfRequestRetrieveOutputBuffer(request,sizeof(*cap),(PVOID*)&cap,NULL);if(NT_SUCCESS(st)){RtlZeroMemory(cap,sizeof(*cap));cap->MaxAclTransferInSize=MAX_BODY;// The board routes SCO through its Q6 audio path; UART transports commands, events and ACL.
+ case IOCTL_BTHX_QUERY_CAPABILITIES:{PBTHX_CAPABILITIES cap;st=WdfRequestRetrieveOutputBuffer(request,sizeof(*cap),(PVOID*)&cap,NULL);if(NT_SUCCESS(st)){RtlZeroMemory(cap,sizeof(*cap));cap->MaxAclTransferInSize=MAX_BODY;// Advertise SCO bypass. This UART carries no SCO audio.
    cap->ScoSupport=ScoSupportHCIBypass;cap->MaxScoChannels=1;r->sawGetCaps=1;info=sizeof(*cap);}break;}
  case IOCTL_BTHX_WRITE_HCI:st=writePacket(r,request,&info,complete);break;
  case IOCTL_BTHX_READ_HCI:{
@@ -195,33 +173,33 @@ static NTSTATUS createRadio(WDFDEVICE device,RADIO *r){
  if(NT_SUCCESS(st))st=WdfFdoAddStaticChild(device,child);
  if(!NT_SUCCESS(st)){WdfObjectDelete(child);return st;}r->child=child;return STATUS_SUCCESS;
 }
-EVT_WDF_DEVICE_PREPARE_HARDWARE Prepare;
-NTSTATUS Prepare(WDFDEVICE dev,WDFCMRESLIST raw,WDFCMRESLIST resources){
+static EVT_WDF_DEVICE_PREPARE_HARDWARE Prepare;
+static NTSTATUS Prepare(WDFDEVICE dev,WDFCMRESLIST raw,WDFCMRESLIST resources){
  UNREFERENCED_PARAMETER(raw);RADIO *r=GetRadio(dev);
  if(WdfCmResourceListGetCount(resources)!=1)return STATUS_DEVICE_CONFIGURATION_ERROR;
  PCM_PARTIAL_RESOURCE_DESCRIPTOR m=WdfCmResourceListGetDescriptor(resources,0);
  if(!m||m->Type!=CmResourceTypeMemory||m->u.Memory.Start.QuadPart!=0x00998000||m->u.Memory.Length!=UART_BYTES)return STATUS_DEVICE_CONFIGURATION_ERROR;
  r->uart=MmMapIoSpaceEx(m->u.Memory.Start,UART_BYTES,PAGE_READWRITE|PAGE_NOCACHE);return r->uart?STATUS_SUCCESS:STATUS_INSUFFICIENT_RESOURCES;
 }
-EVT_WDF_DEVICE_D0_ENTRY Start;
-NTSTATUS Start(WDFDEVICE dev,WDF_POWER_DEVICE_STATE prev){
+static EVT_WDF_DEVICE_D0_ENTRY Start;
+static NTSTATUS Start(WDFDEVICE dev,WDF_POWER_DEVICE_STATE prev){
  UNREFERENCED_PARAMETER(prev);RADIO *r=GetRadio(dev);
  if(((regRead(r,FW_REV)>>8)&255)!=2 || !(regRead(r,GENI_STATE)&(1u<<12)) || regRead(r,DMA_MODE)&1 || regRead(r,IRQ_ROUTE)!=0)return STATUS_DEVICE_NOT_READY;
  WdfWaitLockAcquire(r->lock,NULL);r->running=TRUE;r->failed=FALSE;r->slowArmed=FALSE;r->quietPolls=0;WdfWaitLockRelease(r->lock);
  NTSTATUS st=r->child?STATUS_SUCCESS:createRadio(dev,r);
  if(NT_SUCCESS(st))WdfTimerStart(r->poll,WDF_REL_TIMEOUT_IN_MS(1));else r->running=FALSE;return st;
 }
-EVT_WDF_DEVICE_D0_EXIT Stop;
-NTSTATUS Stop(WDFDEVICE dev,WDF_POWER_DEVICE_STATE next){
+static EVT_WDF_DEVICE_D0_EXIT Stop;
+static NTSTATUS Stop(WDFDEVICE dev,WDF_POWER_DEVICE_STATE next){
  UNREFERENCED_PARAMETER(next);RADIO *r=GetRadio(dev);WdfWaitLockAcquire(r->lock,NULL);r->running=FALSE;WdfWaitLockRelease(r->lock);
- WdfTimerStop(r->poll,TRUE);WdfTimerStop(r->idle,TRUE);   /* 6b-1: both timers */
+ WdfTimerStop(r->poll,TRUE);WdfTimerStop(r->idle,TRUE);
  for(ULONG i=0;i<2;i++)if(r->reads[i]){WDFREQUEST q;while(NT_SUCCESS(WdfIoQueueRetrieveNextRequest(r->reads[i],&q)))WdfRequestComplete(q,STATUS_DEVICE_NOT_READY);}
  return STATUS_SUCCESS;
 }
-EVT_WDF_DEVICE_RELEASE_HARDWARE Release;
-NTSTATUS Release(WDFDEVICE dev,WDFCMRESLIST res){UNREFERENCED_PARAMETER(res);RADIO *r=GetRadio(dev);if(r->uart){MmUnmapIoSpace((PVOID)r->uart,UART_BYTES);r->uart=NULL;}return STATUS_SUCCESS;}
-EVT_WDF_DRIVER_DEVICE_ADD Add;
-NTSTATUS Add(WDFDRIVER driver,PWDFDEVICE_INIT init){
+static EVT_WDF_DEVICE_RELEASE_HARDWARE Release;
+static NTSTATUS Release(WDFDEVICE dev,WDFCMRESLIST res){UNREFERENCED_PARAMETER(res);RADIO *r=GetRadio(dev);if(r->uart){MmUnmapIoSpace((PVOID)r->uart,UART_BYTES);r->uart=NULL;}return STATUS_SUCCESS;}
+static EVT_WDF_DRIVER_DEVICE_ADD Add;
+static NTSTATUS Add(WDFDRIVER driver,PWDFDEVICE_INIT init){
  UNREFERENCED_PARAMETER(driver);WDF_PNPPOWER_EVENT_CALLBACKS cb;WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&cb);cb.EvtDevicePrepareHardware=Prepare;cb.EvtDeviceReleaseHardware=Release;cb.EvtDeviceD0Entry=Start;cb.EvtDeviceD0Exit=Stop;WdfDeviceInitSetPnpPowerEventCallbacks(init,&cb);
  WDF_OBJECT_ATTRIBUTES a;WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&a,RADIO);a.ExecutionLevel=WdfExecutionLevelPassive;WDFDEVICE d;NTSTATUS st=WdfDeviceCreate(&init,&a,&d);if(!NT_SUCCESS(st))return st;
  static const GUID serialBus={0x4D36E978,0xE325,0x11CE,{0xBF,0xC1,0x08,0x00,0x2B,0xE1,0x03,0x18}};
@@ -229,7 +207,7 @@ NTSTATUS Add(WDFDRIVER driver,PWDFDEVICE_INIT init){
  RADIO *r=GetRadio(d);WDF_OBJECT_ATTRIBUTES_INIT(&a);a.ParentObject=d;st=WdfWaitLockCreate(&a,&r->lock);if(!NT_SUCCESS(st))return st;
  WDF_TIMER_CONFIG tc;WDF_TIMER_CONFIG_INIT(&tc,Poll);tc.AutomaticSerialization=FALSE;tc.UseHighResolutionTimer=WdfTrue;
  a.ExecutionLevel=WdfExecutionLevelPassive;st=WdfTimerCreate(&tc,&a,&r->poll);if(!NT_SUCCESS(st))return st;
- /* 6b-1: the idle poll, normal resolution and coalescable, so it does not hold the system clock at its fastest rate */
+ /* The idle timer allows coalescing. */
  WDF_TIMER_CONFIG_INIT(&tc,Poll);tc.AutomaticSerialization=FALSE;tc.TolerableDelay=IDLE_TOLERANCE_MS;
  return WdfTimerCreate(&tc,&a,&r->idle);
 }

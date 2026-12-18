@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* persist_ext4.h -- read one small file from an ext2/3/4 partition (read-only, no journal replay), and turn the
-   Android persist file qca6390/wlan_mac.bin into Qualcomm's DPP item QCOM\WLAN.PROVISION.
-   Plain C with no OS calls, so op8dpp.sys and the Mac test (test_ext4.c) build the same file.
-   Written 2026-12-09: every phone reads its own persist, nothing per-unit is copied. */
+/* Read-only persist file lookup and conversion of wlan_mac.bin into a DPP item.
+   The caller supplies partition reads, scratch space and output buffers. */
 #ifndef PERSIST_EXT4_H
 #define PERSIST_EXT4_H
 
@@ -35,10 +33,11 @@ typedef int (*p4_read_fn)(void *ctx, p4_u64 off, void *buf, p4_u32 len);
 int p4_read_file(p4_read_fn rd, void *ctx, p4_u64 part_len, const char *path,
                  p4_u8 *out, p4_u32 outmax, p4_u32 *outlen, p4_u8 *scratch);
 
-/* wlan_mac.bin lines "Intf<N>MacAddress=<12 hex digits>", N = 0..3, any order, "END" last.
+/* wlan_mac.bin lines "Intf<N>MacAddress=<12 hex digits>", N = 0..3 in any order.
    Builds WLAN.PROVISION as qcwlan6800sc81.sys get_macaddress_from_DPP (sub_140125920) reads it: byte 2 = count
-   (1 or 4), MAC i at byte 3 + 6*i; bytes 0..1 are not read by qcwlan and stay 0. Count 4 when Intf0..3 are all
-   valid unicast addresses, 1 when only Intf0 is. Returns the item length (9 or 27), or a negative error. */
+   (1 or 4), MAC i at byte 3 + 6*i. Bytes 0..1 stay zero. Each valid unicast line sets a bit.
+   Require bit 0 and report four addresses if all four bits are set, otherwise one.
+   Returns the item length (9 or 27), or a negative error. */
 int p4_wlan_provision(const p4_u8 *txt, p4_u32 len, p4_u8 *item, p4_u32 itemmax, p4_u32 *count);
 
 #endif

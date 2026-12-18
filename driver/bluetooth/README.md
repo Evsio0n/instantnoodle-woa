@@ -1,19 +1,21 @@
 # QCA6390 Bluetooth transport
 
-Op8Bt is the IN2010 KMDF H4 transport. Firmware must initialize the controller, load the matching board firmware, configure QUP0 SE6 for UART and leave the controller powered. Transport.asl describes the child as ACPI OPN0639. The driver verifies the translated UART resource (0x00998000, length 0x4000) before mapping it. The HCI child uses the inbox Windows Bluetooth stack.
+Firmware must power the QCA6390, load its firmware and configure the QUP0 SE6 UART. [Transport.asl](Transport.asl) exposes `ACPI\OPN0639`. The KMDF driver checks the UART address (`0x00998000`) and length (`0x4000`) before mapping it. It accepts no registry settings.
+
+[Op8Bt.c](Op8Bt.c) creates a child for the Windows Bluetooth stack. It sends H4 commands and ACL packets, queues events and incoming ACL packets separately, and handles in-band sleep and wake bytes. It advertises SCO bypass and carries no SCO audio over UART.
+
+Polling normally uses a 1 ms timer. After a sleep indication (`0xFE`) and three quiet polls, the driver selects a 20 ms timer with 10 ms tolerance. Receiving data during a poll resets the quiet count. A host write can cancel the idle timer to catch the reply.
+
+[Handshake.c](Handshake.c) takes a snapshot about every five seconds and on poll failure. It writes `Op8HciStartup` on change and `Op8BtPollV1` at most once per minute to the device key. [Handshake.h](Handshake.h) declares the shared transport context and snapshot function.
 
 ## Build
 
-Install Visual Studio 2022 with ARM64 C/C++ tools and the matching Microsoft Windows SDK and WDK (the original build used 10.0.26100.0 with KMDF 1.15). From a Developer Command Prompt in this directory:
+Install Visual Studio 2022 with ARM64 C/C++ tools and the matching Microsoft Windows SDK and WDK (10.0.26100.0 with KMDF 1.15). Run the build from a Developer Command Prompt in this directory.
 
 ```cmd
 msbuild Op8Bt.vcxproj /p:Configuration=Release /p:Platform=ARM64
 ```
 
 The project builds the unsigned SYS. The hardware INF is Op8Bt.inf. Catalog generation and distribution signing belong to the package maintainer. Compile Transport.asl with ACPICA iASL when integrating the table with board firmware.
-
-On the original desktop, Windows enumerated Op8Bt, BthMini, RFCOMM and BthLEEnum, and Bluetooth file transfer worked. SCO audio uses the separate Q6 audio route. Check the firmware version, ACL transfers and sleep/resume independently on a new build.
-
-Since 2026-12-15 the driver polls every 20 ms instead of every 1 ms while the controller is asleep and nothing arrives. Any byte in either direction goes back to the fast poll. Together with the same change in [op8slpi](../slpi/) this cut the system's wake-ups with the screen on and idle from 2004 to 452 per second.
 
 Original board code, MIT. [Microsoft Bluetooth serial HCI interface](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/bthxddi/)

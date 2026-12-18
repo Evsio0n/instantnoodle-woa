@@ -4,9 +4,9 @@
 
 | 文件 | 来源 |
 | --- | --- |
-| `vp9_bufsize.h`、`h264_bufsize.h` | 缓冲大小的计算改写自 Linux 7.3.1 的 `drivers/media/platform/qcom/venus/hfi_plat_bufs_v6.c` |
-| `hfi_pkt.h`、`hfi_queue.[ch]` | HFI 封包与队列的布局对照 Linux 同目录的 `hfi_cmds.h`、`hfi_helper.h`、`hfi_msgs.h`、`hfi_venus.c` |
-| `op8venus.c` | 为 Windows 编写；会话的命令顺序对照 Linux 的 `vdec.c`、`helpers.c`，并包含上面的文件 |
+| `bufsize.[ch]` | 缓冲大小的计算改写自 Linux 7.3.1 的 `drivers/media/platform/qcom/venus/hfi_plat_bufs_v6.c` 和 `helpers.c` |
+| `hfi_pkt.[ch]`、`hfi_queue.[ch]` | HFI 封包与队列的布局对照 Linux 同目录的 `hfi_cmds.h`、`hfi_helper.h`、`hfi_msgs.h`、`hfi_venus.c` |
+| `hfi.c`、`session.c` | 消息处理与会话的命令顺序对照 Linux 的 `hfi_msgs.c`、`vdec.c` 和 `helpers.c` |
 | 其余文件 | 为本项目编写 |
 
 Linux venus 驱动的版权属于 The Linux Foundation、Linaro 及其贡献者。

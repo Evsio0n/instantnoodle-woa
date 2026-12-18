@@ -1,6 +1,6 @@
 # 硬件视频解码
 
-自 2026-12-17 起，开发机的 Edge 和 Windows 媒体播放器经过这两支程序使用 Venus 硬件解码 H.264 与 VP9。
+开发机的 Edge 和 Windows 媒体播放器经过这两支程序使用 Venus 硬件解码 H.264 与 VP9。
 
 ```
 程序 → D3D11 → op8dxv.dll ─┬→ 高通 D3D11 驱动（3D、视频处理）
@@ -16,11 +16,11 @@
 
 - H.264：8 位、4:2:0、逐行扫描。
 - VP9：profile 0（8 位、4:2:0）。
-- 最高测到 3840×2160。
-- 其余情况（隔行 H.264、10 位、POC type 1、slice group）会被拒绝，程序改用软件解码。
+- 输出为 NV12。一次只能打开一个解码会话，真机最高测到 3840×2160。
+- 其余情况（隔行 H.264、10 位、POC type 1、slice group）会被拒绝，是否回退到软件解码由应用决定。
 - 还没有：HEVC、AV1、D3D12 视频、32 位 x86 程序。由于 Venus 只能有一个主人，高通驱动原有的 HEVC 硬解同时停用。
 
-## 真机结果（2026-12-16 至 12-17）
+## 开发机上的播放与读回结果
 
 | 项目 | 结果 |
 | --- | --- |
@@ -36,22 +36,19 @@
 
 1. **ACPI**：GPU0 不再描述视频引擎，即从 `ENGS` 拿掉 `VIDEO`，从 `_CRS` 和 `RESI` 拿掉视频寄存器与两个中断。这样 qcdx 不会占用 Venus。
 2. **固件**：在 EL2 启动时，UEFI 要为视频固件建立 SMMU 路由，见 [Op8Pkg](../../edk2/Op8Pkg/README.md) 的 `QHEE_EL2_VENUS_FW`。
-3. **op8pil**：`Parameters\VenusNative=1`，并把本机的视频固件放到 `System32\drivers\op8venus\venus-in2010.mbn`。
-4. **op8venus**：普通内核服务，自动启动。
+3. **op8pil**：把本机的视频固件放到 `System32\drivers\op8venus\venus-in2010.mbn`。op8pil 总是把视频固件交给 op8venus。
+4. **op8venus**：用服务名 `op8vdec` 注册传统内核驱动 `op8venus.sys`，自动启动（`Start=2`），`Parameters\Trace=0`。
 5. **op8dxv**：放在高通 D3D11 驱动旁边，把显示适配器 `UserModeDriverName` 的 D3D11 项指向它。系统在适配器启动时读取这个值，改完要重启。
 
-没有 op8venus 时，op8dxv 不改动高通驱动的任何函数，但上面第 1 步已经让高通驱动没有硬解。
+进程无法打开 `\\.\Op8Venus` 时，op8dxv 仍包装适配器的 `CreateDevice`，并保留高通驱动的设备和视频函数表。上述 ACPI 配置下，高通驱动无法使用 Venus。
 
-## 在电脑上测试
+## 编译与检查
+
+从仓库根目录运行。两个变量分别指向包含内核头文件和用户态头文件的 Windows Kits 根目录。两套头文件都在同一套件时可用同一路径。
 
 ```sh
-cd driver/video/op8venus && mkdir -p sim
-clang -O1 -w -fsanitize=address,undefined -I. test_sim.c hfi_queue.c -o sim/test_sim && sim/test_sim stream.ivf
-cd ../op8dxv
-clang -O1 -w -fsanitize=address,undefined test_fit.c   -o /tmp/fit   && /tmp/fit
-clang -O1 -w -fsanitize=address,undefined test_defer.c -o /tmp/defer && /tmp/defer
-clang -O1 -w -fsanitize=address          test_head.c  -o /tmp/head  && /tmp/head
+python3 driver/build.py --wdk "$WDK" --check op8venus
+python3 driver/build.py --wdk "$UM_WDK" --check op8dxv
 ```
 
-- `test_sim` 用假的固件跑完整的会话逻辑，包括固件不回应、回错、中途改变大小等情况。`stream.ivf` 可以是任何 VP9 profile 0 文件，每个封包一帧。
-- `dxvtest.exe`（`build.py --tests`）只在自己的进程里换用 op8dxv，可在手机上测试而不改系统设置。测试文件放在 `C:\op8\test\`，格式写在 `dxvtest.c` 的开头。
+`--check` 只编译 C 文件。服务设置、接口和 Mac 上的 clang 测试见 [op8venus](op8venus/README.md) 和 [op8dxv](op8dxv/README.md)。主机测试不运行 Windows 驱动，也不验证真机播放。

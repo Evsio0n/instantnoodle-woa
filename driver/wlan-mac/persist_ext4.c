@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: MIT */
-/* persist_ext4.c -- see persist_ext4.h. Layout references: the ext4 on-disk format (superblock at byte 1024,
-   group descriptors in the block after s_first_data_block, extent header magic 0xF30A, ext4_dir_entry_2).
-   The phone's persist (12-09): 4 KB blocks, 128-byte inodes, filetype + extents, no 64bit / meta_bg / inline_data,
-   dir_index (linear scan still sees every entry: the htree root block holds '.' and a '..' that spans the rest). */
+/* Read only, no journal replay. Walk ext2/3 block maps or ext4 extents via
+   the caller's partition reader and build WLAN.PROVISION from wlan_mac.bin.
+   See the ext4 on-disk format for the superblock at byte 1024, group descriptors,
+   extent header magic 0xF30A and ext4_dir_entry_2. */
 #include "persist_ext4.h"
 
 typedef struct {
     p4_read_fn rd; void *ctx; p4_u64 part_len;
     p4_u32 bs, ipg, isz, dsz, inodes, incompat;
     p4_u64 gdt;           /* byte offset of the group descriptor table */
-    p4_u8 *blk, *ext;     /* scratch: one directory/data block, one extent/indirect block */
+    p4_u8 *blk, *ext;     /* scratch: one directory/data block, one extent-tree node */
 } p4_fs;
 
 static p4_u16 le16(const p4_u8 *p) { return (p4_u16)(p[0] | p[1] << 8); }
@@ -120,7 +120,7 @@ int p4_read_file(p4_read_fn rd, void *ctx, p4_u64 part_len, const char *path,
 {
     p4_fs f; p4_u8 sb[256], ino[256]; p4_u32 cur = 2, log; p4_u64 size; int r;
     f.rd = rd; f.ctx = ctx; f.part_len = part_len; f.blk = scratch; f.ext = scratch + P4_BLOCK_MAX;
-    f.bs = 1024;                                             /* only for the range check of the next read */
+    f.bs = 1024;
     *outlen = 0;
     if ((r = fs_read(&f, 1024, sb, sizeof(sb)))) return r;
     if (le16(sb + 0x38) != 0xEF53) return P4_E_MAGIC;

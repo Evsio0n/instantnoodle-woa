@@ -1,48 +1,31 @@
 /* SPDX-License-Identifier: MIT */
-/* op8pil.sys -- minimal Peripheral Image Loader (PIL) service for the IN2010 (SM8250) Windows port.
-
-   qcdxkm8250 (the SC8180X-built Adreno driver) loads its GPU zap shader through a PIL device interface
-   {e2eb84c1-4068-4994-a48f-f3ac0d38dc29}: GPU init (sub_1402B5C80) opens the interface (IoGetDeviceInterfaces, then
-   an I/O target opened by name) and waits for it (PnP arrival, 1000 ms); the zap step (sub_1402B9068) sends
-     0x9C41241C "SecureUcodeLoad":         in 540 bytes = GUID (16) | PAS id (u32) | WCHAR path[260], out 8 bytes
-     0x9C412410 "SecureUcodeAuthenticate": in 4 bytes, out 4 bytes
-     0x9C412408 unload (GPU power-down):   in 16 bytes = GUID, out 4 bytes; qcdx then clears its zap-loaded flag
-   The board ships no PIL driver, so this one provides the interface and does what Linux does for a split/merged MDT
-   image (drivers/soc/qcom/mdt_loader.c + qcom_scm PAS calls):
-     load:         read the image, PAS init_image(id, metadata = ELF headers + hash segment), PAS mem_setup(id, region,
-                   size), copy the loadable segments into the reserved region (relocatable: relative to the lowest one)
-     authenticate: PAS auth_and_reset(id)
-   PAS calls are ARM SMCCC SMC64 SiP standard calls (x0 = 0x42000000 | svc << 8 | cmd, x1 = arginfo); QCOM_SCM_INTERRUPTED
-   is resumed with x0 = 1 and TZ's x6, QCOM_SCM_V2_EBUSY is retried 20 times 30 ms apart, as qcom_scm-smc.c.
-   The GPU zap stays loaded across GPU power collapse. Venus uses a dedicated file handle
-   with explicit load/auth and shutdown. An abandoned Venus session cannot be reassigned.
-
-   Device: a root-enumerated device node Enum\Root\OP8PIL\0000 (Service op8pil, System class, written offline by
-   the delivery); the PnP manager calls AddDevice, the FDO \Device\Op8Pil registers the interface and enables it on
-   IRP_MN_START_DEVICE. Fallback: no AddDevice 8 s after load -> IoReportDetectedDevice. DriverEntry never fails (boot
-   1263: the first build failed in DriverEntry, event 7026, with no trace). Events go to the UEFI marker page +0x5400
-   (read from a 900E memory capture) and to \SystemRoot\op8pil.log (write-through, may not reach the disk).
-
-   2026-12-15: at EL2 (our firmware owns EL2, ACPI QHE2 says CurrentEL 0x8) nobody started
-   the video core after TZ's auth_and_reset(9), so qcdx's VedHfiReset failed at every boot; venus_el2.inc now does the
-   Qualcomm hypervisor's post-authentication start after a successful PAS 9 auth (and its halt after PAS shutdown),
-   only at EL2 and only when the firmware's SMMU route for the video firmware's stream exists.  EL1 is unchanged.
-   2026-12-16 (after test run #73 hung): the start first arms or joins the APSS watchdog and sets a
-   200 s forced-bite deadline that the trial host cancels once the desktop answers (venus_el2.inc header). */
-#include <ntddk.h>
+/*
+ * IN2010 PIL handles only the GPU zap shader (PAS 13) and Venus (PAS 9).
+ * TrustZone authenticates both images. The AUTH result reports PAS status,
+ * even if the separate EL2 start leaves Venus in reset.
+ *
+ * qcdxkm8250 opens the PIL interface in sub_1402B5C80 and submits the GPU
+ * image path in sub_1402B9068. For Venus, only the op8venus request name
+ * selects the board's venus-in2010.mbn. BoardRegion checks Pas09Region
+ * and Pas13Region under op8pil\Parameters against the board addresses.
+ *
+ * Load submits the ELF headers and hash segment, sets up the region and
+ * copies the segments from a single file (Linux drivers/soc/qcom/mdt_loader.c).
+ * Events go to the OP8H marker page and, at PASSIVE_LEVEL, \SystemRoot\op8pil.log.
+ */
+#include "venus_el2.h"
 
 static const GUID VenusSubsystem = {0xa5fa4c42, 0x185d, 0x48e8, {0xbf,0x69,0x50,0xce,0xaa,0x8e,0x0d,0x82}};
 static const GUID GpuSubsystem = {0xc7e8fde3, 0x884c, 0x42c4, {0x82,0x26,0xbb,0xd6,0xaf,0x3e,0x22,0x81}};
 static const GUID GUID_OP8_PIL = {0xe2eb84c1, 0x4068, 0x4994, {0xa4, 0x8f, 0xf3, 0xac, 0x0d, 0x38, 0xdc, 0x29}};
-#define IOCTL_PIL_LOAD 0x9C41241Cu     // qcdx 2621514780
-#define IOCTL_PIL_AUTH 0x9C412410u     // qcdx 2621514768
-#define IOCTL_PIL_UNLOAD 0x9C412408u   // qcdx 2621514760 (sub_1402B9598, GPU power-down)
+#define IOCTL_PIL_LOAD 0x9C41241Cu     // GUID, PAS id, WCHAR path[260]
+#define IOCTL_PIL_AUTH 0x9C412410u     // ULONG scratch value
+#define IOCTL_PIL_UNLOAD 0x9C412408u   // GUID (qcdx sub_1402B9598 on GPU power-down)
 #define PIL_LOAD_IN_BYTES 540
 #define PAS_MAX 64
 #define PAS_VENUS 9
 #define PAS_GPU 13
 #define VENUS_BASE 0x8e800000ULL
-#define VENUS_BYTES 0x500000ULL
 #define GPU_BASE 0x8e21a000ULL
 #define GPU_BYTES 0x2000ULL
 #define IMAGE_MAX_BYTES (16u * 1024 * 1024)
@@ -56,7 +39,7 @@ typedef struct {
 
 static KEVENT PilLock;                 // synchronization event used as a PASSIVE_LEVEL lock
 static UINT64 PasLoaded, PasAuthed;    // bit per PAS id
-// A WDF target opened by name has a distinct FILE_OBJECT for each QCDX engine.
+// LOAD binds the file object to a PAS id. AUTH uses that binding.
 typedef enum { PilIdle, PilLoaded, PilAuthenticated } PIL_PHASE;
 typedef struct _PIL_SESSION {
     struct _PIL_SESSION *Next;
@@ -71,9 +54,8 @@ static PVOID PasMeta[PAS_MAX];         // metadata buffers kept until auth_and_r
 static ULONG PasMetaBytes[PAS_MAX];
 static volatile LONG AddDeviceCalls;
 
-// ---- marker log (survives the 900E capture; the NTFS log file may not reach the disk before a reset) -------------
-// The UEFI marker page (ACPI table 'OP8H' +36, 64 KB, the one IntrTrace uses) +0x5400: [0] 'OP8PIL01' [1] count;
-// 31 entries of 4 x u64 from +0x5410: tag (8 ASCII bytes), a, b, c; entry index = n % 31.
+// OP8H +36 points to the marker area. Offset 0x5400 holds the signature and
+// count, followed by 31 circular entries of four 64-bit words each.
 static volatile UINT64 *Marker;
 static volatile LONG MarkerCount;
 static VOID MapMarker(VOID)
@@ -112,8 +94,8 @@ static VOID MarkerLog(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c)
     Marker[1] = (UINT64)(n + 1);
 }
 
-// ---- log: "\SystemRoot\op8pil.log", one line per event, hex fields -------------------------------------------------
-static VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d)
+// Dispatch and watchdog threads can append concurrently.
+VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d)
 {
     MarkerLog(tag, a, b, c ^ (d << 32));
     if (KeGetCurrentIrql() != PASSIVE_LEVEL)
@@ -140,13 +122,9 @@ static VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d)
     InitializeObjectAttributes(&oa, &name, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
     HANDLE h;
     IO_STATUS_BLOCK io;
-#ifdef OP8PIL_REARM   // 2026-12-16: two threads log (dispatch + watchdog beat); without share-write the loser's line was lost (#97, #103)
-#define OP8PIL_LOG_SHARE (FILE_SHARE_READ | FILE_SHARE_WRITE)
-#else
-#define OP8PIL_LOG_SHARE FILE_SHARE_READ
-#endif
-    if (!NT_SUCCESS(ZwCreateFile(&h, FILE_APPEND_DATA | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, OP8PIL_LOG_SHARE,
-                                 FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH | FILE_NON_DIRECTORY_FILE, NULL, 0)))
+    if (!NT_SUCCESS(ZwCreateFile(&h, FILE_APPEND_DATA | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_IF,
+                                 FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH | FILE_NON_DIRECTORY_FILE, NULL, 0)))
         return;
     LARGE_INTEGER end;
     end.HighPart = -1;
@@ -155,9 +133,7 @@ static VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d)
     ZwClose(h);
 }
 
-#include "venus_el2.inc"   // 2026-12-15: EL2 video core start / halt (QHEE's PAS 9 bring_up / tear_down)
-
-// ---- SCM (same calling sequence as qcom_scm-smc.c) ------------------------------------------------------------------
+// ARM SMCCC SMC64 SiP calls. See Linux qcom_scm-smc.c for interruption and busy handling.
 typedef struct { UINT64 a0, a1, a2, a3; } SCM_RES;
 static __declspec(noinline) SCM_RES ScmRaw(UINT64 x0, UINT64 x1, UINT64 x2, UINT64 x3, UINT64 x4, UINT64 *x6io)
 {
@@ -203,11 +179,9 @@ static SCM_RES ScmCall(UINT32 svc, UINT32 cmd, UINT64 arginfo, UINT64 a0, UINT64
 #define PAS_AUTH_AND_RESET 5
 #define PAS_IS_SUPPORTED 7
 
-// ---- reserved load region per PAS id (registry Parameters\Pas<id>Region overrides; GPU zap: pil_gpu_region) -------
+// Require an explicit pil_video_mem address. The GPU defaults to pil_gpu_region.
 static UINT64 BoardRegion(ULONG pas, ULONG setting)
 {
-    // Pas09Region must explicitly name this board's pil_video_mem. The MTP
-    // reserved region and the stale DT node unit-address are both different.
     if (pas == PAS_VENUS && setting == VENUS_BASE) return VENUS_BASE;
     if (pas == PAS_GPU && (!setting || setting == GPU_BASE)) return GPU_BASE;
     return 0;
@@ -229,7 +203,6 @@ static UINT64 PasRegion(ULONG pas)
     return BoardRegion(pas, NT_SUCCESS(query) ? value : 0);
 }
 
-// ---- image file ---------------------------------------------------------------------------------------------------
 static NTSTATUS ReadImage(PCWSTR path, PUCHAR *data, ULONG *bytes)
 {
     *data = NULL;
@@ -270,7 +243,7 @@ static NTSTATUS ReadImage(PCWSTR path, PUCHAR *data, ULONG *bytes)
     return s;
 }
 
-// ELF program headers as 64-bit fields (ELF32 and ELF64 images).
+// ELF32 and ELF64 program headers read into one form; offsets, addresses and sizes as 64-bit.
 typedef struct { ULONG type, flags; ULONG64 offset, paddr, filesz, memsz; } PHDR;
 #define MDT_TYPE(f) (((f) >> 24) & 7)
 #define MDT_TYPE_HASH 2
@@ -368,7 +341,7 @@ static NTSTATUS PasLoad(ULONG pas, PCWSTR path)
     }
     ULONG64 size = layout.Size;
     ULONG hash = layout.Hash;
-    if (pas == PAS_VENUS)             // 2026-12-15: QHEE's firmware window from p_vaddr (venus_el2.inc; #71 used p_paddr)
+    if (pas == PAS_VENUS)
         VenusEl2Window(img, bytes, layout.Base);
     ULONG64 ehdr = ph[0].filesz, hashsz = ph[hash].filesz;
     PHYSICAL_ADDRESS low = {0}, high, bound = {0};
@@ -451,11 +424,10 @@ static NTSTATUS PasAuth(ULONG pas)
     }
     PasAuthed |= 1ULL << pas;
     if (pas == PAS_VENUS)
-        VenusEl2Start();              // 2026-12-15: EL2 only (venus_el2.inc); TZ authenticated first
+        VenusEl2Start();
     return STATUS_SUCCESS;
 }
 
-// ---- dispatch -----------------------------------------------------------------------------------------------------
 static NTSTATUS Complete(PIRP irp, NTSTATUS s, ULONG_PTR info)
 {
     irp->IoStatus.Status = s;
@@ -471,23 +443,6 @@ static ULONG GuidPas(const GUID *guid)
     return PAS_MAX;
 }
 
-#ifdef OP8PIL_VENUS_NATIVE
-/* 2026-12-16: one Venus owner. With Parameters\VenusNative = 1
-   (DWORD, read at every LOAD; absent/0 = today's daily behaviour) qcdx's request (leaf qcvss8280.mbn) is refused with
-   STATUS_OBJECT_NAME_INVALID and only the native driver's leaf op8vd-venus.mbn is mapped to the same board firmware, so the
-   firmware is booted by op8vd (HFI arch 1) and never by qcdx (arch 2, no VPx). The board firmware file is unchanged. */
-static ULONG VenusNative(void)
-{
-    ULONG value = 0;
-    RTL_QUERY_REGISTRY_TABLE q[2];
-    RtlZeroMemory(q, sizeof(q));
-    q[0].Flags = RTL_QUERY_REGISTRY_DIRECT | RTL_QUERY_REGISTRY_TYPECHECK;
-    q[0].Name = L"VenusNative";
-    q[0].EntryContext = &value;
-    q[0].DefaultType = (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT) | REG_NONE;
-    NTSTATUS query = RtlQueryRegistryValues(RTL_REGISTRY_SERVICES, L"op8pil\\Parameters", q, NULL, NULL);
-    return NT_SUCCESS(query) ? value : 0;
-}
 static BOOLEAN LeafIs(PCWSTR leaf, PCWSTR name, ULONG chars)
 {
     for (ULONG i = 0; i < chars; ++i) {
@@ -497,37 +452,23 @@ static BOOLEAN LeafIs(PCWSTR leaf, PCWSTR name, ULONG chars)
     }
     return TRUE;
 }
-#endif
 
+// Match the entire final component, including its terminator. Log qcdx requests even when rejected.
 static PCWSTR BoardImagePath(ULONG pas, PCWSTR requested)
 {
     if (pas == PAS_GPU) return requested;
     if (pas != PAS_VENUS || !requested) return NULL;
     PCWSTR leaf = requested;
     for (PCWSTR c = requested; *c; ++c) if (*c == L'\\' || *c == L'/') leaf = c + 1;
-#ifdef OP8PIL_VENUS_NATIVE
-    {
-        static const WCHAR qcdx[] = L"qcvss8280.mbn";
-        static const WCHAR native[] = L"op8vd-venus.mbn";
-        ULONG on = VenusNative();
-        BOOLEAN isQcdx = LeafIs(leaf, qcdx, sizeof(qcdx) / sizeof(qcdx[0]));
-        BOOLEAN isNative = LeafIs(leaf, native, sizeof(native) / sizeof(native[0]));
-        LogLine("venus-native", on, isQcdx, isNative, 0);
-        if (on ? !isNative : !isQcdx) return NULL;
-        return L"\\SystemRoot\\System32\\drivers\\op8venus\\venus-in2010.mbn";
-    }
-#else
-    static const WCHAR name[] = L"qcvss8280.mbn";
-    for (ULONG i = 0; i < sizeof(name) / sizeof(name[0]); ++i) {
-        WCHAR c = leaf[i];
-        if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
-        if (c != name[i]) return NULL;
-    }
+    static const WCHAR qcdx[] = L"qcvss8280.mbn";
+    static const WCHAR native[] = L"op8vd-venus.mbn";
+    BOOLEAN isQcdx = LeafIs(leaf, qcdx, sizeof(qcdx) / sizeof(qcdx[0]));
+    BOOLEAN isNative = LeafIs(leaf, native, sizeof(native) / sizeof(native[0]));
+    LogLine("venus-native", 1, isQcdx, isNative, 0);
+    if (!isNative) return NULL;
     return L"\\SystemRoot\\System32\\drivers\\op8venus\\venus-in2010.mbn";
-#endif
 }
 
-// scratch is deliberately absent: the 4 bytes in AUTH are not a subsystem or a handle.
 static BOOLEAN RouteRequest(ULONG code, const PIL_SESSION *file, ULONG pas, ULONG guidPas,
                             ULONG inputBytes, ULONG64 owner, BOOLEAN loaded, BOOLEAN authed)
 {
@@ -562,7 +503,7 @@ static NTSTATUS DispatchCreateClose(PDEVICE_OBJECT dev, PIRP irp)
     UNREFERENCED_PARAMETER(dev);
     PIO_STACK_LOCATION st = IoGetCurrentIrpStackLocation(irp);
     PFILE_OBJECT file = st->FileObject;
-    if (!file) return Complete(irp, STATUS_SUCCESS, 0);
+    if (!file) return Complete(irp, STATUS_SUCCESS, 0); // No per-file session to manage.
     NTSTATUS s = STATUS_SUCCESS;
     KeWaitForSingleObject(&PilLock, Executive, KernelMode, FALSE, NULL);
     PIL_SESSION **slot = FindSession(file);
@@ -635,8 +576,7 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
             *(ULONG *)buf = pas;
         }
     } else if (code == IOCTL_PIL_AUTH) {
-        // Both the GPU's observed scratch 5 and Venus's arbitrary scratch values
-        // are diagnostic input only. The successfully loaded file owns AUTH.
+        // The caller's scratch word is diagnostic only.
         LogLine("auth-in", *(ULONG*)buf, pas, serial, file->Phase);
         s = PasAuth(pas);
         if (NT_SUCCESS(s)) {
@@ -657,7 +597,7 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
                 PasLoaded &= ~bit;
                 PasAuthed &= ~bit;
                 PasOwner[pas] = 0;
-                VenusEl2Halt();       // 2026-12-15: EL2 only, QHEE's tear_down after the TZ shutdown
+                VenusEl2Halt();
             }
         }
         if (NT_SUCCESS(s)) {
@@ -708,6 +648,7 @@ static NTSTATUS DispatchPnp(PDEVICE_OBJECT dev, PIRP irp)
     case IRP_MN_CANCEL_STOP_DEVICE:
     case IRP_MN_CANCEL_REMOVE_DEVICE:
     case IRP_MN_STOP_DEVICE:
+        // PIL has no stop or removal veto. Pass the request down the stack.
         irp->IoStatus.Status = STATUS_SUCCESS;
         break;
     default:
@@ -754,12 +695,12 @@ static NTSTATUS AddDevice(PDRIVER_OBJECT drv, PDEVICE_OBJECT pdo)
     fdo->Flags |= DO_BUFFERED_IO | (x->Lower->Flags & DO_POWER_PAGABLE);
     fdo->Flags &= ~DO_DEVICE_INITIALIZING;
     LogLine("add-device", (ULONG)s, 0, AddDeviceCalls, 0);
+    // The FDO stays attached on registration failure. START_DEVICE skips the invalid link.
     return STATUS_SUCCESS;
 }
 
-// The device node normally comes from the registry (Enum\Root\OP8PIL\0000, Service op8pil, written by the delivery):
-// the PnP manager then calls AddDevice. If it has not done so 8 s after load, report a root device once and add the FDO
-// here (IoReportDetectedDevice; its status goes to the log).
+// 8 s after this thread starts, if AddDevice has never been called,
+// report a root device once and attach the FDO here.
 static PDRIVER_OBJECT Driver;
 static VOID LateCheck(PVOID ctx)
 {
@@ -783,7 +724,7 @@ static VOID LateCheck(PVOID ctx)
 NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
 {
     Driver = drv;
-    VenusDriver = drv;      // 2026-12-16: venus_el2.inc's watchdog work item (op8wd.h)
+    VenusDriver = drv;
     UNREFERENCED_PARAMETER(reg);
     KeInitializeEvent(&PilLock, SynchronizationEvent, TRUE);
     for (ULONG i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; ++i)
@@ -808,5 +749,6 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
     if (NT_SUCCESS(s))
         ZwClose(t);
     LogLine("thread", (ULONG)s, 0, 0, 0);
+    // Normal PnP enumeration does not depend on the fallback thread.
     return STATUS_SUCCESS;
 }

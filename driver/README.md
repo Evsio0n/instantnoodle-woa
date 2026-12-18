@@ -1,31 +1,33 @@
 # 日用系统的驱动
 
-开发机（一加 8 IN2010）日用的 Windows 11 ARM64 上实际运行的自写驱动，截止 2026-12-17。每支只收录日用的那一版；历史版本见 git 历史。
+开发机（一加 8 IN2010）日用的 Windows 11 ARM64 上实际运行的自写驱动。源码只保留日用设置走到的路径：测试模式、诊断开关、试验代码和测试用的编译变体都已删掉；每个模块分成 `.c` 和只有声明的 `.h`。历史版本见 git 历史。
 
-“重建”一栏表示：用 [`build.py`](build.py) 从本目录编译，结果去掉签名、校验和与链接时间之后，是否与手机上的文件逐字节相同。
+“上机”一栏：
+- **相同**：用 [`build.py`](build.py) 从本目录编译，去掉签名、校验和与链接时间之后，与手机上日用的文件逐字节相同。
+- **已试**：整理后与日用文件不再逐字节相同。改用编译器的中间代码逐个函数比对，差异都来自删掉的模式、开关和日志；再把本目录编出的文件换到开发机上，代替日用文件跑完日用检查（视频、Edge、USB、90 Hz、旋转、充电、声音、传感器），然后换回。`build.py` 记录的是这一版的哈希。
 
-| 驱动 | 源码 | 作用 | 重建 |
+| 驱动 | 源码 | 作用 | 上机 |
 | --- | --- | --- | --- |
 | op8pep | [op8pep](op8pep/) | 自写的 PEP，装在高通 qcpep 的位置上，只覆盖一部分功能（自带 `build.sh`） | 整理前的源码相同，[说明](op8pep/README.md#与手机上版本的关系) |
 | op8gov | [governor](governor/) | CPU 调频与温度上限，唯一写 EPSS 的驱动 | 相同 |
-| op8pil | [pil](pil/) | GPU zap 与视频固件的加载、TrustZone 验证；EL2 下启动视频核心 | 相同 |
-| op8venus | [video/op8venus](video/op8venus/) | Venus 硬件解码：H.264、VP9 | 相同 |
-| op8dxv | [video/op8dxv](video/op8dxv/) | 把 D3D11 视频解码接到 op8venus 的用户态层 | 相同 |
-| op8qrtr | [qrtr](qrtr/) | SLPI 与 ADSP 共用的 QRTR 服务目录，并依序启动两个 DSP | 相同 |
-| op8adsp | [adsp](adsp/) | 音频 DSP：启动、播放、录音、功放 | 相同 |
+| op8pil | [pil](pil/) | GPU zap 与视频固件的加载、TrustZone 验证；EL2 下启动视频核心 | 已试 |
+| op8venus | [video/op8venus](video/op8venus/) | Venus 硬件解码：H.264、VP9 | 已试 |
+| op8dxv | [video/op8dxv](video/op8dxv/) | 把 D3D11 视频解码接到 op8venus 的用户态层 | 已试 |
+| op8qrtr | [qrtr](qrtr/) | SLPI 与 ADSP 共用的 QRTR 服务目录，并依序启动两个 DSP | 已试 |
+| op8adsp | [adsp](adsp/) | 音频 DSP：启动、播放、录音、功放 | 已试 |
 | op8audio | [windows-audio](windows-audio/) | Windows 扬声器与麦克风端点 | 相同 |
-| op8slpi | [slpi](slpi/) | 传感器 DSP：启动、FastRPC、传感器订阅 | 相同 |
-| op8sens | [sensors](sensors/) | 把样本变成 Windows 传感器 | 相同 |
-| Op8Bt | [bluetooth](bluetooth/) | QCA6390 蓝牙传输 | 相同 |
+| op8slpi | [slpi](slpi/) | 传感器 DSP：启动、FastRPC、传感器订阅 | 已试 |
+| op8sens | [sensors](sensors/) | 把样本变成 Windows 传感器 | 已试 |
+| Op8Bt | [bluetooth](bluetooth/) | QCA6390 蓝牙传输 | 已试 |
 | op8dpp | [wlan-mac](wlan-mac/) | Wi-Fi 使用本机 persist 分区里的 MAC | 相同 |
-| Sy771 | [input/touch](input/) | 触摸屏 | 相同 |
-| PonWake | [input/power-key](input/) | 电源键唤醒 | 相同 |
-| op8charge | [charger](charger/) | 充电控制器的电源与监测 | 相同 |
-| op8usb | [usb](usb/) | USB 主机的 SMMU 路由与 OTG 供电 | 相同 |
-| op8dpport | [typec](typec/) | USB-C 的 DisplayPort 连接器 | 相同 |
-| op8pd | [typec](typec/) | USB PD 与 DP Alt Mode | 手机上是旧版 |
-| op8wd | [watchdog](watchdog/) | CPU 停转或中断风暴时主动蓝屏 | 相同 |
-| Op8SmmuTrace、Op8PepPass | [filters](filters/) | 两支过滤驱动 | 相同 |
+| Sy771 | [input/touch](input/) | 触摸屏 | 已试 |
+| PonWake | [input/power-key](input/) | 电源键唤醒 | 已试 |
+| op8charge | [charger](charger/) | 充电控制器的电源与监测 | 已试 |
+| op8usb | [usb](usb/) | USB 主机的 SMMU 路由与 OTG 供电 | 已试 |
+| op8dpport | [typec](typec/) | USB-C 的 DisplayPort 连接器 | 已试 |
+| op8pd | [typec](typec/) | USB PD 与 DP Alt Mode：常驻线程处理 DP 转接器的接入与拔出 | 不在日用，未试 |
+| op8wd | [watchdog](watchdog/) | CPU 停转或中断风暴时主动蓝屏 | 已试 |
+| Op8SmmuTrace、Op8PepPass | [filters](filters/) | 两支过滤驱动 | Op8SmmuTrace 相同，Op8PepPass 已试 |
 
 日用系统另外使用高通的驱动。对 D3D11、D3D12 用户态驱动和 SMMU 驱动的修改见 [graphics](graphics/port.md#日用系统的修改)；本仓库不含任何高通文件。
 
@@ -39,7 +41,7 @@
 ```sh
 python3 driver/build.py --wdk "/path/to/Windows Kits/10"             # 全部
 python3 driver/build.py --wdk "/path/to/Windows Kits/10" op8gov      # 只编译一支
-python3 driver/build.py --compare op8gov driver/build/op8gov.sys     # 与日用文件比较
+python3 driver/build.py --compare op8gov driver/build/op8gov.sys     # 与记录的版本比较
 ```
 
 - 需要 clang、lld-link，以及 26100 的 WDK 头文件和库；所需目录见 `build.py` 开头。
@@ -54,7 +56,7 @@ python3 driver/build.py --compare op8gov driver/build/op8gov.sys     # 与日用
 | 服务 | 启动方式 | 安装与设置 |
 | --- | --- | --- |
 | op8pep | 开机（0），`Group=Base` | INF，`ACPI\QCOM2519` |
-| op8pil | 系统（1） | 根设备 `ROOT\OP8PIL`；`Parameters\VenusNative=1` |
+| op8pil | 系统（1） | 根设备 `ROOT\OP8PIL`；`Parameters\Pas09Region`、`Pas13Region` 由安装环境写入 |
 | op8dpp | 系统（1） | 传统服务 |
 | op8qrtr | 自动（2） | 依赖 qcsmmu；`NativeLaunch=1` 时由它依序加载 op8slpi、op8adsp |
 | op8slpi、op8adsp | 手动（3） | `Mode=6`；`Mode=3` |
@@ -64,14 +66,15 @@ python3 driver/build.py --compare op8gov driver/build/op8gov.sys     # 与日用
 | Op8Bt、op8charge、PonWake、Sy771 | 手动（3） | INF；`ACPI\OPN0639`、`OPN0B08`、`OPN0B09`、`OPN0771` |
 | Op8SmmuTrace | 手动（3） | 扩展 INF，`ACPI\OPN0F51` 的下层过滤 |
 | Op8PepPass | 开机（0） | GPU0 的过滤驱动；开发机上的服务名是 `IntrTrace` |
-| op8usb | 手动（3） | 由 `usb/usb-start.ps1` 启动 |
+| op8usb | 手动（3） | 由 `usb/usb-start.ps1` 先以 `Mode=2`、再以 `Mode=6` 启动 |
+| op8pd | 手动（3） | 服务名 `op8pdk`；没有 `C:\op8\nodp` 时由 `usb/usb-start.ps1` 启动（开发机上有 `nodp`） |
 | op8wd | 手动（3） | 登录前由计划任务启动；`ThresholdMs=8000`、`StormPer100ms=5000` |
 
 自行准备的文件（都不在仓库里，也不要提交）：`C:\op8\adsp\`、`C:\op8\slpi\` 下本机的 DSP 固件与配置，`System32\drivers\op8venus\venus-in2010.mbn`（本机的视频固件）。
 
 ## 阅读注释
 
-- `#NN` 是真机测试的轮次编号，`iteration NN` 是 EL2 工作的迭代编号，`sub_…` 指被对照的高通驱动里的函数。
+- `sub_…` 指被对照的高通驱动或 QHEE 里的函数，`文件:行号` 指 Linux 驱动的源码位置。
 - 这些是单一机型的板级驱动：地址、中断和时钟都按 IN2010 写死。在别的手机上加载可能直接死机。
 
 ## 许可

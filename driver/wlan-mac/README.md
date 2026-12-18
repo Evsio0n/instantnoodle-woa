@@ -1,14 +1,7 @@
 # op8dpp
 
-让 Wi-Fi 使用手机自己的 MAC 地址。
+这支传统驱动随系统启动（Start 1），没有配置项。手机没有高通笔记本的 DPP 分区。它提供 `\DosDevices\QcSOCPartitionDevice`，只供内核查询 `QCOM\WLAN.PROVISION` 的长度和内容，拒绝用户态打开。其他项目返回 `STATUS_NOT_FOUND`。
 
-高通笔记本把 MAC 放在 DPP 分区，Wi-Fi 驱动通过 `QcSOCPartitionDevice` 读取。手机没有这个分区，所以原本每次开机都会得到一个随机地址。
+第一次请求时，[op8dpp.c](op8dpp.c) 按 GPT 名称查找 `persist`，以只读方式读取 `qca6390/wlan_mac.bin`，最多 4096 字节。[persist_ext4.c](persist_ext4.c) 解析文件系统和 MAC 地址，不回放日志。需要有效的 Intf0，四个接口都读到过有效的行时返回四个地址，否则只返回第一个。同一接口的重复行若格式错误，可能改写已读到的地址字节（已知问题）。结果缓存在内存里，卸载时清除。
 
-op8dpp 提供同名的设备，只回答 `QCOM\WLAN.PROVISION` 这一项，内容取自本机 persist 分区里的 `qca6390/wlan_mac.bin`：
-
-- 用 GPT 名称找到 persist，只读；
-- `persist_ext4.[ch]` 是一个很小的 ext4 读取器，也能在电脑上编译测试；
-- 其他项目一律回答“没有”，Wi-Fi 驱动会走它原有的备用路径；
-- 拒绝用户态打开。状态只以计数写进注册表，不写地址。
-
-代码里没有任何一台手机的地址，换一台手机会读到它自己的值。
+服务键只记录状态和计数，不写地址。`State` 为 0 表示尚未读取，1 表示可用，2 表示可重试，3 表示文件不可用。可重试时，由间隔超过两秒的新请求触发，最多尝试六次。`FindStatus`、`Ext4Result`、`FileBytes`、`ProvisionCount` 和 `Served` 可用于定位失败步骤。

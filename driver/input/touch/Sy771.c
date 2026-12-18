@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT */
+/* Firmware must initialize the controller. Poll the active-low event line
+   and bit-bang the two-wire bus on the three ACPI\OPN0771 GPIO windows.
+   Submit up to ten contacts to VHF. No interrupt handler or registry settings. */
 #include <ntddk.h>
 #include <wdf.h>
 #include <vhf.h>
@@ -19,16 +23,15 @@ typedef struct {
 } TOUCH;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(TOUCH, DeviceContext)
 DRIVER_INITIALIZE DriverEntry;
-EVT_WDF_DRIVER_DEVICE_ADD SyAdd;
-EVT_WDF_DEVICE_PREPARE_HARDWARE SyPrepare;
-EVT_WDF_DEVICE_RELEASE_HARDWARE SyRelease;
-EVT_WDF_DEVICE_D0_ENTRY SyStart;
-EVT_WDF_DEVICE_D0_EXIT SyStop;
-EVT_WDF_TIMER SyPoll;
-EVT_VHF_ASYNC_OPERATION SyFeature;
+static EVT_WDF_DRIVER_DEVICE_ADD SyAdd;
+static EVT_WDF_DEVICE_PREPARE_HARDWARE SyPrepare;
+static EVT_WDF_DEVICE_RELEASE_HARDWARE SyRelease;
+static EVT_WDF_DEVICE_D0_ENTRY SyStart;
+static EVT_WDF_DEVICE_D0_EXIT SyStop;
+static EVT_WDF_TIMER SyPoll;
+static EVT_VHF_ASYNC_OPERATION SyFeature;
 
-// Four-microsecond open-drain half cycles, matching the IN2010 board bring-up.
-// The hardware is never driven high; direction=input releases an external pull-up.
+// Drive low or release to the external pull-up. Allow 4 us after each change.
 static VOID Wire(TOUCH *t,ULONG pin,BOOLEAN release) {
     if(!release) WRITE_REGISTER_ULONG(t->pin[pin]+1,0);
     WRITE_REGISTER_ULONG(t->pin[pin],release?0:1u<<9);
@@ -95,7 +98,7 @@ static VOID ReleaseContacts(TOUCH *t) {
     for(ULONG i=0;i<MAX_CONTACTS;i++)if(t->slots[i].id){t->slots[i].flags=0;t->dirty=TRUE;}
     if(t->dirty)Submit(t);
 }
-VOID SyPoll(WDFTIMER timer) {
+static VOID SyPoll(WDFTIMER timer) {
     TOUCH *t=DeviceContext((WDFDEVICE)WdfTimerGetParentObject(timer));
     // Preserve a pending UP across a transient VHF back-pressure condition.
     if(t->dirty && !NT_SUCCESS(Submit(t)))goto reschedule;
@@ -124,7 +127,7 @@ reschedule:
     if(t->running)WdfTimerStart(t->timer,WDF_REL_TIMEOUT_IN_MS(8));
     WdfSpinLockRelease(t->schedule);
 }
-VOID SyFeature(PVOID context,VHFOPERATIONHANDLE op,PVOID opContext,PHID_XFER_PACKET packet) {
+static VOID SyFeature(PVOID context,VHFOPERATIONHANDLE op,PVOID opContext,PHID_XFER_PACKET packet) {
     UNREFERENCED_PARAMETER(context);UNREFERENCED_PARAMETER(opContext);
     NTSTATUS status=STATUS_NOT_SUPPORTED;
     if(packet && packet->reportId==2 && packet->reportBuffer && packet->reportBufferLen>=2){
@@ -137,7 +140,7 @@ static VOID Unmap(TOUCH *t) {
         MmUnmapIoSpace((PVOID)t->pin[i],Layout[i].bytes);t->pin[i]=NULL;
     }
 }
-NTSTATUS SyPrepare(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
+static NTSTATUS SyPrepare(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
     UNREFERENCED_PARAMETER(raw);
     TOUCH *t=DeviceContext(device);
     NTSTATUS status=STATUS_DEVICE_CONFIGURATION_ERROR;
@@ -163,13 +166,13 @@ NTSTATUS SyPrepare(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
 fail:
     Unmap(t);return status;
 }
-NTSTATUS SyRelease(WDFDEVICE device,WDFCMRESLIST resources) {
+static NTSTATUS SyRelease(WDFDEVICE device,WDFCMRESLIST resources) {
     UNREFERENCED_PARAMETER(resources);
     TOUCH *t=DeviceContext(device);
     if(t->hid){VhfDelete(t->hid,TRUE);t->hid=NULL;}
     Unmap(t);return STATUS_SUCCESS;
 }
-NTSTATUS SyStart(WDFDEVICE device,WDF_POWER_DEVICE_STATE prior) {
+static NTSTATUS SyStart(WDFDEVICE device,WDF_POWER_DEVICE_STATE prior) {
     UNREFERENCED_PARAMETER(prior);
     TOUCH *t=DeviceContext(device);UCHAR id[3],funcs[]={1,0};
     if(!Transfer(t,0x52,id,sizeof(id),TRUE) || id[0]!=0xac || id[1]!=0x37 || id[2]!=0x71)
@@ -181,7 +184,7 @@ NTSTATUS SyStart(WDFDEVICE device,WDF_POWER_DEVICE_STATE prior) {
     WdfTimerStart(t->timer,WDF_REL_TIMEOUT_IN_MS(8));WdfSpinLockRelease(t->schedule);
     return STATUS_SUCCESS;
 }
-NTSTATUS SyStop(WDFDEVICE device,WDF_POWER_DEVICE_STATE next) {
+static NTSTATUS SyStop(WDFDEVICE device,WDF_POWER_DEVICE_STATE next) {
     UNREFERENCED_PARAMETER(next);
     TOUCH *t=DeviceContext(device);
     WdfSpinLockAcquire(t->schedule);t->running=FALSE;WdfSpinLockRelease(t->schedule);
@@ -189,7 +192,7 @@ NTSTATUS SyStop(WDFDEVICE device,WDF_POWER_DEVICE_STATE next) {
     ReleaseContacts(t);Wire(t,SDA,TRUE);Wire(t,SCL,TRUE);
     return STATUS_SUCCESS;
 }
-NTSTATUS SyAdd(WDFDRIVER driver,PWDFDEVICE_INIT init) {
+static NTSTATUS SyAdd(WDFDRIVER driver,PWDFDEVICE_INIT init) {
     UNREFERENCED_PARAMETER(driver);
     WDF_PNPPOWER_EVENT_CALLBACKS callbacks;WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&callbacks);
     callbacks.EvtDevicePrepareHardware=SyPrepare;callbacks.EvtDeviceReleaseHardware=SyRelease;

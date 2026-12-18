@@ -1,24 +1,40 @@
 # op8qrtr
 
-传感器 DSP（SLPI）与音频 DSP（ADSP）都通过各自 GLINK 链路上的 `IPCRTR` 通道广播 QRTR 服务。op8qrtr 为两者维护一份服务目录，并负责开机时的启动顺序。
-
-| 文件 | 内容 |
-| --- | --- |
-| `op8qrtr.c` | 驱动本体：目录、启动线程、状态回写 |
-| `api.h`、`client.h` | op8slpi、op8adsp 使用的内核接口 |
-| `directory.h` | 服务目录的数据结构 |
-| `hk_qrtr_wire.h` | QRTR 封包格式，移植自 instantnoodle-xnu，见 [NOTICE.md](NOTICE.md) |
-
-GLINK 的 FIFO 和 credit 仍由各 DSP 的驱动自己处理，op8qrtr 不碰硬件。
+op8qrtr 为传感器 DSP（SLPI）和音频 DSP（ADSP）各维护一份 QRTR 服务目录，并按顺序加载两个驱动。它不访问硬件。两个 DSP 驱动各自处理 GLINK 的 FIFO、流量控制和 `IPCRTR` 通道的消息收发。
 
 ## 开机顺序
 
-`NativeLaunch=1` 时：
+日常配置为服务 `op8qrtr`、`Start=2`（自动启动）、`NativeLaunch=1`（REG_DWORD）。服务键位于 `HKLM\SYSTEM\CurrentControlSet\Services\op8qrtr`。省略 `NativeLaunch` 或设为 0 时只提供目录。非零值启动一个系统线程，依次执行以下步骤。
 
-1. 等 apps SMMU 的设备接口出现（最多 90 秒）。
-2. 加载 op8slpi，等它报告就绪（最多 90 秒）。
-3. 加载 op8adsp。
+1. 等待 AppsSmmu 设备接口出现，最多 90 秒。已存在的接口也算就绪。
+2. 检查 `C:\op8\noslpi` 和 `C:\op8\noadsp`。存在的文件会跳过对应驱动的整个步骤，包括等待。只有文件名不存在（`STATUS_OBJECT_NAME_NOT_FOUND`）按未设置处理，其他查询错误会中止启动。
+3. 加载 op8slpi，等待它在阶段 21 调用 `slpi_ready`，最多 90 秒。此时 GLINK 描述符和发送缓冲区已通过检查，传感器数据流可能还未开始。
+4. 加载 op8adsp。加载调用返回后线程结束，不等待音频服务就绪。
 
-存在 `C:\op8\noslpi` 或 `C:\op8\noadsp` 文件时跳过对应的 DSP。每一步的时间和返回值写在服务键里：`SmmuReadyMs`、`SlpiStartMs`、`SlpiLoadStatus`、`SlpiHandoffMs`、`AdspStartMs`、`AdspLoadStatus`、`LaunchStatus`。
+驱动已加载（`STATUS_IMAGE_ALREADY_LOADED`）时继续执行。等待超时、等待期间收到卸载停止信号或加载失败时，线程结束，后续步骤不再执行。
 
-`NativeLaunch` 不存在或为 0 时只提供目录，不启动 DSP。
+## 服务键中的记录
+
+| 值 | 类型 | 含义 |
+| --- | --- | --- |
+| `RouterStartMs`、`SmmuReadyMs` | REG_QWORD | 路由驱动初始化、线程等到 AppsSmmu 接口 |
+| `SlpiStartMs`、`SlpiHandoffMs`、`AdspStartMs` | REG_QWORD | 开始加载 SLPI、收到 SLPI 就绪通知、开始加载 ADSP |
+| `DispatchFinishedMs` | REG_QWORD | 启动线程记录最终状态的时间 |
+| `SlpiLoadStatus`、`AdspLoadStatus` | REG_DWORD | 各次 `ZwLoadDriver` 的原始 NTSTATUS |
+| `LaunchStatus` | REG_DWORD | 启动线程的最终 NTSTATUS，包括超时或取消 |
+| `InterfaceVersion` | REG_DWORD | 内核接口版本，当前为 1 |
+| `SlpiDirectory`、`AdspDirectory` | REG_BINARY | 各自的 `EDGE` 快照，包括目录、连接令牌、端口绑定及计数 |
+
+时间取自 `KeQueryInterruptTime`，单位为毫秒。只有执行到相应步骤才写入该值。跳过或中止的步骤可能保留上次启动的记录。
+
+## 内核接口与源码
+
+两个驱动通过 `\Device\Op8Qrtr` 的内部请求 `OP8_QRTR_QUERY` 获取回调表。每条链路同时只接受一个连接，最多保存 64 个服务端点和一个客户端绑定。断开时清空该链路的目录。
+
+| 文件 | 职责 |
+| --- | --- |
+| [op8qrtr.c](op8qrtr.c) | 设备请求、回调、互斥保护、注册表快照与启动线程 |
+| [api.h](api.h) | 提供方和两个 DSP 驱动共用的版本、结构和回调表 |
+| [client.c](client.c)、[client.h](client.h) | 连接和断开。按 `OP8_QRTR_EDGE` 分别编译到 op8slpi（`QrSlpi`）和 op8adsp（`QrAdsp`） |
+| [directory.c](directory.c)、[directory.h](directory.h) | op8qrtr 按节点和端口更新目录，按地址或服务和实例查找端点 |
+| [hk_qrtr_wire.c](hk_qrtr_wire.c)、[hk_qrtr_wire.h](hk_qrtr_wire.h) | op8qrtr 解码完整报文，op8adsp 还直接读取控制消息和小端字段。移植来源见 [NOTICE.md](NOTICE.md) |

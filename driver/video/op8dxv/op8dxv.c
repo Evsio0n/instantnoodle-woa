@@ -1,36 +1,33 @@
 /* SPDX-License-Identifier: MIT */
-/* op8dxv.dll: a layer in front of Qualcomm's D3D11 user-mode driver that connects D3D11 video decoding (H.264, VP9 profile 0) to op8venus.sys.
-   Everything else (3D, video processing) goes to the real driver unchanged.
-     OpenAdapter10_2 -> load the real driver, replace CreateDevice -> after CreateDevice replace the entry that hands out the video function table
-     -> when the runtime asks for the WDDM 2.4 video table (id 7), put the H* functions below into it. They handle our own decoders and output
-     views and pass every other call to the real driver.
-   One picture: BeginFrame notes the target -> SubmitDecoderBuffers collects the bitstream by slice control -> EndFrame sends it to op8venus
-     -> the picture is written into the target texture with the real driver's UpdateSubresource. EndFrame has no return value, so a failure is kept in the
-     decoder, the next BeginFrame returns E_FAIL and the program falls back to software decoding.
-   Measured on the phone: the runtime asks for the buffer types before it creates a decoder and makes the buffers with the real driver; usage 3
-     (staging) is ordinary memory; an NV12 upload is one whole picture, the subresource number is the array slice.
-   Settings: HKLM\SOFTWARE\OP8\Dxv, writable by administrators only: RealDriver = full path of the real driver (default: qcdx11arm64xum8250.dll next
-     to this DLL), Log = log file (normally absent), Async (default 0).
-     This DLL is loaded into every process that uses D3D, so the release build does not read environment variables: otherwise an ordinary user could
-     make a privileged process load another DLL.
-     In a process that cannot open op8venus (not installed, no access) not one entry of the real driver's table is replaced.
-   OP8DXV_TEST (test build) reads environment variables: OP8DXV_REAL, OP8DXV_LOG, OP8DXV_VP9=1 to offer our decoders at all, OP8DXV_ASYNC=1.
-   OP8DXV_FAKE (tests only): op8venus is not used; the picture is computed from the input and dxvtest computes the same one to compare.
-   H.264: the SPS and PPS are rebuilt from the DXVA parameters (h264_head.h); one picture is one access unit.
-   Venus has one owner: while op8venus is present none of the real driver's decoders can work, so only our two are listed. Programs then use
-     software for the others (HEVC and so on).
-   Async=1 collects pictures late (defer.h): EndFrame returns at once, and the first use of the texture (sampling, copy, video processing) waits for
-     the picture and writes it. Textures shared with another device are also collected at Flush, queries and Present, because the other side
-     synchronises on those. Textures that cannot wait (renderable, mappable, bound to a shader) are collected at once. With Async=0 every
-     picture is collected in EndFrame. */
-#include "rt.h"
+/* D3D11 video decoding for WDDM 2.4. Only H.264 and VP9 profile 0, NV12 output.
+   OpenAdapter10_2 wraps Qualcomm's CreateDevice. If the process can open Op8Venus,
+   HSub installs the video callbacks. Rendering and video processing stay with Qualcomm.
+   BeginFrame selects the texture. Submit gathers slices. EndFrame queues one DECODE
+   and normally uploads the picture immediately. Async defers eligible uploads until use.
+   EndFrame cannot return an error, so BeginFrame reports a failed decoder.
+   RealDriver, Log and Async come only from HKLM\SOFTWARE\OP8\Dxv. */
+#define COBJMACROS
+#include <windows.h>
+#include <initguid.h>
+#include <d3d11_4.h>
+#include <d3d10umddi.h>
 #include <dxva.h>
 #include "vp9_head.h"
 #include "../op8venus/op8venus_ioctl.h"
-#include "fake.h"
 #include "h264_head.h"
 #include "defer.h"
 #include "fit.h"
+
+__declspec(dllimport) int __cdecl _vsnprintf(char *, size_t, const char *, va_list);   /* ntdll */
+static HANDLE RtOut=INVALID_HANDLE_VALUE;
+static void Say(const char *f,...) {
+ char b[900];va_list a;int n;DWORD w;
+ if(RtOut==INVALID_HANDLE_VALUE)return;
+ va_start(a,f);n=_vsnprintf(b,sizeof b-2,f,a);va_end(a);
+ if(n<0||n>(int)sizeof b-2)n=sizeof b-2;
+ b[n++]='\n';WriteFile(RtOut,b,(DWORD)n,&w,NULL);
+}
+
 enum { VProfileCount=0,VProfile=1,VFormat=2,VConfigCount=3,VConfig=4,VBufTypeCount=5,VBufInfo=6,VDecSize=7,VCreateDec=8,VDestroyDec=9,VExt=10,VBegin=11,VEnd=12,
  VSubmit=13,VViewSize=48,VCreateView=49,VDestroyView=50,VGetHandle=77,VSubmit2=83,VQuery=84,VDownEnable=86,VDownUpdate=87,
  VBlt=47,VCreateIn=52,VDestroyIn=53,
@@ -53,7 +50,7 @@ DSAME(D3D11_1DDI_DEVICEFUNCS);DSAME(D3DWDDM2_0DDI_DEVICEFUNCS);DSAME(D3DWDDM2_6D
 
 static const GUID H264={0x1b81be68,0xa0c7,0x11d3,{0xb9,0x84,0x00,0xc0,0x4f,0x2e,0x73,0xc5}},Vp9={0x463707f8,0xa1d0,0x4585,{0x87,0x6d,0x83,0xaa,0x6d,0x60,0xb8,0x9e}},NoEncrypt={0x1b81bed0,0xa0c7,0x11d3,{0xb9,0x84,0x00,0xc0,0x4f,0x2e,0x73,0xc5}};
 enum { CNone,CH264,CVp9 };static const char *const Name[]={"none","h264","vp9"};                      /* also the order of the profile list */
-enum { WNow,WFull,WSample,WCopy,WBlt,WFlush,WQuery,WPresent,WList,WCount };                          /* why a picture was collected */
+enum { WNow,WFull,WSample,WCopy,WBlt,WFlush,WQuery,WPresent,WList,WCount };                          /* reason for collecting a picture */
 typedef struct TEX { struct TEX *Next;void *Res;UINT W,H,Slices,Mips;BOOL Shared,Now; } TEX;           /* NV12 decoder textures, from CreateResource. Now = cannot be collected later */
 typedef struct VIEW { struct VIEW *Next;D3D10DDI_HRESOURCE Res;UINT Sub,W,H;BOOL Shared,Now; } VIEW;   /* lives in the runtime's private storage */
 typedef struct READ { struct READ *Next;void *View,*Res; } READ;                                       /* shader and video processor views of those textures */
@@ -63,7 +60,7 @@ typedef struct DEC { struct DEC *Next;HANDLE Dev;UINT Codec,W,H,MaxFrame,StartUs
  QUEUE Q;UINT Frames,Hidden,Reopens,Done,Damaged,Missing,InARow,WaitN[WCount];LONG64 SumUs,MaxUs,UpSumUs,UpMaxUs,WaitUs[WCount]; } DEC;
 typedef struct DEV { struct DEV *Next;void *Drv;PFND3D10DDI_RETRIEVESUBOBJECT Sub;void **Table;void *Dev[DKeep];void *Vid[sizeof(VT)/8];void *Dx[24];BOOL Offer;TEX *Tex;VIEW *Views;READ *Reads;LATE *Lates;DEC *Decs;
  void *Bound[6][128];UINT Flushes;BOOL Broken;SRWLOCK Lock; } DEV;
-static SRWLOCK DevLock=SRWLOCK_INIT;static DEV *Devs;static PFND3D10DDI_OPENADAPTER RealOpen;static D3D10_2DDI_ADAPTERFUNCS RealAdapter;static BOOL WantOurs,WantAsync;static LONG64 Freq;
+static SRWLOCK DevLock=SRWLOCK_INIT;static DEV *Devs;static PFND3D10DDI_OPENADAPTER RealOpen;static D3D10_2DDI_ADAPTERFUNCS RealAdapter;static BOOL WantAsync;static LONG64 Freq;
 static DEV *Find(void *drv){DEV *d;AcquireSRWLockShared(&DevLock);d=Devs;while(d&&d->Drv!=drv)d=d->Next;ReleaseSRWLockShared(&DevLock);return d;}
 #define V(d,i,T) ((T)(d)->Vid[i])
 #define R(d,i,T) ((T)(d)->Dev[i])
@@ -73,15 +70,6 @@ static LONG64 Now(void){LARGE_INTEGER a;QueryPerformanceCounter(&a);return a.Qua
 #define US(t) ((t)*1000000/Freq)
 
 /* --- op8venus.sys --- */
-#ifdef OP8DXV_FAKE
-static BOOL VenusThere(void){return TRUE;}
-static LONG FailAt,Damage,Decoded;                                       /* test: the n-th picture fails; every Damage-th is damaged, half way between one is missing */
-static HRESULT VenusOpen(DEC *c,UINT w,UINT h){c->W=w;c->H=h;c->MaxFrame=w*h*3/2;c->Open=TRUE;return S_OK;}
-static void VenusClose(DEC *c){c->Open=FALSE;}
-static DWORD VenusDecode(DEC *c,PIC *p,UINT size){const OP8V_DECODE *q=(const OP8V_DECODE*)p->Req;UINT y,n=p->H*3/2;uint32_t s=fake_seed(p->Req+sizeof *q,q->FrameBytes,q->ShowSlot);(void)size;(void)c;
- LONG k=InterlockedIncrement(&Decoded);if(k==FailAt)return ERROR_GEN_FAILURE;if(Damage&&k%Damage==Damage/2)return ERROR_NO_DATA_DETECTED;
- if(WantAsync)Sleep(q->FrameBytes%5);for(y=0;y<n;++y)fake_row(p->Pix+(SIZE_T)y*q->OutPitch,p->W,y,s);return Damage&&!(k%Damage)?ERROR_CRC:0;}
-#else
 static HANDLE VenusHandle(void){return CreateFileW(L"\\\\.\\Op8Venus",GENERIC_READ|GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);}
 static BOOL VenusThere(void){HANDLE h=VenusHandle();if(h==INVALID_HANDLE_VALUE)return FALSE;CloseHandle(h);return TRUE;}
 static void VenusClose(DEC *c){DWORD n;if(c->Dev){if(c->Open&&!DeviceIoControl(c->Dev,IOCTL_OP8V_CLOSE,NULL,0,NULL,0,&n,NULL))Say("venus close error %lu",GetLastError());CloseHandle(c->Dev);}c->Dev=NULL;c->Open=FALSE;}
@@ -91,9 +79,8 @@ static HRESULT VenusOpen(DEC *c,UINT w,UINT h){OP8V_OPEN q={OP8V_VERSION,c->Code
  c->Dev=d;c->W=w;c->H=h;c->MaxFrame=a.MaxFrameBytes;c->StartUs=a.StartUs;c->Open=TRUE;return S_OK;}
 static DWORD VenusDecode(DEC *c,PIC *p,UINT size){DWORD n=0;
  if(!DeviceIoControl(c->Dev,IOCTL_OP8V_DECODE,p->Req,sizeof(OP8V_DECODE)+((const OP8V_DECODE*)p->Req)->FrameBytes,p->Pix,size,&n,NULL))return GetLastError();return n==size?0:ERROR_INVALID_DATA;}
-#endif
 
-/* --- collecting pictures (v4) --- */
+/* --- collecting pictures --- */
 static void Write(DEV *d,D3D10DDI_HDEVICE h,void *tex,UINT sub,const BYTE *pix,UINT pitch,SIZE_T size){D3D10DDI_HRESOURCE r={tex};
  R(d,DUpdateUP,PFND3D11_1DDI_RESOURCEUPDATESUBRESOURCEUP)(h,r,sub,NULL,pix,pitch,(UINT)size,0);}
 static void Collect(DEV *d,D3D10DDI_HDEVICE h,DEC *c,PIC *p,UINT why){uint32_t sub;LONG64 t0=Now(),t1,t2;void *tex=q_wait(&c->Q,p,&sub);
@@ -165,7 +152,7 @@ static VOID APIENTRY HDestroyDec(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x){DEV *d
   c->Frames?c->UpSumUs/c->Frames:0,c->UpMaxUs);
  Say("%s collected (times/waitUs): now %u/%I64d full %u/%I64d sample %u/%I64d copy %u/%I64d blt %u/%I64d flush %u/%I64d query %u/%I64d present %u/%I64d list %u/%I64d",Name[c->Codec],c->WaitN[0],c->WaitUs[0],c->WaitN[1],c->WaitUs[1],c->WaitN[2],c->WaitUs[2],
   c->WaitN[3],c->WaitUs[3],c->WaitN[4],c->WaitUs[4],c->WaitN[5],c->WaitUs[5],c->WaitN[6],c->WaitUs[6],c->WaitN[7],c->WaitUs[7],c->WaitN[8],c->WaitUs[8]);DecFree(c);}
-/* v4: every decoder of this device is ours, so the decoder entries never go to the real driver */
+/* only our profiles are offered, so the decoder entries never go to the real driver */
 static HRESULT APIENTRY HExt(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x,CONST D3D11_1DDIARG_VIDEODECODEREXTENSION *p){(void)h;(void)x;(void)p;return E_INVALIDARG;}
 static HRESULT APIENTRY HGetHandle(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x,HANDLE *p){(void)h;(void)x;(void)p;return E_NOTIMPL;}
 static HRESULT APIENTRY HDown(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x,void *a,void *b,void *e,void *f){(void)h;(void)x;(void)a;(void)b;(void)e;(void)f;return E_INVALIDARG;}   /* downsampling: never offered */
@@ -204,7 +191,7 @@ static HRESULT APIENTRY HBegin(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x,CONST D3D
  if(!c||c->Failed)return E_FAIL;
  AcquireSRWLockShared(&d->Lock);w=d->Views;while(w&&w!=p->hOutputView.pDrvPrivate)w=w->Next;if(w){c->Res=w->Res;c->Sub=w->Sub;c->TexW=w->W;c->TexH=w->H;c->Shared=w->Shared;c->Now=w->Now;}ReleaseSRWLockShared(&d->Lock);
  c->Target=w!=NULL;c->Bytes=c->SliceCount=0;c->HavePp=c->HaveQm=FALSE;return w&&!p->ContentKeySize?S_OK:E_INVALIDARG;}
-/* copy [off,off+n) of a decoder buffer; the runtime has unmapped it, so map it again through the real driver */
+/* Remap the decoder staging buffer through the real driver to read submitted data. */
 static const BYTE *MapBuffer(DEV *d,D3D10DDI_HDEVICE h,D3D10DDI_HRESOURCE r){D3D10DDI_MAPPED_SUBRESOURCE m={0};R(d,DStageMap,PFND3D10DDI_RESOURCEMAP)(h,r,0,D3D10_DDI_MAP_READ,0,&m);return m.pData;}
 static void UnmapBuffer(DEV *d,D3D10DDI_HDEVICE h,D3D10DDI_HRESOURCE r){R(d,DStageUnmap,PFND3D10DDI_RESOURCEUNMAP)(h,r,0);}
 typedef struct PART { D3D10DDI_HRESOURCE R;UINT O,N;BOOL Have; } PART;
@@ -228,12 +215,12 @@ static HRESULT Submit(DEV *d,D3D10DDI_HDEVICE h,DEC *c,const PART *a){HRESULT hr
  return Submit(d,h,c,a);}
 SUBMIT(HSubmit,D3D11_1DDI_VIDEO_DECODER_BUFFER_DESC)
 SUBMIT(HSubmit2,D3DWDDM2_4DDI_VIDEO_DECODER_BUFFER_DESC)
-/* on the decoding thread: one request; the picture ends up in Pix the way the texture wants it */
+/* Run inline or on the worker. Fit the decoded picture to the target texture. */
 static int Decode(void *a,PIC *p){DEC *c=a;LONG64 t=Now();DWORD e;
  if(c->Failed)return 0;
  e=VenusDecode(c,p,p->Pitch*(p->H+p->H/2));t=US(Now()-t);
- /* Pictures that refer to something from before a seek (#133: the first ones after an open-GOP I picture) come back damaged (ERROR_CRC, the picture is there)
-    or not at all. The session goes on after both, and so does a player; only a long row of them means that nothing works any more. */
+ /* After an open-GOP seek, missing references can damage or suppress pictures.
+    Upload damaged pictures and tolerate up to 119 consecutive recoverable errors. */
  if(e==ERROR_CRC||e==ERROR_NO_DATA_DETECTED){++*(e==ERROR_CRC?&c->Damaged:&c->Missing);if(c->Damaged+c->Missing<=8)Say("%s picture %u is %s",Name[c->Codec],c->Done,e==ERROR_CRC?"damaged":"missing");
   if(++c->InARow>=120){Say("%s: %u bad pictures in a row",Name[c->Codec],c->InARow);c->Failed=TRUE;return 0;}if(e!=ERROR_CRC){++c->Done;return 0;}}
  else if(e){Say("%s decode error %lu, %u bytes, picture %u",Name[c->Codec],e,((const OP8V_DECODE*)p->Req)->FrameBytes,c->Done);c->Failed=TRUE;return 0;}
@@ -247,11 +234,12 @@ static BOOL Frame(DEV *d,D3D10DDI_HDEVICE h,DEC *c){const char *N=Name[c->Codec]
  /* what size, and does the session have to start again? */
  if(c->Codec==CVp9){VP9_HEAD f;if(!vp9_head(c->Raw,n,&f))BAD("vp9 frame %u: bad header, %u bytes",c->Frames,n);
   if(f.Key&&(f.Width!=c->W||f.Height!=c->H)&&((f.Width|f.Height)&1||!Start(c,f.Width,f.Height)))BAD("vp9 frame %u: no session for %ux%u",c->Frames,f.Width,f.Height);
-  hidden=!f.Show;if(hidden&&(slot=vp9_slot(&f))==OP8V_NO_SLOT){Say("vp9 frame %u: hidden and kept nowhere, skipped",c->Frames);++c->Frames;return TRUE;}}   /* nothing can ever refer to it */
+  hidden=!f.Show;if(hidden&&(slot=vp9_slot(&f))==OP8V_NO_SLOT){Say("vp9 frame %u: hidden and kept nowhere, skipped",c->Frames);++c->Frames;return TRUE;}}   /* no refreshed reference slot to display */
  else{const DXVA_PicParams_H264 *a=&c->Pp;const UINT w=(a->wFrameWidthInMbsMinus1+1u)*16,v=(a->wFrameHeightInMbsMinus1+1u)*16;BOOL idr;
   if(!c->HavePp||!c->SliceCount||c->Slices[0].SliceBytesInBuffer<5)BAD("h264 frame %u: parameters %d slices %u",c->Frames,c->HavePp,c->SliceCount);
   idr=(c->Raw[c->Slices[0].BSNALunitDataLocation+3]&31)==5;slack=15;
-  /* the program jumped to an I picture that is no IDR (a seek in an open-GOP file): it knows no references any more, Venus would still */
+  /* a non-IDR picture that marks no reference after a reference picture (as after a seek in an open-GOP file): the program
+     keeps no references any more, Venus would still, so start a new session */
   if((w!=c->W||v!=c->H||(!c->Fresh&&!idr&&c->PrevRef&&a->num_ref_frames&&!a->UsedForReferenceFlags))&&!Start(c,w,v))BAD("h264 frame %u: no session for %ux%u",c->Frames,w,v);}
  if(n>c->MaxFrame||c->TexW+slack<c->W||c->TexH+slack<c->H||(c->TexW|c->TexH)&1)BAD("%s frame %u: %u of %u bytes, texture %ux%u for %ux%u",N,c->Frames,n,c->MaxFrame,c->TexW,c->TexH,c->W,c->H);
  p=q_get(&c->Q);if(!p){Collect(d,h,c,q_oldest(&c->Q),WFull);p=q_get(&c->Q);}
@@ -297,7 +285,7 @@ REGION(HCopyRegion,DCopyRegion) REGION(HConvertRegion,DConvertRegion)
 static VOID APIENTRY HUpdate(D3D10DDI_HDEVICE h,D3D10DDI_HRESOURCE a,UINT s,CONST D3D10_DDI_BOX *q,CONST VOID *p,UINT r,UINT e,UINT f){DEV *d=Find(h.pDrvPrivate);Touch(d,h,a);R(d,DUpdateUP,PFND3D11_1DDI_RESOURCEUPDATESUBRESOURCEUP)(h,a,s,q,p,r,e,f);}
 static BOOL APIENTRY HFlush(D3D10DDI_HDEVICE h,UINT type,UINT flags){DEV *d=Find(h.pDrvPrivate);if(Pending(d)){if(++d->Flushes<=24)Say("flush type 0x%x flags 0x%x with pictures pending",type,flags);Use(d,h,NULL,WFlush);}return R(d,DFlush,PFND3DWDDM2_0DDI_FLUSH)(h,type,flags);}
 static VOID APIENTRY HQueryEnd(D3D10DDI_HDEVICE h,D3D10DDI_HQUERY q){DEV *d=Find(h.pDrvPrivate);Use(d,h,NULL,WQuery);R(d,DQueryEnd,PFND3D10DDI_QUERYEND)(h,q);}
-static VOID APIENTRY HCmdList(D3D10DDI_HDEVICE h,D3D11DDI_HCOMMANDLIST x){DEV *d=Find(h.pDrvPrivate);Use(d,h,Q_ANY,WList);R(d,DCmdList,PFND3D11DDI_COMMANDLISTEXECUTE)(h,x);}   /* what it reads was set on another context */
+static VOID APIENTRY HCmdList(D3D10DDI_HDEVICE h,D3D11DDI_HCOMMANDLIST x){DEV *d=Find(h.pDrvPrivate);Use(d,h,Q_ANY,WList);R(d,DCmdList,PFND3D11DDI_COMMANDLISTEXECUTE)(h,x);}   /* the recording context selects the resources */
 static VOID APIENTRY HCreateSrv(D3D10DDI_HDEVICE h,CONST D3DWDDM2_0DDIARG_CREATESHADERRESOURCEVIEW *p,D3D10DDI_HSHADERRESOURCEVIEW v,D3D10DDI_HRTSHADERRESOURCEVIEW r){DEV *d=Find(h.pDrvPrivate);
  R(d,DCreateSrv,PFND3DWDDM2_0DDI_CREATESHADERRESOURCEVIEW)(h,p,v,r);NewRead(d,v.pDrvPrivate,p->hDrvResource.pDrvPrivate);}
 static VOID APIENTRY HDestroySrv(D3D10DDI_HDEVICE h,D3D10DDI_HSHADERRESOURCEVIEW v){DEV *d=Find(h.pDrvPrivate);OldRead(d,v.pDrvPrivate);R(d,DDestroySrv,PFND3D10DDI_DESTROYSHADERRESOURCEVIEW)(h,v);}
@@ -341,24 +329,16 @@ static HRESULT APIENTRY HSub(D3D10DDI_HDEVICE h,UINT32 id,SIZE_T inSize,void *in
   return hr;}
  return d->Sub(h,id,inSize,in,outSize,out);}
 static HRESULT APIENTRY HCreateDevice(D3D10DDI_HADAPTER a,D3D10DDIARG_CREATEDEVICE *c){
- HRESULT hr;DEV *d=(c->Interface>>16)==D3D11_DDI_MAJOR_VERSION&&(c->Interface&0xFFFF)>=D3DWDDM2_4_DDI_MINOR_VERSION&&WantOurs&&VenusThere()?Alloc(sizeof *d):NULL;
- hr=RealAdapter.pfnCreateDevice(a,c);Say("device interface 0x%x -> 0x%lx, vp9 %s",c->Interface,hr,d?"possible":"not possible: untouched");   /* "vp9" here = our decoder; the trial scripts look for it */
- if(!d||FAILED(hr)||!c->ppfnRetrieveSubObject||!*c->ppfnRetrieveSubObject){Free(d);return hr;}       /* older interfaces: no VP9, untouched */
+ HRESULT hr;DEV *d=(c->Interface>>16)==D3D11_DDI_MAJOR_VERSION&&(c->Interface&0xFFFF)>=D3DWDDM2_4_DDI_MINOR_VERSION&&VenusThere()?Alloc(sizeof *d):NULL;
+ hr=RealAdapter.pfnCreateDevice(a,c);Say("device interface 0x%x -> 0x%lx, vp9 %s",c->Interface,hr,d?"possible":"not possible: untouched");
+ if(!d||FAILED(hr)||!c->ppfnRetrieveSubObject||!*c->ppfnRetrieveSubObject){Free(d);return hr;}       /* leave the device table alone without a subobject callback or decoder access */
  InitializeSRWLock(&d->Lock);d->Drv=c->hDrvDevice.pDrvPrivate;d->Sub=*c->ppfnRetrieveSubObject;*c->ppfnRetrieveSubObject=HSub;HookDevice(d,(void**)c->p11_1DeviceFuncs);
  if(WantAsync)HookDxgi(d,(void**)c->DXGIBaseDDI.pDXGIDDIBaseFunctions6_1);
  AcquireSRWLockExclusive(&DevLock);d->Next=Devs;Devs=d;ReleaseSRWLockExclusive(&DevLock);return hr;}
 /* --- settings --- */
 static HINSTANCE Me;
-#ifdef OP8DXV_TEST
-static BOOL Setting(const WCHAR *name,WCHAR *p,DWORD n){DWORD k=GetEnvironmentVariableW(name[0]==L'L'?L"OP8DXV_LOG":L"OP8DXV_REAL",p,n);return k&&k<n;}
-static BOOL EnvOne(const WCHAR *n){WCHAR p[4];return GetEnvironmentVariableW(n,p,4)==1&&p[0]==L'1';}
-static BOOL OursWanted(void){return EnvOne(L"OP8DXV_VP9");}
-static BOOL AsyncWanted(void){return EnvOne(L"OP8DXV_ASYNC");}
-#else
 static BOOL Setting(const WCHAR *name,WCHAR *p,DWORD n){DWORD k=n*sizeof *p;return RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OP8\\Dxv",name,RRF_RT_REG_SZ,NULL,p,&k)==ERROR_SUCCESS&&p[0];}
-static BOOL OursWanted(void){return TRUE;}
 static BOOL AsyncWanted(void){DWORD v=0,k=sizeof v;return RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OP8\\Dxv",L"Async",RRF_RT_REG_DWORD,NULL,&v,&k)==ERROR_SUCCESS&&v==1;}
-#endif
 static BOOL BesideUs(WCHAR *p,DWORD n){static const WCHAR f[]=L"qcdx11arm64xum8250.dll";DWORD k=GetModuleFileNameW(Me,p,n);if(!k||k>=n)return FALSE;
  while(k&&p[k-1]!=L'\\')--k;if(k+ARRAYSIZE(f)>n)return FALSE;memcpy(p+k,f,sizeof f);return TRUE;}
 __declspec(dllexport) HRESULT APIENTRY OpenAdapter10_2(D3D10DDIARG_OPENADAPTER *o){
@@ -366,10 +346,7 @@ __declspec(dllexport) HRESULT APIENTRY OpenAdapter10_2(D3D10DDIARG_OPENADAPTER *
  if(InitOnceBeginInitialize(&once,0,&pending,NULL)&&pending){
   static WCHAR p[1024];LARGE_INTEGER f;HMODULE m=NULL;QueryPerformanceFrequency(&f);Freq=f.QuadPart;
   if(Setting(L"Log",p,1024))RtOut=CreateFileW(p,FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_ALWAYS,0,NULL);
-  WantOurs=OursWanted();WantAsync=AsyncWanted();
-#ifdef OP8DXV_FAKE
-  {WCHAR n[8];DWORD k=GetEnvironmentVariableW(L"OP8DXV_FAIL",n,8),i;for(i=0;i<k&&k<8;++i)FailAt=FailAt*10+(n[i]-L'0');k=GetEnvironmentVariableW(L"OP8DXV_DAMAGE",n,8);for(i=0;i<k&&k<8;++i)Damage=Damage*10+(n[i]-L'0');}
-#endif
+  WantAsync=AsyncWanted();
   if(Setting(L"RealDriver",p,1024)||BesideUs(p,1024))m=LoadLibraryExW(p,NULL,LOAD_WITH_ALTERED_SEARCH_PATH);
   Say("pid %lu real driver %p error %lu",GetCurrentProcessId(),m,m?0:GetLastError());if(m)RealOpen=(PFND3D10DDI_OPENADAPTER)GetProcAddress(m,"OpenAdapter10_2");
   InitOnceComplete(&once,0,NULL);

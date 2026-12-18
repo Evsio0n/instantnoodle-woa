@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: APSL-2.0
- * From instantnoodle-xnu, xnu/files/bsd/dev/slpi_config_manifest.h; see ../NOTICE.md and ../../adsp/LICENSE-APSL-2.0.txt. */
-/* Generated from registry-bundle-manifest.json. */
-#define SSC_PACK_SIZE 315976u
-static const uint8_t ssc_pack_sha[32]={0x4,0x50,0x32,0x8d,0x17,0x8b,0x34,0x13,0x9e,0xa3,0xc3,0x7e,0x56,0x11,0xa4,0x56,0x4b,0x16,0x25,0x7e,0x36,0xb9,0x13,0x9d,0xc2,0x7f,0xb4,0xe5,0x44,0xf2,0xff,0xee};
+ * From instantnoodle-xnu, xnu/files/bsd/dev/slpi_config_manifest.h.
+ * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSE-APSL-2.0.txt. */
+/* Read-only pack offsets from registry-bundle-manifest.json. Included only by slpi_apps_std.c. */
 static const struct ssc_entry ssc_entries[]={
     {"/odm/etc/sensor/config/kona_ak991x_0.json", 0u, 5455u},
     {"/odm/etc/sensor/config/kona_bmi26x_0.json", 5455u, 6267u},

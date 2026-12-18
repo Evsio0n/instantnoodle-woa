@@ -1,27 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* op8vd4 HFI queues (layout and initialisation as in the earlier op8vd3 probe, name "op8vd4").
-
-   The D3 QUEUE_BAD (#1676): after SYS_INIT_DONE (798 words) the message queue write index was 834, i.e. the
-   36-word (144-byte) SYS_PROPERTY_INFO image-version reply (hdr 8 + num_properties 4 + property 4 + 128-byte
-   string, hfi_msgs.h:113-118, VER_STR_SZ 128) was published but our receive returned non-Ok on the poll ~1 ms
-   after GET_PROPERTY, and Wait() treated that as fatal and stopped polling. The vd3 receive was stricter than
-   Linux in four ways that can all fire on a packet whose write index is visible before its payload:
-     - it required status == 1 and q_size == ring size (Linux checks neither; it bounds q_size only),
-     - size % 4 != 0 or size < 8 -> Invalid (Linux: dwords = size >> 2; dwords == 0 -> -EINVAL, nothing consumed),
-     - size / 4 > used words -> Invalid (Linux has no such check),
-     - any non-Ok was fatal (Linux simply retries on the next interrupt: venus_isr_thread, hfi_venus.c:1090-1130).
-   vd4 mirrors venus_read_queue (hfi_venus.c:239-342):
-     q_size > IFACEQ_QUEUE_SIZE/4 -> Invalid (:262-263); rd == wr -> rx_req = recv_request, Empty (:278-284);
-     rd_ptr outside the ring -> Invalid (:286-290); dwords = *rd_ptr >> 2, 0 -> NotReady (:292-294);
-     dwords*4 <= 12 KiB && rd <= q_size -> copy with wrap, then (pkt->size >> 2) != dwords -> NotReady (:297-310);
-     otherwise drop: read = write_idx, Dropped (-EBADMSG, :311-315); then read_idx = new, rx_req = (rd != wr) ? 0 :
-     recv_request, tx_req reported (:317-337).
-   One conservative extra: a packet that runs past the published write index is NotReady (not consumed) instead of
-   being copied from stale ring words. NotReady never consumes, so the caller retries; op8vd4 declares the queue
-   bad only if the same read index stays NotReady for 100 ms.
-
-   The fence is "dsb sy" in kernel mode: the arena is a write-combined (Normal non-cacheable) mapping read by a
-   non-coherent device (rmb/wmb/mb in Linux). */
+/* Command, message and debug rings for a non-coherent device. No MMIO here.
+   Follow venus_read_queue (hfi_venus.c:239-342), also treating a packet
+   beyond the published write index as NotReady. The reader retries without
+   advancing. Oversize packets drop the pending data up to the write index. */
 #include "hfi_queue.h"
 #ifdef _KERNEL_MODE
 #include <ntddk.h>

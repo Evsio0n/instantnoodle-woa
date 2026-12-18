@@ -1,30 +1,47 @@
 # IN2010 Windows audio DSP backend
 
-op8adsp implements the board-specific half of the [WaveRT render and capture endpoints](../windows-audio/). It boots the phone's signed ADSP image with Qualcomm PAS ID 1, opens the LPASS GLINK channel apr_audio_svc and exchanges APR messages with the AFE, ADM and ASM services. The Windows development backend drove the TFA9874 pair on tertiary MI2S at 48 kHz and received main-microphone PCM through the SoundWire/DMIC capture path. The Windows port's source and its upstream licenses are documented in [NOTICE.md](NOTICE.md).
+`op8adsp` boots the OnePlus 8 audio DSP and serves the [op8audio WaveRT endpoints](../windows-audio/) through `\Callback\Op8Audio`. It supports one stereo speaker stream and one mono main-microphone stream, both at 48 kHz with 16-bit PCM. There is no user-mode control interface, file recorder or USB-C audio path.
 
-This is the version the development phone runs every day (since 2026-12-11 with the firmware at EL2).
+## Board and service configuration
+
+- Set `Start=3` and `Mode=3` (DWORD) under `HKLM\SYSTEM\CurrentControlSet\Services\op8adsp`. No other settings are needed. [op8qrtr](../qrtr/) loads the driver after the op8slpi handoff. Missing or different `Mode` values leave the driver loaded without starting the worker.
+- Reserve the ADSP range `[0x91B00000, 0x94000000)` and SMEM range `[0x80900000, 0x80B00000)` in firmware. The loader checks for overlap with Windows RAM and requires a cold APSS–ADSP partition. Unload leaves the DSP, votes and mappings in place. Reboot before starting it again.
+- Supply the phone's own `adsp.mdt`, matching `adsp.bNN` files and `tfa98xx.cnt` in `C:\op8\adsp\`. Restrict writes to administrators. The loader checks segment bounds and calls TrustZone PAS 1 for authentication. The amplifier parser checks container size, magic and descriptor bounds. It does **not** verify a CRC or signature. The reference IN2010 container is 3861 bytes, SHA-256 `567c65a3cbd8fd5c824cbe1490fdb5ba3f31261681d23ff9c7031831470ee4ed`.
+- Coordinate access to RPMh TCS 2, shared memory, clocks, SE15, amplifier reset pins and codec registers. Do not run an amplifier probe alongside this driver.
+
+## Boot and streaming
+
+1. The worker connects to the shared QRTR directory, votes for power, loads the firmware and publishes SMP2P. Only after PAS authentication succeeds can the Q6 come out of reset.
+2. With a valid QHE2 table reporting EL2, the driver checks the firmware's SMMU route for SID `0x1800`, arms or joins the APSS watchdog and performs the LPASS start sequence. For audio DMA it checks the firmware route for SID `0x1801` without writing SMMU registers. See [Op8Pkg](../../edk2/Op8Pkg/README.md). At EL1 the Qualcomm hypervisor releases the Q6 and the driver assigns the audio route under the shared SMMU event.
+3. After SMP2P READY the worker polls the LPASS GLINK FIFOs for `apr_audio_svc` and `IPCRTR`. APR readiness allows it to serve [playback and capture requests](../windows-audio/op8audio_shared.h). If APR setup fails after READY, the worker observes SMP2P for up to one minute before exiting.
+4. On a cold playback start the driver enables tertiary MI2S, routes DMA, prepares both TFA9874 amplifiers, opens ASM session 1 and queues six 240-frame periods before enabling the amplifiers. The guard applies a 200 Hz high-pass filter, power limits, a −3 dBFS peak limiter and fade-in with no extra input gain. After STOP the worker feeds silence for three seconds before powering down. The amplifier configuration survives this hold and power-down.
+5. Capture requests enable TX clocks and SoundWire, configure WCD938x microphone bias and route the digital microphone through decimator 2 at +12 dB. ASM session 2 supplies eight 960-frame periods. The worker copies completed periods to the WaveRT buffer and requeues them in order.
+
+The digital guard has no temperature or excursion feedback. Calibrated loudness and simultaneous playback and recording still need board verification.
+
+## Diagnostics
+
+`C:\op8\op8adsp.log` contains the boot stages and stream diagnostics. The EL2 path also writes `C:\op8\op8adsp-el2.log`. The watchdog thread writes `C:\op8\op8adsp-wd.log`. When available, the OP8H marker at offset `0xC000` holds the beginning of the log. The driver does not read registry commands. Only the WaveRT callback controls streaming.
+
+| Service values | Meaning |
+| --- | --- |
+| `Stage`, `Err`, `AdspState` | Boot progress, error and SMP2P state. Stage 18 marks PAS authentication and 19 marks READY. |
+| `QheCurrentEl`, `El2Path`, `El2Step`, `WdOwner` | Firmware level, release path, last release step and watchdog role (1 armed, 2 joined). |
+| `AprState`, `AprResponses`, `FwkMajor`, `FwkMinor`, `FwkServices` | Stages 20–27 cover GLINK and APR. Stage 26 marks a ready response and 27 a framework version response. |
+| `QrtrConnectStatus`, `QrtrDirectoryV1`, `ServeMs` | QRTR connection status, binary edge snapshot and worker heartbeat. |
+| `AudioRouteWhy`, `AudioSlot`, `AudioBank` | EL2 verification result (zero means present), stream slot and bank. |
+| `RingRuns`, `RingPeriods`, `RingStartMs`, `RingErr`, `Underflows` | Playback runs, periods, start time, failure step and underruns. Step 5 indicates amplifier start failure. |
+| `ActBclk`, `ActWs`, `ActData` | Pin transitions sampled only if the worker leaves the audio loop before its first playback attempt. |
+| `GuardLeastGain`, `GuardLimited` | Minimum gain chosen by the power limiter in Q16 and peak-limited frames, reported on cool-down. |
+| `MicRuns`, `MicStartMs`, `MicErr`, `MicReads`, `MicErrors` | Capture runs, start time, failure step, completed reads and read errors. |
 
 ## Build
 
+From the repository root, run the following with the [driver toolchain](../README.md#构建).
+
 ```sh
-python3 ../build.py --wdk "/path/to/Windows Kits/10" op8adsp
+python3 driver/build.py --wdk "/path/to/Windows Kits/10" --check op8adsp
+python3 driver/build.py --wdk "/path/to/Windows Kits/10" op8adsp
 ```
 
-See [../README.md](../README.md#构建) for the toolchain. Signing and installation are up to the integrator.
-
-## Board contract
-
-- This is a legacy, single-owner board driver. UEFI must reserve the ADSP range 0x91B00000–0x94000000 (exclusive end) and the matching SMEM area. RPMh slots, clocks, shared memory, SE15 and the codec registers must not be used by another driver at the same time. The code checks the board firmware tag and refuses to start the DSP when its range overlaps Windows RAM. Do not run the separate amplifier probe during playback.
-- Put your own phone's `adsp.mdt`, the `adsp.bNN` segments and `tfa98xx.cnt` in `C:\op8\adsp\`. The directory must be writable by administrators only. The loader bounds the ELF32 segments to the reserved region, and TrustZone authenticates the image (PAS 1). The speaker container seen on IN2010 is 3861 bytes, SHA-256 `567c65a3cbd8fd5c824cbe1490fdb5ba3f31261681d23ff9c7031831470ee4ed`; size, magic and CRC are checked before it is parsed.
-- `Mode` (DWORD in the service key): 0 or missing does nothing, 1 starts the ADSP, 2 also opens APR, 3 also serves the WaveRT endpoints. The daily system uses 3, and [op8qrtr](../qrtr/) loads the driver.
-- With the firmware at EL2 nobody else releases the ADSP from reset after TrustZone's authentication, so the driver does it (`adsp.inc` El2Start) with the APSS watchdog armed, and only after authentication succeeded. The SMMU route of the audio stream 0x1801 comes from the firmware ([Op8Pkg](../../edk2/Op8Pkg/README.md), `QHEE_EL2_DSP_STREAMS`); the driver checks it and writes no SMMU register. At EL1 the driver sets up that route itself.
-- The WaveRT side uses one shared block per direction ([op8audio_shared.h](../windows-audio/op8audio_shared.h)), at most one stream per direction. There is no device-control interface for user space.
-- The digital guard limits transient peaks and signal power. The vendor's excursion and thermal protection and a calibrated loudness limit are not integrated.
-
-Up to commit `16380a1` this directory held a variant that took a Windows DMA adapter from the [audio DMA owner](../audio-dma/). It never ran on the phone; its client code is now in that directory.
-
-## Verification
-
-Two Windows speaker runs with both amplifiers active completed 1174 and 1164 writes with zero write errors and zero underflows. A six-second Windows microphone recording gave 576000 PCM bytes at 48 kHz, mono S16, peak 501, RMS 118, 317 DSP reads and no read error. At EL2 the DSP is ready about 19 ms after its start, and playback is free of errors (2026-12-11).
-
-Recording while playing, level calibration and USB-C audio still need their own checks.
+The build selects `OP8_QRTR_EDGE=QrAdsp`. The second command produces an unsigned driver. See [NOTICE.md](NOTICE.md) for source provenance and licensing.

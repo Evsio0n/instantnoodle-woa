@@ -1,19 +1,33 @@
 # IN2010 touch and buttons
 
+[build.py](../build.py) builds two KMDF drivers here, `Sy771` and `PonWake`. Neither reads driver-specific registry settings.
+
 ## SY771 touch
 
-The touch KMDF driver uses the Windows Virtual HID Framework. It checks the three translated resources from ACPI OPN0771, reads the Samsung controller and reports contacts in native portrait coordinates. Board firmware must initialize the touch controller and leave its GPIO36/37 two-wire interface with a single owner. Sy771.asl lists those pins and the GPIO39 event input.
+Firmware must initialize the controller and leave GPIO36/37 exclusively to the driver. [Sy771.asl](touch/Sy771.asl) describes these pins and the active-low GPIO39 event line for `ACPI\OPN0771`. [Sy771.c](touch/Sy771.c) checks the three memory resources and the controller ID. In D0 a one-shot timer polls again 8 ms after each poll finishes. A poll reads events when the line is low or every 32nd poll.
 
-Build with Visual Studio 2022, ARM64 tools and the Windows SDK/WDK. The original ABI uses KMDF 1.15 and VhfKm.lib:
+The VHF descriptor in [report.c](touch/report.c) matches the packed frame in [report.h](touch/report.h). It supports up to ten contacts in portrait coordinates (1080 × 2400). D0 exit stops polling, attempts to release the contacts and releases the bus.
+
+Build with Visual Studio 2022, ARM64 tools, the Windows SDK/WDK, KMDF 1.15 and VhfKm.lib.
 
 ```cmd
 cd touch
 msbuild Sy771.vcxproj /p:Configuration=Release /p:Platform=ARM64
 ```
 
-Sy771.inf is the parent package; Op8Vhf.inf is a separate optional child binding used by the development image where the inbox VHF child binding was unavailable. Windows supplies vhf and mshidkmdf. Catalogs and distribution signing are performed by the packager. Compile Sy771.asl with iASL for firmware integration. Validate a real down/move/up sequence, coordinate orientation, multiple contacts and D0 exit/entry.
+`Sy771.inf` installs the parent. `Op8Vhf.inf` is an optional binding for the VHF child when the inbox binding is unavailable. Windows supplies vhf and mshidkmdf. Compile `Sy771.asl` with iASL for firmware integration.
 
-## Volume and power buttons
+## Power-key wake
+
+[PonWake.c](power-key/PonWake.c) expects `ACPI\OPN0B09` with the PM8150 PON channel at `0x0c6d0000` and raw interrupt 513. The matching SSDT is outside this directory. The driver handles releases at passive level. When the display has been off for more than one second, a release signals user activity and requests the display. It does not send a keyboard event.
+
+The device key holds `PonWakePhase`, `PonWakeStatus` and `PonWakeIrqFlags`. The service `Parameters` key holds release, display and wake counts and `SxWakeStatus`. Failure to set Sx wake policy does not fail device addition.
+
+Build from the repository root with `python3 driver/build.py --wdk "$WDK" PonWake`.
+
+## Optional Windows button service
+
+[BoardKeys.c](buttons/BoardKeys.c) implements the `OP8BoardKeys` user-mode service. It is outside `build.py` and is absent from the daily phone. It polls WMI, debounces key states and sends volume transitions through the GPIO button interface. It writes `C:\Program Files\OP8Board\buttons.state` for an optional `--desktop` process that uses `SendInput` when the native interface is unavailable. Create the directory with administrator-only write access and configure the service separately. The AML handles power-button release notifications.
 
 BoardKeys.asl publishes the PNP0C0C power button and a board WMI query. The three source windows are PMIC Arbiter **observer** windows resolved by the firmware for the power button and the two volume inputs. Observer addresses must be resolved against the running firmware on the target board. The example include uses an enable mask of zero for offline compilation.
 
@@ -26,12 +40,4 @@ cl /nologo /std:c17 /W4 /O2 BoardKeys.c /link advapi32.lib setupapi.lib user32.l
 
 For integration supply the validated windows for PON (PPID 0x008), volume up (0x0c5) and volume down (0x0c6), plus their validated bit mask (bit 0 power, bit 1 up, bit 2 down). The parent SPMI namespace must support the board WMI provider. Merge its _WDG if it already contains WMI blocks. Preserve the existing board pull and polarity settings.
 
-BoardKeys.exe runs under the service name OP8BoardKeys and publishes transient key state under the existing protected Program Files/OP8Board directory. The native GPIO button interface is preferred. The optional interactive `--desktop` mode handles volume transitions when the native interface is unavailable. The AML notifies Windows on debounced power release; the Windows power policy decides the action. Packaging must create the service directory with administrator-only write access and configure the service separately. Check both volume transitions and a single short power-button release; wake from deep sleep is a separate test.
-
-## Waking with the power key
-
-`power-key/PonWake.c` (ACPI OPN0B09) is the KMDF driver that lets a short press of the power key wake the phone from Modern Standby. It owns the PM8150 power-key channel of the SPMI arbiter while the device is started. A key release more than one second after the display went off is reported to Windows as user activity. Key and display events are counted in its parameters key. The ACPI device must publish the interrupt only after the firmware has checked the route; that table is not included here.
-
-Build it with `python3 driver/build.py --wdk … PonWake`.
-
-Original board implementations, MIT. The input service is trimmed to its key paths. This bundle does not contain the independent S6SY761 donor driver or Windows inbox binaries. [Microsoft VHF documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-)
+MIT. [Microsoft VHF documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/virtual-hid-framework--vhf-)

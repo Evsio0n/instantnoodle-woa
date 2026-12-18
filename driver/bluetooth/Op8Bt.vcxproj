@@ -15,6 +15,6 @@
     <ClCompile><LanguageStandard_C>stdc17</LanguageStandard_C><CompileAs>CompileAsC</CompileAs><TreatWarningAsError>false</TreatWarningAsError></ClCompile>
     <Link><AdditionalDependencies>%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
-  <ItemGroup><ClCompile Include="Op8Bt.c" /></ItemGroup>
+  <ItemGroup><ClCompile Include="Op8Bt.c" /><ClCompile Include="Handshake.c" /><ClInclude Include="Handshake.h" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

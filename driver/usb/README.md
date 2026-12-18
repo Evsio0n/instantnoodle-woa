@@ -1,20 +1,31 @@
 # op8usb
 
-USB 主机模式（OTG）需要的板级部分。每次启动服务时按 `Mode` 做一件事：
+op8usb 为一加 8 IN2010 启动 USB 主机准备 SMMU 路由和 Type-C 端口。Windows 的 USB 角色切换驱动（URS）管理 DWC3 控制器，PM8150B 的 Type-C 硬件负责 VBUS 供电。op8usb 不读写 DWC3 寄存器，也不直接开关 VBUS。
 
-| Mode | 作用 |
+**EL2 下的路由**
+
+固件在 EL2 下已经为 stream 0 建了路由（开发机上 `SmmuHit` 为 108），所以日用系统的 Mode 2 只是确认这一项，不写 SMMU。驱动只检查前 128 个流匹配组；若匹配项在更后面，Mode 2 会当作没有路由，再尝试新建，而在多于 128 组的 SMMU 上新建会被拒绝（`Err=4`）。
+
+## 开机顺序
+
+`op8usb` 是手动启动的传统驱动服务（`Start=3`）。计划任务 `OP8UsbStart` 通过 [usb-start.ps1](usb-start.ps1) 分两次加载驱动，每次加载只执行一个操作。
+
+1. 脚本等待 URS 就绪，在与 DSP 共用的锁内启动 **Mode 2**。已有条目覆盖 stream 0 时沿用该条目。否则，驱动在电源和时钟就绪时尝试分配空闲槽，从 62 到 57 依次查找空闲的 context bank，为该流设置旁路。脚本读取 `Err` 和 `Routed`，只有 `Routed=1` 才继续。
+2. 脚本重启 URS 切到主机模式，等待主机控制器和根集线器出现，调整空闲电源设置。控制器随时可能发起 DMA，因此停止服务时仍保留路由。
+3. 脚本停止服务，清除 `Routed`，再以 **Mode 6** 启动。驱动通过 SPMI 配置 PM8150B，暂停 Type-C 状态机 50 毫秒后按设定重启，最多等待 3 秒来观察接入状态。脚本读取 `Err` 后停止服务。日用系统有 `C:\op8\nodp`，跳过独立的 DisplayPort 服务 `op8pdk`。
+
+## 注册表与日志
+
+[op8usb.c](op8usb.c) 从 `HKLM\SYSTEM\CurrentControlSet\Services\op8usb` 读取 DWORD，并把结果写回同一项。
+
+| 值 | 含义 |
 | --- | --- |
-| 0、3、9 | 只读检查：时钟与控制器；PMIC 的 Type-C 与供电；先前的记录 |
-| 1 | 主机启动自测，结束后全部还原 |
-| 2 | 为控制器（stream 0）建立 SMMU 路由，可重复执行 |
-| 4、5 | 由寄存器打开、关闭 VBUS。在这块板子上供电会掉，改用 Mode 7 |
-| 6 | Type-C 双角色 |
-| 7 | 由 PMIC 的 Type-C 硬件供电 |
-| 8 | 监看 SMMU 故障，直到服务停止 |
+| `Mode` | 脚本写入 2 或 6。缺少此值或值不受支持时，驱动拒绝加载 |
+| `TypecMode` | Mode 6 使用低 5 位设置 `MODE_CFG`，默认 `0x10`，双角色、优先受电（Try.SNK） |
+| `VconnHw` | 默认 0，由软件控制并关闭 VCONN。设为 1 时交给 Type-C 硬件控制 |
+| `Routed` | 仅 Mode 2 写入。1 表示已有匹配项或已执行路由写入，0 表示失败 |
+| `Err` | 0 表示操作返回成功。Mode 2 的 11 表示电源或时钟检查未通过，4 表示路由创建失败。Mode 6 的 30 表示缺少可写通道，31 和 32 分别表示停用和重新设置 `MODE_CFG` 时写入或回读失败 |
 
-`usb-start.ps1` 是日用系统开机时执行的脚本。顺序很重要：先有 SMMU 路由，才能切到主机模式；路由建好后不再撤掉。
+两种模式都记录 GCC 和 SMMU 状态。新建路由时另写 `UsbSlot` 和 `UsbBank`。Mode 6 还记录 `TcMisc`、`TcSrc` 和 `OtgCmd`。即使没有设备接入，Mode 6 也能返回 0。
 
-## 现状
-
-- **EL1**：U 盘可以枚举和读取（2026-12-02）。
-- **EL2（目前的日用系统）**：不可用。Mode 2 在 EL2 下拒绝建立路由（`Err=4`），脚本随即停止，USB 主机、OTG 和 DisplayPort 都没有启动。需要改由固件建立这条路由，尚未完成。
+每次加载都会尝试覆盖 `C:\op8\op8usb.log`。若能映射 ACPI `OP8H` 指向的 UEFI 标记区，驱动也会从偏移 `0xF000` 处重写 `OP8USB01` 日志。Mode 6 会覆盖 Mode 2 的日志。

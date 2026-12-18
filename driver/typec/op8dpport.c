@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* IN2010 Type-C port-0 connector provider. No hardware register ownership. */
+/* ROOT\OP8DPPORT has no hardware registers and does not negotiate PD.
+ * Queue port-0 callback events for passive delivery to qcdx and write
+ * Op8DpSnapshotV1 under the device key. The ACPI keeper sends no such events. */
 #include <ntifs.h>
 #include <wdf.h>
 #include "portbus.h"
@@ -67,8 +69,7 @@ static VOID ReceiveState(PVOID context, PVOID argument1, PVOID argument2)
     InterlockedIncrement(&port->Received);
     if (port->Count==EVENT_CAPACITY) {
         InterlockedIncrement(&port->Overflow);
-        /* A lost edge requires a disconnect and a fresh snapshot. The resync
-           never replays IRQ. Drop this overrun's event together with stale ones. */
+        /* Drop the stale queue and the new event. Deliver idle before requesting a fresh snapshot. */
         port->Head=0;
         port->Pending[0]=0;
         port->Count=1;
@@ -205,6 +206,7 @@ static EVT_WDF_DEVICE_FILE_CREATE OpenFile;
 static VOID OpenFile(WDFDEVICE device,WDFREQUEST req,WDFFILEOBJECT file)
 {
     UNREFERENCED_PARAMETER(device); UNREFERENCED_PARAMETER(file);
+    /* Kernel clients open the interface to query it. There is no per-file state. */
     WdfRequestComplete(req,WdfRequestGetRequestorMode(req)==KernelMode?STATUS_SUCCESS:STATUS_ACCESS_DENIED);
 }
 

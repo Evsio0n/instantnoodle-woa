@@ -1,15 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* op8sens.sys -- OnePlus 8 (IN2010) sensors for Windows through the Virtual HID Framework.
-
-   A KMDF function driver for a root-enumerated device (ROOT\OP8SENS, vhf.sys as lower filter). It creates one VHF
-   HID device whose report descriptor (descriptor.h) is a HID sensor collection laid out like the samples in Microsoft's
-   "HID Sensors Usages" white paper. The in-box HID sensor class driver
-   (sensorshidclassdriver.inf) turns each sensor of the collection into a Windows sensor.
-
-   Accelerometer, ambient light, gyroscope and proximity (report IDs 1 to 4); the samples come from op8slpi.sys through a
-   kernel callback (op8sample.h). Feature reports (connection type,
-   reporting/power/sensor state, report interval, change sensitivity, max/min) are served from a per-sensor state that
-   SET_FEATURE updates. Input reports go out every 100 ms and on GET_INPUT_REPORT. */
+/* No direct sensor access or magnetometer reports. On ROOT\OP8SENS, convert
+   op8slpi samples from \Callback\Op8Sensors to VHF reports for acceleration,
+   light, rotation rate and proximity. HID features control local reporting.
+   The service key holds diagnostics only. */
 #include <ntddk.h>
 #include <wdf.h>
 #include <vhf.h>
@@ -17,9 +10,9 @@
 /* selector values: 1-based position in the descriptor's selector list (white paper, "HID Selectors") */
 enum { SEL_CONN_INTEGRATED = 1 };
 enum { SEL_REPORT_NO_EVENTS = 1, SEL_REPORT_ALL_EVENTS = 2 };
-enum { SEL_POWER_UNDEFINED = 1, SEL_POWER_D0 = 2 };
-enum { SEL_STATE_UNKNOWN = 1, SEL_STATE_READY = 2, SEL_STATE_NO_DATA = 4, SEL_STATE_INITIALIZING = 5 };
-enum { SEL_EVENT_UNKNOWN = 1, SEL_EVENT_STATE_CHANGED = 2, SEL_EVENT_PROPERTY_CHANGED = 3, SEL_EVENT_DATA_UPDATED = 4,
+enum { SEL_POWER_D0 = 2 };
+enum { SEL_STATE_READY = 2, SEL_STATE_INITIALIZING = 5 };
+enum { SEL_EVENT_STATE_CHANGED = 2, SEL_EVENT_DATA_UPDATED = 4,
        SEL_EVENT_POLL_RESPONSE = 5 };
 
 #include "descriptor.h"
@@ -88,6 +81,7 @@ static VOID EvtSetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
     KeAcquireSpinLock(&c->lock, &irql);
     if (s && p->reportBufferLen >= sizeof(FEATURE)) {
         const FEATURE *f = (const FEATURE *)p->reportBuffer;
+        /* Power and sensitivity are read back locally. No commands go to op8slpi. */
         s->f.reporting = f->reporting; s->f.power = f->power; s->f.interval = f->interval; s->f.sens = f->sens;
     } else st = STATUS_INVALID_PARAMETER;
     KeReleaseSpinLock(&c->lock, irql);
@@ -144,7 +138,7 @@ static VOID OnSample(PVOID ctx, PVOID a1, PVOID a2)
     }
 }
 
-/* every 20 ms: send each sensor's latest report when it changed and its report interval has passed */
+/* Every 20 ms, check for pending samples. Zero interval selects the 100 ms default. */
 static VOID EvtTick(WDFTIMER t)
 {
     DEVCTX *c = Ctx(WdfTimerGetParentObject(t));
@@ -214,6 +208,7 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
     OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, &cbn, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);   /* the name must outlive the handle ExCreateCallback closes */
     NTSTATUS cs = ExCreateCallback(&c->cb, &oa, TRUE, TRUE);
     if (NT_SUCCESS(cs)) c->cbReg = ExRegisterCallback(c->cb, OnSample, c);
+    /* Allow enumeration without a sample source. Input stays initializing until the first sample. */
     Put(L"Callback", (ULONG)cs | (c->cbReg ? 0 : 1u << 31));
     WDF_TIMER_CONFIG tc; WDF_TIMER_CONFIG_INIT_PERIODIC(&tc, EvtTick, 20);
     WDF_OBJECT_ATTRIBUTES ta; WDF_OBJECT_ATTRIBUTES_INIT(&ta); ta.ParentObject = d;

@@ -1,0 +1,34 @@
+# op8dxv.dll
+
+D3D11 用户态解码层，使用 WDDM 2.4 视频函数表。ARM64X DLL 同时包含 ARM64 和 ARM64EC 代码，供原生 ARM64 和模拟 x64 程序加载。只提供逐行 8 位 4:2:0 H.264 和 VP9 profile 0，输出 NV12。不支持加密视频、解码器降采样、HEVC、AV1、D3D12 视频或 32 位 x86。安装与编译见[上级说明](../README.md)。
+
+## 配置
+
+默认与高通驱动放在同一目录，无需设置注册表。可选值位于 `HKLM\SOFTWARE\OP8\Dxv`，在进程首次调用 `OpenAdapter10_2` 时读取。此 DLL 也会被高权限进程加载，该键和驱动目录应只允许管理员写入。
+
+| 名称 | 类型 | 用途 |
+| --- | --- | --- |
+| `RealDriver` | REG_SZ | 高通 D3D11 驱动的完整路径，默认加载同目录的 `qcdx11arm64xum8250.dll` |
+| `Log` | REG_SZ | 追加日志的文件路径，默认不写文件 |
+| `Async` | REG_DWORD | 默认 0，在 `EndFrame` 内解码并上传。1 启用后台解码，线程创建失败时同步执行 |
+
+## 一帧的处理
+
+1. [op8dxv.c](op8dxv.c) 包装适配器的 `CreateDevice`。设备接口符合要求且进程能打开 [op8venus](../op8venus/) 时，拦截视频函数表请求。渲染和视频处理仍由高通驱动执行。
+2. `BeginFrame` 选择目标纹理，`SubmitDecoderBuffers` 根据短切片描述收集数据。[h264_head.c](h264_head.c) 从 DXVA 参数重建 SPS 和 PPS，拒绝 POC 类型 1、切片组和隔行图像。[vp9_head.c](vp9_head.c) 读取关键帧尺寸和隐藏帧的参考槽。
+3. `EndFrame` 通过 [defer.c](defer.c) 提交解码请求。[fit.c](fit.c) 按纹理尺寸裁剪或复制边缘像素，然后用高通驱动的 `UpdateSubresource` 上传。异步模式会在读取纹理或同步共享纹理时收取待上传的画面。
+4. 损坏画面仍可上传，缺失画面跳过上传。连续 120 次损坏或缺失会使解码器失败。`EndFrame` 无返回值，失败状态在下一次 `BeginFrame` 返回 `E_FAIL`。
+
+[arm64x.S](arm64x.S) 提供加载配置和 ARM64EC 调用辅助代码，[rt.def](rt.def) 列出从 ntdll 导入的函数。本目录采用 MIT 许可。
+
+## 在 Mac 上测试
+
+从仓库根目录运行。三个程序分别检查 NV12 裁剪和补边、同步与异步队列、VP9 头解析。它们不加载 D3D11 或访问 Venus。
+
+```sh
+cd driver/video/op8dxv
+out=$(mktemp -d)
+clang -O1 -Wall -Wextra -fsanitize=address,undefined test_fit.c fit.c -o "$out/fit" && "$out/fit"
+clang -O1 -Wall -Wextra -fsanitize=address,undefined test_defer.c defer.c -o "$out/defer" && "$out/defer"
+clang -O1 -Wall -Wextra -fsanitize=address,undefined test_head.c vp9_head.c -o "$out/head" && "$out/head"
+```

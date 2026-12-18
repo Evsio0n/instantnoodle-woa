@@ -35,7 +35,7 @@ static inline int Op8DemandWellFormed(unsigned long long p)
 }
 
 /* Row Windows wants for domain d, or 32 when there is none: malformed, not yet asked, stale, from the future by more
- * than one period, or outside the hardware table. now/stamp: KeQueryInterruptTime() units (100 ns). */
+ * than 100 ms, or outside the hardware table. now/stamp: KeQueryInterruptTime() units (100 ns). */
 static inline unsigned Op8DemandRow(unsigned long long p, unsigned long long stamp, unsigned long long now, unsigned d,
                                     unsigned rows)
 {

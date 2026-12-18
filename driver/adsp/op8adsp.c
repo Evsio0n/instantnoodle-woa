@@ -1,68 +1,28 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c). Modified 2026-12-02 to 2026-12-11; see NOTICE.md and LICENSE-APSL-2.0.txt. */
-/* op8adsp.sys -- OnePlus 8 (IN2010) audio DSP (ADSP / LPASS Q6) on Windows.
-
-   A legacy (non-PnP) kernel driver started over SSH (sc start op8adsp), built from op8slpi's proven pieces:
-     Mode 1: start the ADSP once and wait for READY (SMP2P "slave-kernel" bit 1), then watch it for a minute.
-     Mode 2: Mode 1, then GLINK on the "lpass" edge: open the "apr_audio_svc" channel and do the first APR exchange
-             (AVCS_CMD_ADSP_EVENT_GET_STATE until the ADSP says ready, then AVCS_CMD_GET_FWK_VERSION).
-   Sequence (Linux qcom_q6v5_pas + OnePlus kona DT): firmware C:\op8\adsp\adsp.mdt + bNN (OnePlus' own image,
-   relocatable, 0x2500000) -> RPMh LCX/LMX max on DRV2 TCS 2 (op8slpi's AMC path) -> PAS 1 init_image (mdt) ->
-   mem_setup(0x91B00000, 0x2500000) -> copy -> our SMP2P item 429 (master-kernel) -> auth_and_reset -> ADSP's item 443
-   READY. No AOP "load_state" message (it crashed Windows for the SLPI; LoadState stays 0 by default). IPCC client 3
-   (LPASS), signal 0 GLINK, 2 SMP2P; receive interrupts stay off, everything is polled from SMEM.
-   Logs: C:\op8\op8adsp.log and the UEFI marker (ACPI 'OP8H' +36) +0xC000 'OP8ADSP1' (0x3000 bytes, survives 900E).
-   Registry (REG_DWORD, service key): Stage, Err, AdspInRam, AdspState, AprState, AprResponses, FwkMajor, FwkMinor,
-   FwkServices.
-   12-11 (iteration 35): when the ACPI table QHE2 says our firmware owns EL2 (no Qualcomm hypervisor),
-   the driver itself does the hypervisor's post-authentication ADSP start after a successful auth_and_reset
-   (adsp.inc El2Start); values QheCurrentEl, El2Path and El2* (adsp.inc header).
-   At EL1 the sequence is unchanged.
-   12-11 (iteration 36, EL2 only): that start now arms the APSS watchdog first and keeps it petted from a thread for at
-   most 12 minutes (adsp.inc WdStart / WdLoop, beat log C:\op8\op8adsp-wd.log), and is not done without the firmware's
-   SMMU entry for the ADSP's stream 0x1800. At EL1 the watchdog is never touched. On the EL2 path the log is also kept
-   in C:\op8\op8adsp-el2.log (LogCopy), which the next EL1 boot does not overwrite.
-   12-11 (iteration 37, EL2 only; plan "SMMU routes, one owner per layer"): the audio DMA stream 0x1801
-   is routed by the firmware (Mu Op8Pkg Op8El2Dxe StreamRoutes.c, generated from the phone's device tree); at EL2
-   stream.inc RouteAudio only checks that route with the shared read-only helper ../common/op8route.h and writes no
-   SMMU register (new REG_DWORD AudioRouteWhy, 0 = route present). A ring start that fails now flushes the log
-   (ring.inc). At EL1 RouteAudio is unchanged.
-   12-11 (iteration 38, EL2 only): the APSS watchdog code is shared with op8slpi (../common/op8wd.h, adsp.inc WdStart);
-   when op8slpi released the SLPI first and armed it, op8adsp joins it (pets it, leaves it on). Nothing else changes. */
-#include <ntddk.h>
-#include <ntstrsafe.h>
-#include "../common/op8route.h"   /* iteration 37: Op8RouteEl2Verify (stream.inc RouteAudioEl2), EL2 only */
-#include "../common/op8wd.h"      /* iteration 38: Op8WdStart / Op8WdStop (adsp.inc WdStart, Unload), EL2 only */
-#ifdef OP8_QRTR_EDGE
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+/*
+ * Legacy IN2010 audio service. Only Mode 3 starts the worker. It attaches
+ * to op8qrtr before booting the DSP and detaches when Boot returns.
+ * Status goes to the service key, C:\op8\op8adsp.log and the OP8H marker.
+ * Unload stops the worker but does not reset the DSP or release its votes.
+ */
+#include "op8adsp.h"
+#include "adsp.h"
+#include "qrtr/windows.h"
 #include "../qrtr/client.h"
-#endif
+#include <ntstrsafe.h>
 
-#define ADSP_MEM        0x91B00000ULL
-#define ADSP_MEM_SIZE   0x02500000ULL
-#define AOSS_PHYS       0x0c300000ULL
-#define SMEM_PHYS       0x80900000ULL
-#define SMEM_SIZE       0x00200000u
-#define CMDDB_PHYS      0x80860000ULL
-#define CMDDB_SIZE      0x00020000u
-#define RSC_PHYS        0x18220000ULL
-#define IPCC_PHYS       0x00408000ULL
-#define MUTEX_PHYS      0x01f43000ULL
-#define SMMU_PHYS       0x15000000ULL
+DRIVER_INITIALIZE DriverEntry;
 
-#define PAS_ADSP        1
-#define HOST_ADSP       2
-#define SMP2P_OURS      429
-#define SMP2P_THEIRS    443
-#define CRASH_ITEM      423
-#define IPCC_AOP        0u
-#define IPCC_LPASS      3u
-#define SIG_GLINK       0u
-#define SIG_SMP2P       2u
+static HANDLE Worker;
+volatile LONG Stop;
+ULONG Stage, Err, Mode;
+
 #define MARK_OFF        0xc000u
 #define MARK_SIZE       0x3000u
 
-static PUNICODE_STRING ServiceKey;
-static VOID Put(PCWSTR name, ULONG v)
+PUNICODE_STRING ServiceKey;
+VOID Put(PCWSTR name, ULONG v)
 {
     RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, ServiceKey->Buffer, name, REG_DWORD, &v, sizeof(v));
 }
@@ -87,7 +47,7 @@ static VOID MarkerMap(VOID)
     WRITE_REGISTER_ULONG64((volatile ULONG64 *)(m + 8), 0);
     Mark = m;
 }
-static VOID Say(PCSTR fmt, ...)
+VOID Say(PCSTR fmt, ...)
 {
     va_list a; size_t left;
     if (!Log || LogAt >= LogCap - 1) return;
@@ -102,11 +62,8 @@ static VOID Say(PCSTR fmt, ...)
         __asm__ volatile("dsb sy" ::: "memory");
     }
 }
-/* iteration 36 (12-11), EL2 path only: every flush of the log also goes, written through, to C:\op8\op8adsp-el2.log,
-   which the EL1 path never writes. After an EL2 run ends in a watchdog bite or a hang, the next (daily, EL1) boot
-   starts op8adsp again and overwrites C:\op8\op8adsp.log; the EL2 run's log stays in the copy. LogCopyEl2 is set by
-   adsp.inc Boot() from El2Path, so at EL1 nothing here runs. */
-static ULONG LogCopyEl2;
+/* Keep the EL2 log across a subsequent EL1 boot. */
+ULONG LogCopyEl2;
 static VOID LogCopy(VOID)
 {
     UNICODE_STRING n; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK io; HANDLE h;
@@ -119,7 +76,7 @@ static VOID LogCopy(VOID)
         ZwClose(h);
     }
 }
-static VOID LogFlush(VOID)
+VOID LogFlush(VOID)
 {
     UNICODE_STRING n; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK io; HANDLE h;
     RtlInitUnicodeString(&n, L"\\??\\C:\\op8\\op8adsp.log");
@@ -132,126 +89,99 @@ static VOID LogFlush(VOID)
     LogCopy();
 }
 
-static ULONG Rd(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
-static VOID Wr(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
-static volatile UCHAR *Map(ULONGLONG phys, SIZE_T bytes)
+VOID LogSync(VOID)
 {
-    PHYSICAL_ADDRESS pa; pa.QuadPart = (LONGLONG)phys;
-    return (volatile UCHAR *)MmMapIoSpaceEx(pa, bytes, PAGE_READONLY | PAGE_NOCACHE);
+    /* Request write-through before touching LPASS in case a bus access hangs. */
+    UNICODE_STRING n; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK io; HANDLE h;
+    RtlInitUnicodeString(&n, L"\\??\\C:\\op8\\op8adsp.log");
+    InitializeObjectAttributes(&oa, &n, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+    if (NT_SUCCESS(ZwCreateFile(&h, GENERIC_WRITE | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+                                FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH, NULL, 0))) {
+        ZwWriteFile(h, NULL, NULL, NULL, &io, Log, (ULONG)LogAt, NULL, NULL);
+        ZwClose(h);
+    }
+    LogCopy();
 }
-static volatile UCHAR *MapRw(ULONGLONG phys, SIZE_T bytes)
+
+VOID StageIs(ULONG s) { Stage = s; Put(L"Stage", s); Say("[%6lu ms] stage %lu\n", Ms(), s); LogFlush(); }
+VOID Fail(ULONG e) { Err = e; Put(L"Err", e); Say("[%6lu ms] FAILED err %#lx\n", Ms(), e); LogFlush(); }
+
+ULONG Rd(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
+VOID Wr(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
+volatile UCHAR *MapRw(ULONGLONG phys, SIZE_T bytes)
 {
     PHYSICAL_ADDRESS pa; pa.QuadPart = (LONGLONG)phys;
     return (volatile UCHAR *)MmMapIoSpaceEx(pa, bytes, PAGE_READWRITE | PAGE_NOCACHE);
 }
-static BOOLEAN InRam(ULONGLONG phys, ULONGLONG bytes)
-{
-    PPHYSICAL_MEMORY_RANGE r = MmGetPhysicalMemoryRanges();
-    BOOLEAN hit = FALSE;
-    if (!r) return TRUE;
-    for (ULONG i = 0; r[i].BaseAddress.QuadPart || r[i].NumberOfBytes.QuadPart; i++) {
-        ULONGLONG b = (ULONGLONG)r[i].BaseAddress.QuadPart, n = (ULONGLONG)r[i].NumberOfBytes.QuadPart;
-        if (b < phys + bytes && phys < b + n) hit = TRUE;
-    }
-    ExFreePool(r);
-    return hit;
-}
 
-static ULONG64 T0;
-static ULONG Ms(VOID) { return (ULONG)((KeQueryInterruptTime() - T0) / 10000); }
-static VOID Sleep(ULONG us) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)us * 10; KeDelayExecutionThread(KernelMode, FALSE, &t); }
+ULONG64 T0;
+ULONG Ms(VOID) { return (ULONG)((KeQueryInterruptTime() - T0) / 10000); }
+VOID Sleep(ULONG us) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)us * 10; KeDelayExecutionThread(KernelMode, FALSE, &t); }
 
-/* ---- SMEM (qcom/smem.c layout, version 12) ---- */
-static volatile UCHAR *Smem;
-static ULONG S32(ULONG off) { return Rd(Smem, off); }
-static USHORT S16(ULONG off) { return (USHORT)(Rd(Smem, off & ~3u) >> ((off & 2) * 8)); }
-static VOID SW(ULONG off, ULONG v) { Wr(Smem, off, v); }
-static ULONG PartFind(USHORT a, USHORT b, ULONG *size)
+BOOLEAN ReadAll(PCWSTR path, BLOB *b)
 {
-    ULONG toc = SMEM_SIZE - 0x1000;
-    if (S32(toc) != 0x434f5424) return 0;   /* "$TOC" */
-    ULONG n = S32(toc + 8);
-    for (ULONG i = 0; i < n && i < 64; i++) {
-        ULONG e = toc + 32 + 48 * i, off = S32(e), sz = S32(e + 4);
-        USHORT h0 = S16(e + 12), h1 = S16(e + 14);
-        if ((h0 == a && h1 == b) || (h0 == b && h1 == a)) { *size = sz; return off; }
-    }
-    return 0;
-}
-static VOID PartList(ULONG p, ULONG size, PCSTR what)
-{
-    ULONG freeU = S32(p + 12), freeC = S32(p + 16);
-    Say("partition %s at %#lx: magic %08lx hosts %u/%u size %#lx free_uncached %#lx free_cached %#lx\n", what, p, S32(p),
-        S16(p + 4), S16(p + 6), S32(p + 8), freeU, freeC);
-    if (S32(p) != 0x54525024 || freeU > size) return;
-    for (ULONG e = p + 32, k = 0; e + 16 <= p + freeU && k < 200; k++) {
-        USHORT canary = S16(e), item = S16(e + 2);
-        ULONG sz = S32(e + 4); USHORT pd = S16(e + 8), ph = S16(e + 10);
-        if (canary != 0xa5a5) { Say("  uncached entry at %#lx: bad canary %04x\n", e, canary); break; }
-        Say("  item %4u: %#7lx bytes at %#lx\n", item, sz - pd, e + 16 + ph);
-        e += 16 + ph + sz;
-    }
-}
-static ULONG ItemFind(ULONG p, ULONG size, USHORT want, ULONG *bytes)
-{
-    ULONG freeU = S32(p + 12);
-    if (S32(p) != 0x54525024 || freeU > size) return 0;
-    for (ULONG e = p + 32, k = 0; e + 16 <= p + freeU && k < 400; k++) {
-        USHORT canary = S16(e), item = S16(e + 2);
-        ULONG sz = S32(e + 4); USHORT pd = S16(e + 8), ph = S16(e + 10);
-        if (canary != 0xa5a5) break;
-        if (item == want) { *bytes = sz - pd; return e + 16 + ph; }
-        e += 16 + ph + sz;
-    }
-    return 0;
-}
-static VOID ShowSmp2p(ULONG at, PCSTR who)
-{
-    Say("  SMP2P %s at %#lx: magic %08lx version %#lx local/remote %u/%u total/valid %u/%u flags %#lx\n", who, at,
-        S32(at), S32(at + 4), S16(at + 8), S16(at + 10), S16(at + 12), S16(at + 14), S32(at + 16));
-    for (ULONG i = 0; i < S16(at + 14) && i < 16; i++) {
-        CHAR name[17] = {0};
-        for (ULONG c = 0; c < 16; c++) name[c] = (CHAR)(Rd(Smem, (at + 20 + 20 * i + c) & ~3u) >> (((at + 20 + 20 * i + c) & 3) * 8));
-        Say("    %-16s = %#lx\n", name, S32(at + 36 + 20 * i));
-    }
-}
-
-/* ---- cmd-db ---- */
-static ULONG ArcLv[16];
-static ULONG CmdDbAddr(volatile UCHAR *db, PCSTR name, ULONG *levels)
-{
-    UCHAR h[144];
-    for (ULONG i = 0; i < 144; i += 4) *(ULONG *)(h + i) = Rd(db, i);
-    if (h[4] != 0xdb || h[5] != 0x30 || h[6] != 3 || h[7] != 12) return 0;
-    for (ULONG s = 0; s < 8; s++) {
-        UCHAR *sh = h + 8 + s * 16;
-        ULONG id = sh[0] | sh[1] << 8, ho = sh[2] | sh[3] << 8, d = sh[4] | sh[5] << 8, n = sh[6] | sh[7] << 8;
-        if (!id) continue;
-        for (ULONG i = 0; i < n && i < 512; i++) {
-            ULONG e = 144 + ho + i * 24; CHAR nm[9] = {0}; ULONG w0 = Rd(db, e), w1 = Rd(db, e + 4);
-            RtlCopyMemory(nm, &w0, 4); RtlCopyMemory(nm + 4, &w1, 4);
-            ULONG k = 0; while (name[k] && nm[k] == name[k]) k++;
-            if (name[k] || nm[k]) continue;
-            ULONG addr = Rd(db, e + 16), lo = Rd(db, e + 20);
-            ULONG len = lo & 0xffff, off = lo >> 16;
-            if (levels) {
-                *levels = 0;
-                for (ULONG j = 0; j < len / 2 && j < 16; j++) {
-                    ULONG at = 144 + d + off + j * 2, v = Rd(db, at & ~3u) >> ((at & 2) * 8) & 0xffff;
-                    ArcLv[j] = v;
-                    if (v) *levels = j + 1;
-                }
-            }
-            return addr;
+    UNICODE_STRING n; OBJECT_ATTRIBUTES oa; IO_STATUS_BLOCK io; HANDLE h; FILE_STANDARD_INFORMATION fi;
+    b->data = NULL; b->size = 0;
+    RtlInitUnicodeString(&n, path);
+    InitializeObjectAttributes(&oa, &n, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+    if (!NT_SUCCESS(ZwCreateFile(&h, GENERIC_READ | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+                                 FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, NULL, 0))) return FALSE;
+    if (NT_SUCCESS(ZwQueryInformationFile(h, &io, &fi, sizeof(fi), FileStandardInformation)) &&
+        fi.EndOfFile.QuadPart > 0 && fi.EndOfFile.QuadPart <= (LONGLONG)ADSP_MEM_SIZE &&
+        (b->data = ExAllocatePool2(POOL_FLAG_PAGED, (SIZE_T)fi.EndOfFile.QuadPart, 'psda')) != NULL) {
+        b->size = (ULONG)fi.EndOfFile.QuadPart;
+        if (!NT_SUCCESS(ZwReadFile(h, NULL, NULL, NULL, &io, b->data, b->size, NULL, NULL)) || io.Information != b->size) {
+            ExFreePool(b->data); b->data = NULL; b->size = 0;
         }
     }
-    return 0;
+    ZwClose(h);
+    return b->data != NULL;
 }
 
-#include "adsp.inc"
-#include "amp.inc"
-#include "aprlink.inc"
-#include "stream.inc"
-#include "guard.inc"
-#include "ring.inc"
-#include "mic.inc"
+NTSYSAPI NTSTATUS NTAPI ZwWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout);
+static VOID Run(PVOID ctx)
+{
+    UNREFERENCED_PARAMETER(ctx);
+    NTSTATUS status=QrConnect();
+    if(!NT_SUCCESS(status)) {
+        Put(L"QrtrConnectStatus",(ULONG)status); Fail(0x71); LogFlush(); PsTerminateSystemThread(status); return;
+    }
+    Put(L"QrtrConnectStatus",0);
+    Boot(); QrEnd();
+    QrDisconnect();
+    LogFlush(); PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static VOID Unload(PDRIVER_OBJECT d)
+{
+    UNREFERENCED_PARAMETER(d);
+    InterlockedExchange(&Stop, 1);
+    if (Worker) { ZwWaitForSingleObject(Worker, FALSE, NULL); ZwClose(Worker); }
+    /* Only the driver that armed the watchdog disables it. */
+    Op8WdStop(&Wd);
+    /* the ADSP, its votes and the mappings stay as they are until the next reset */
+}
+
+NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
+{
+    ULONG mode = 0, d0 = 0;
+    RTL_QUERY_REGISTRY_TABLE q[2] = {0};
+    static WCHAR keybuf[256]; static UNICODE_STRING key;   /* the path is freed once DriverEntry returns */
+    if (registry->Length >= sizeof(keybuf)) return STATUS_NAME_TOO_LONG;
+    RtlCopyMemory(keybuf, registry->Buffer, registry->Length); keybuf[registry->Length / 2] = 0;
+    key.Buffer = keybuf; key.Length = registry->Length; key.MaximumLength = sizeof(keybuf);
+    ServiceKey = &key;
+    DrvObj = driver;
+    driver->DriverUnload = Unload;
+    q[0].Flags = RTL_QUERY_REGISTRY_DIRECT; q[0].Name = L"Mode"; q[0].EntryContext = &mode;
+    q[0].DefaultType = REG_DWORD; q[0].DefaultData = &d0; q[0].DefaultLength = sizeof(d0);
+    RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, keybuf, q, NULL, NULL);
+    Log = ExAllocatePool2(POOL_FLAG_NON_PAGED, LogCap, 'psda');
+    MarkerMap();
+    Put(L"Stage", 0); Put(L"Err", 0);
+    /* Disabled service configuration. Leave the driver loaded without a worker. */
+    if (mode != 3) { Say("op8adsp: Mode %lu does nothing (3 enables audio)\n", mode); LogFlush(); return STATUS_SUCCESS; }
+    Mode = mode;
+    OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    return PsCreateSystemThread(&Worker, THREAD_ALL_ACCESS, &oa, NULL, NULL, Run, NULL);
+}

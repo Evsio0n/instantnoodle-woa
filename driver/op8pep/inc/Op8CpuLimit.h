@@ -4,8 +4,8 @@
  *
  * Sent with ExNotifyCallback on \Callback\Op8In2010CpuLimitV1, same form as Op8CpuDemand.h: 0x4C in bits 56-63,
  * version 1 in 48-55, bit 40 = op8gov's temperature guard has tripped, a valid bit per cluster in 24-26, the highest
- * row allowed per cluster below. No valid bit = no limit. op8gov sends on every change and every 2 s; the last packet
- * counts.
+ * row allowed per cluster below. No valid bit = no limit. op8gov sends a change at most every 250 ms (a cap in between
+ * can be skipped) and repeats it every 2 s; the last packet counts.
  */
 #pragma once
 #define OP8_LIMIT_NAME    L"\\Callback\\Op8In2010CpuLimitV1"

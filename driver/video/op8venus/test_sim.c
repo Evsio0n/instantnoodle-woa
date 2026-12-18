@@ -1,27 +1,89 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* test_sim.c: offline test of op8venus on a development host. Builds the shared part of op8venus.c (SysInit, SysProps, Session:
-   every HFI packet, wait, event parse, buffer plan, picture save and teardown) with -DVD4_HOST against a mock Venus
-   firmware that lives in the same queue memory, on virtual time. The mock checks each command against the Linux
-   layouts in hfi_pkt.h/hfi_cmds.h and answers like the firmware would. It also covers the hfi_queue.c receive
-   cases (empty, torn write, wrap, overrun, drop) and the host buffer sizes.
-
-     clang -O1 -Wall -Wextra -Wno-multichar -I. test_sim.c hfi_queue.c -o sim/test_sim && sim/test_sim stream.ivf
-   stream.ivf: any VP9 profile 0 stream with one frame per packet (no superframes). Writes sim/<scenario>-result.bin. Exit status 0 = all passed. */
-#define VD4_HOST 1
+/* Host test of the request path. A queue peer checks HFI commands and
+   generates synthetic NV12, including error cases. No hardware or codec.
+   Supply a VP9 IVF file. Optional sim/ receives result and layout dumps. */
 #include <stdio.h>
 #include <stdarg.h>
-#include "op8venus.c"
+#include "venus.h"
+#include "bufsize.h"
+#include "stream.h"
 
-/* ---- virtual time, registers, registry ---------------------------------------------------------------------- */
+typedef struct {
+    const uint8_t *data;
+    uint32_t bytes, width, height, frames;
+} IVF;
+
+static inline uint32_t ivf_u32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+/* Frame at *pos (first one at 32). Returns 1 and moves *pos, or 0 at the end / on a broken size. */
+static inline int ivf_next(const IVF *s, uint32_t *pos, const uint8_t **frame, uint32_t *size)
+{
+    if (*pos > s->bytes || s->bytes - *pos < 12) return 0;
+    uint32_t n = ivf_u32(s->data + *pos);
+    if (!n || n > s->bytes - *pos - 12) return 0;
+    *frame = s->data + *pos + 12;
+    *size = n;
+    *pos += 12 + n;
+    return 1;
+}
+
+/* 0 = ok; 1 short, 2 not IVF v0, 3 not VP9, 4 size outside 128..4096 x 128..2304 (v6 VP9 minimum, 4K buffers) or odd, 5 no frames or
+   trailing bytes */
+static inline int ivf_open(IVF *s, const uint8_t *data, uint32_t bytes)
+{
+    s->data = data; s->bytes = bytes; s->frames = 0;
+    if (bytes < 44) return 1;
+    if (ivf_u32(data) != 0x46494B44u || data[4] || data[5] || data[6] != 32 || data[7]) return 2;
+    if (ivf_u32(data + 8) != 0x30395056u) return 3;
+    s->width = data[12] | (uint32_t)data[13] << 8;
+    s->height = data[14] | (uint32_t)data[15] << 8;
+    if (s->width < 128 || s->width > 4096 || s->height < 128 || s->height > 2304 || ((s->width | s->height) & 1)) return 4;
+    uint32_t pos = 32, size;
+    const uint8_t *f;
+    while (ivf_next(s, &pos, &f, &size)) s->frames++;
+    return s->frames && pos == bytes ? 0 : 5;
+}
+
+/* Hash of the visible NV12 picture, row by row (luma rows, then interleaved chroma rows), 8 bytes at a time. Not cryptographic: it
+   only has to notice any wrong byte. Each step is a bijection of h for a fixed word, so one different word always changes the result. */
+#define PIC_HASH_SEED 0x6F70387664360001ull
+static inline uint64_t pic_hash_row(uint64_t h, const uint8_t *row, uint32_t bytes)
+{
+    uint32_t i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+        uint64_t w = (uint64_t)ivf_u32(row + i) | (uint64_t)ivf_u32(row + i + 4) << 32;
+        h ^= w; h = (h << 29 | h >> 35) * 0x9E3779B97F4A7C15ull;
+    }
+    for (; i < bytes; ++i) { h ^= row[i]; h = (h << 29 | h >> 35) * 0x9E3779B97F4A7C15ull; }
+    return h;
+}
+
+/* ---- checks -------------------------------------------------------------------------------------------------- */
+static int g_fail;
+#define CHECK(cond) do { if (!(cond)) { g_fail++; fprintf(stderr, "    FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+/* The host has coherent memory. Check every range the driver would sync. */
+void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes)
+{
+    VCM_ARENA *p = &c->v->P;
+    CHECK(va >= p->Va && va + bytes <= p->Va + p->Bytes);
+}
+
+void MarkR(VD4_RESULT *r, ULONG stage, BOOLEAN flush)
+{
+    (void)flush;
+    r->Stage = stage;
+}
+
+/* ---- virtual time, registers ---------------------------------------------------------------------- */
 static uint64_t g_vt = 1000000;
 static uint8_t g_pages[3][4096] __attribute__((aligned(4096)));
 static uint32_t g_intr;
-static unsigned g_doorbells, g_flushes, g_partials;
+static unsigned g_doorbells;
 static IVF g_ivf;                   /* the stream under test; the mock "decodes" it to a synthetic picture per frame */
 static uint64_t g_refs[4096];
 static const uint8_t *g_pkt[4096];
 static uint32_t g_pktSize[4096];
-static VD6_FRAME g_frames[4096];
 static uint32_t g_codec = HFI_VIDEO_CODEC_VP9;
 #define PICS (g_codec == HFI_VIDEO_CODEC_H264 ? 18 : 11)
 #define SW g_ivf.width
@@ -34,14 +96,6 @@ NTSTATUS KeDelayExecutionThread(int mode, BOOLEAN alertable, LARGE_INTEGER *dela
 {
     (void)mode; (void)alertable;
     g_vt += (uint64_t)(-delay->QuadPart) / 10;
-    return 0;
-}
-NTSTATUS ZwFlushKey(HANDLE key) { (void)key; g_flushes++; return 0; }
-NTSTATUS WriteValue(PCWSTR name, ULONG type, const VOID *data, ULONG bytes)
-{
-    (void)type;
-    (void)data; (void)bytes;
-    if (!wcscmp(name, L"Partial")) g_partials++;
     return 0;
 }
 ULONG READ_REGISTER_ULONG(volatile ULONG *reg)
@@ -57,26 +111,24 @@ void WRITE_REGISTER_ULONG(volatile ULONG *reg, ULONG value)
 }
 
 /* ---- mock firmware ------------------------------------------------------------------------------------------- */
-enum { SC_NORMAL, SC_REAL, SC_NOEVENT, SC_TORN, SC_STUCK, SC_SILENT, SC_SYSERR, SC_OPTIONS, SC_NOHASH, SC_RESIZE,
-       SC_READONLY, SC_CORRUPT, SC_STALL, SC_MIDSEQ, SC_BAD_TAG, SC_BAD_INPUT, SC_EOS_PICTURE, SC_ONE, SC_COUNT, SC_INTERLACED };
-static const char *const ScName[SC_COUNT] = {"normal", "real-event", "noevent", "torn", "stuck", "silent", "syserr", "options",
-    "nohash", "resize", "readonly", "corrupt", "stall", "mid-seq", "bad-tag", "bad-input", "eos-picture", "one-by-one"};
+enum { SC_REAL, SC_NOEVENT, SC_TORN, SC_STUCK, SC_SILENT, SC_SYSERR, SC_RESIZE,
+       SC_READONLY, SC_CORRUPT, SC_STALL, SC_MIDSEQ, SC_BAD_TAG, SC_BAD_INPUT, SC_INTERLACED,
+       SC_DAMAGED, SC_MISSING };
 typedef struct { uint32_t dev, alloc, tag; } FWBUF;
 static struct {
     int sc;
     VENUS_HFI_QUEUES *q;
     uint8_t *bva;
     uint32_t bdev, bbytes, sid;
-    int sessionUp, loaded, started, paused, keyPending, eos, decoded, eventDue, tornArmed, stuck;
+    int sessionUp, loaded, started, paused, decoded, tornArmed, stuck;
     uint32_t tornIndex, tornSize;
     uint32_t inW, inH, out2W, out2H, out2Fmt, outFmt, ms[4], out2Size, outSize, cnt[4], workMode, workRoute, core;
     uint32_t order, conceal8, conceal10, dbgConfig, dbgMode, power, concealSeen;
-    uint32_t intSize[9], intAddr[9], intSets, constraints[10];
+    uint32_t intSize[9], intAddr[9], constraints[10];
     FWBUF opb[64], dpb[64];
     FWBUF in[16], held;
-    int nin, heldFor, eosDone, maxIn, reuse[64], srv;
-    uint32_t eosAddr;
-    int nopb, ndpb, errors, cmds, conts, flushes, stops, relres, relbufs, aborts, ends, getprops;
+    int nin, heldFor, maxIn;
+    int nopb, ndpb, errors, conts, flushes, stops, relres, aborts, ends;
 } fw;
 
 static void fwerr(const char *fmt, ...)
@@ -97,7 +149,7 @@ static void post_q(int qi, const uint32_t *p, uint32_t words, int torn)
     volatile VENUS_QUEUE_HEADER *h = Hdr(qi);
     uint32_t wr = h->Write, qs = h->Words, start = wr;
     for (uint32_t i = 0; i < words; ++i) { Ring(qi)[wr] = (torn && i == 0) ? 0 : p[i]; wr = (wr + 1) % qs; }
-    h->Write = wr;                 /* torn: the index is visible before the size word (the D3 hypothesis) */
+    h->Write = wr;                 /* torn: the index is visible before the size word */
     if (torn) { fw.tornArmed = 1; fw.tornIndex = start; fw.tornSize = p[0]; }
     if (qi == 1) g_intr |= INTR_A2HCPU;
 }
@@ -137,8 +189,7 @@ static void event_seq(uint32_t data1)
     if (fw.sc == SC_RESIZE) props[2] = SW == 1920 ? 1280 : 1920;
     if (g_codec == HFI_VIDEO_CODEC_H264) { props[16] = props[17] = PICS; props[34] = PICS; }
     if (fw.sc == SC_INTERLACED) props[11] = 0;
-    /* 2026-12-16: the property words the real 00113 firmware sent on the phone (#1681 and #106, identical). fw_min_cnt is 32:
-       the count NumBufs() gave it. #106 stopped here because SequenceFits() compared 32 with our 11 DPBs. */
+    /* Firmware 00113 reports the 32 buffers advertised by NumBufs as fw_min_cnt. */
     uint32_t real[] = {
         0x00001001u, 0x00000000u, 0x000000b0u, 0x00000090u, 0x00001005u, 0x00000001u, 0x00000800u, 0x01003007u,
         0x00000002u, 0x00000000u, 0x01003009u, 0x00000001u, 0x01204004u, 0x00000002u, 0x00202001u, 0x00000000u,
@@ -211,13 +262,12 @@ static void fbd(FWBUF b, uint32_t stream, uint32_t filled, uint32_t flags)
 static void cmd(const uint32_t *p, uint32_t size)
 {
     uint32_t type = p[1];
-    fw.cmds++;
     if (type != HFI_CMD_SYS_INIT && type != HFI_CMD_SYS_GET_PROPERTY && type != HFI_CMD_SYS_SET_PROPERTY &&
         type != HFI_CMD_SYS_SESSION_INIT && p[2] != fw.sid) { fwerr("cmd %#x for session %#x", type, p[2]); return; }
     switch (type) {
     case HFI_CMD_SYS_INIT: {
         if (size != 12 || p[2] != HFI_VIDEO_ARCH_OX) fwerr("SYS_INIT %u %u", size, p[2]);
-        static uint32_t big[798];             /* D3 saw a 798-word SYS_INIT_DONE */
+        static uint32_t big[798];             /* 798-word SYS_INIT_DONE */
         big[0] = sizeof(big); big[1] = HFI_MSG_SYS_INIT; big[2] = HFI_ERR_NONE; big[3] = 1;
         for (uint32_t i = 4; i < 798; ++i) big[i] = 0x11110000u + i;
         post(big);
@@ -247,27 +297,15 @@ static void cmd(const uint32_t *p, uint32_t size)
         if (fw.started && !fw.paused) fwerr("property while running");
         sess_prop(p, size);
         break;
-    case HFI_CMD_SESSION_GET_PROPERTY: {
-        fw.getprops++;
-        if (size != 20 || p[3] != 1 || p[4] != HFI_PROPERTY_CONFIG_BUFFER_REQUIREMENTS) fwerr("GET_PROPERTY");
-        uint32_t d[5 + 3 * 8] = {20 + 3 * 32, HFI_MSG_SESSION_PROPERTY_INFO, fw.sid, 1,
-                                 HFI_PROPERTY_CONFIG_BUFFER_REQUIREMENTS,
-                                 HFI_BUFFER_INTERNAL_SCRATCH, 6000000, 0, 1, 1, 1, 1, 256,
-                                 HFI_BUFFER_OUTPUT, 90112, 0, 1, 11, 11, 1, 256,
-                                 HFI_BUFFER_INTERNAL_PERSIST_1, 9068288, 0, 1, 1, 1, 1, 256};
-        post(d);
-        break;
-    }
     case HFI_CMD_SESSION_SET_BUFFERS:
         if (size != 36 || p[3] < 4 || p[3] > 8 || p[6] != p[4] || p[5] != 0 || p[7] != 1 || !in_arena(p[8], p[4]))
             fwerr("SET_BUFFERS type %u size %u addr %#x", p[3], p[4], p[8]);
-        else { fw.intSize[p[3]] = p[4]; fw.intAddr[p[3]] = p[8]; fw.intSets++; }
+        else { fw.intSize[p[3]] = p[4]; fw.intAddr[p[3]] = p[8]; }
         break;
     case HFI_CMD_SESSION_RELEASE_BUFFERS:
         if (size != 36 || p[6] != 1 || p[7] != 1 || p[3] < 4 || p[3] > 8 || fw.intAddr[p[3]] != p[8])
             fwerr("RELEASE_BUFFERS type %u addr %#x", p[3], p[8]);
         else fw.intAddr[p[3]] = 0;
-        fw.relbufs++;
         done(HFI_MSG_SESSION_RELEASE_BUFFERS, 1, 0, 0);
         break;
     case HFI_CMD_SESSION_LOAD_RESOURCES:
@@ -287,13 +325,9 @@ static void cmd(const uint32_t *p, uint32_t size)
     case HFI_CMD_SESSION_EMPTY_BUFFER: {
         if (size != 60) { fwerr("ETB size %u", size); break; }
         uint32_t flags = p[5], alloc = p[9], filled = p[10], tag = p[11], addr = p[12];
-        if (flags & HFI_BUFFERFLAG_EOS) {
-            if (addr != 0xdeadb000u || filled || fw.eos) fwerr("drain addr %#x filled %u", addr, filled);
-            fw.eos = 1; fw.eosAddr = addr;
-            break;
-        }
+        if (flags) fwerr("unexpected ETB flags %#x", flags);
         uint32_t want = (uint32_t)(fw.decoded + fw.nin);
-        if (fw.eos || !in_arena(addr, alloc) || tag != want || tag >= g_ivf.frames || filled != g_pktSize[tag] || filled > alloc ||
+        if (!in_arena(addr, alloc) || tag != want || tag >= g_ivf.frames || filled != g_pktSize[tag] || filled > alloc ||
             memcmp(fw.bva + (addr - fw.bdev), g_pkt[tag], filled)) { fwerr("ETB payload tag %u want %u", tag, want); break; }
         for (int i = 0; i < fw.nin; ++i) if (fw.in[i].dev == addr) fwerr("input buffer %#x reused while the firmware has it", addr);
         if (fw.nin >= 16) { fwerr("too many inputs"); break; }
@@ -320,7 +354,6 @@ static void cmd(const uint32_t *p, uint32_t size)
             if (fw.heldFor && fw.held.dev == b.dev) fwerr("output buffer %u returned while still a reference", b.tag);
             if (fw.nopb >= 64) { fwerr("too many outputs"); break; }
             fw.opb[fw.nopb++] = b;
-            if (b.tag < 64) fw.reuse[b.tag]++;
         } else if (fw.ndpb < 64) {
             fw.dpb[fw.ndpb++] = b;
         }
@@ -372,20 +405,10 @@ static void decode(void)
     if (!fw.started || fw.paused || fw.sc == SC_SILENT || fw.sc == SC_SYSERR) return;
     if (fw.sc == SC_STALL && fw.decoded == 20) return;
     if (!fw.nopb || fw.ndpb < PICS) return;
-    if (!fw.nin) {
-        if (fw.eos && !fw.eosDone) {
-            uint32_t e[EBD_WORDS + 9] = {EBD_WORDS * 4, HFI_MSG_SESSION_EMPTY_BUFFER, fw.sid};
-            e[EBD_PACKET_BUFFER] = fw.eosAddr;
-            fw.eosDone = 1;
-            post(e);
-            if (fw.sc != SC_EOS_PICTURE) fbd(take_opb(), 1, 0, HFI_BUFFERFLAG_EOS | HFI_BUFFERFLAG_DROP_FRAME);   /* as the real one, #111 */
-        }
-        return;
-    }
-    if (fw.sc == SC_EOS_PICTURE && fw.nin == 1 && fw.decoded == (int)g_ivf.frames - 1 && !fw.eos) return;
+    if (!fw.nin) return;
     if (fw.sc == SC_MIDSEQ && fw.decoded == 25) { event_seq(HFI_EVENT_DATA_SEQ_INSUFFICIENT); return; }
     FWBUF b = take_opb();
-    if (fw.srv && (uint32_t)fw.decoded + 1 < g_ivf.frames && g_pktSize[fw.decoded + 1] == 1) {   /* a hidden frame: an empty, dropped output (#112) */
+    if ((uint32_t)fw.decoded + 1 < g_ivf.frames && g_pktSize[fw.decoded + 1] == 1) {   /* a hidden frame: an empty, dropped output */
         fw.decoded++;
         input_back();
         fbd(b, 1, 0, HFI_BUFFERFLAG_DROP_FRAME);
@@ -396,6 +419,8 @@ static void decode(void)
     for (uint32_t y = 0; y < SH; ++y) for (uint32_t x = 0; x < SW; ++x) dst[y * stride + x] = Pixel(n, x, y);
     for (uint32_t y = 0; y < SH / 2; ++y) for (uint32_t x = 0; x < SW; ++x) dst[(lines + y) * stride + x] = Pixel(n, x, SH + y);
     if (fw.sc == SC_CORRUPT && n == 7) dst[(lines + SH / 2 - 1) * stride + SW - 1] ^= 1;      /* the very last visible byte */
+    if (fw.sc == SC_DAMAGED && n == 7) flags |= HFI_BUFFERFLAG_DATACORRUPT;
+    if (fw.sc == SC_MISSING && n == 7) flags |= HFI_BUFFERFLAG_DROP_FRAME;
     input_back();
     if (fw.heldFor && !--fw.heldFor) {
         uint32_t e[9] = {36, HFI_MSG_EVENT_NOTIFY, fw.sid, HFI_EVENT_RELEASE_BUFFER_REFERENCE, 0, 0, fw.held.dev, 0, fw.held.tag};
@@ -403,7 +428,6 @@ static void decode(void)
     } else if (fw.sc == SC_READONLY && !fw.heldFor && n % 5 == 1) {
         fw.held = b; fw.heldFor = 3; flags |= HFI_BUFFERFLAG_READONLY;
     }
-    if (fw.sc == SC_EOS_PICTURE && n == g_ivf.frames - 1) { flags |= HFI_BUFFERFLAG_EOS; fw.eosDone = 1; }
     if (fw.sc == SC_BAD_TAG && n == 30) b.tag = (b.tag + 1) % 11;                  /* names a buffer the firmware still has */
     fbd(b, 1, v6_nv12_bytes(SW, V6_ALIGN(SH, 32)), flags);
 }
@@ -424,178 +448,27 @@ static void fw_step(void)
     decode();
 }
 
-/* ---- checks -------------------------------------------------------------------------------------------------- */
-static int g_fail;
-#define CHECK(cond) do { if (!(cond)) { g_fail++; fprintf(stderr, "    FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
-
 static void Save(const char *path, const void *p, size_t n)
 {
     FILE *f = fopen(path, "wb");
     if (f) { fwrite(p, 1, n, f); fclose(f); }
 }
 
-static void Scenario(int sc)
-{
-    static uint8_t qmem[VenusArenaBytes] __attribute__((aligned(4096)));
-    const ULONG64 arena = PlanBytes(g_codec, SW, SH);
-    uint8_t *bmem = aligned_alloc(4096, arena);
-    VENUS_HFI_QUEUES q;
-    VCM_STATE v;
-    CTX c;
-    VD4_RESULT *r = calloc(1, sizeof(*r));
-    int before = g_fail;
-    memset(&fw, 0, sizeof(fw));
-    memset(&q, 0, sizeof(q));
-    memset(&v, 0, sizeof(v));
-    memset(&c, 0, sizeof(c));
-    memset(bmem, 0, arena);
-    memset(g_frames, 0, sizeof(g_frames));
-    memset(g_pages, 0, sizeof(g_pages));
-    g_intr = 0; g_doorbells = g_flushes = g_partials = 0;
-    if (!venus_queue_initialize(&q, qmem, VenusArenaBytes) || !venus_queue_stage_rings(&q, 0x25800000u)) {
-        CHECK(!"queue init"); return;
-    }
-    v.Q.Va = qmem; v.Q.Dev = 0x25800000u; v.Q.Bytes = QUEUE_BYTES;
-    v.B.Va = bmem; v.B.Dev = 0x25B00000u; v.B.Bytes = arena;
-    r->Magic = VD4_MAGIC; r->Version = VD4_VERSION; r->Bytes = sizeof(*r);
-    r->Options = sc == SC_OPTIONS ? (OPT_FW_BUFREQ | OPT_NO_CONCEAL | OPT_MIN_INPUT) : sc == SC_NOHASH ? OPT_NO_HASH : sc == SC_ONE ? OPT_ONE_BY_ONE : 0;
-    r->FwDebugMask = DEFAULT_FW_DEBUG;
-    r->DrainAddr = 0xdeadb000u;
-    r->Flags = F_GATE_OK | F_VCM_OK | F_QUEUE_STAGED | F_PIL_OPEN | F_LOADED | F_AUTHED | F_CTRL_OK | F_MMIO_MAPPED;
-    r->Flags2 = F2_BUF_ARENA;
-    r->GateOk = 1;
-    r->DevAddr = v.Q.Dev; r->BufDevAddr = v.B.Dev; r->BufBytes = (uint32_t)arena;
-    for (int i = 0; i < 3; ++i) c.io.Page[i] = g_pages[i];
-    c.r = r; c.v = &v; c.q = &q;
-    c.rx = calloc(1, VenusPacketMax);       /* BootVenus allocates these in the driver */
-    c.tx = calloc(1, 4096);
-    c.t0 = NowUs();
-    c.deadline = MAIN_DEADLINE_US;
-    c.codec = g_codec; c.ivf = g_ivf; c.ref = g_refs; c.refCount = g_ivf.frames; c.frames = g_frames; c.row = malloc(SW); c.arenaBytes = arena;
-    fw.q = &q; fw.bva = bmem; fw.bdev = (uint32_t)v.B.Dev; fw.bbytes = (uint32_t)arena; fw.sc = sc;
-
-    SysInit(&c);                              /* the shared op8vd4.c code from here on */
-    if ((r->Flags & F_INIT_DONE_OK) && !c.fatal) {
-        SysProps(&c);
-        if (!c.fatal) Session(&c);
-    }
-    for (ULONG i = 0; i < 3; ++i) {           /* the BootVenus snapshot part */
-        volatile VENUS_QUEUE_HEADER *h = &q.Table->Header[i];
-        r->QueueRead[i] = h->Read; r->QueueWrite[i] = h->Write;
-        r->QueueRxReq[i] = h->RxRequested; r->QueueTxReq[i] = h->TxRequested;
-        for (ULONG j = 0; j < VenusHeaderWords; ++j) r->QueueHeaderEnd[i * VenusHeaderWords + j] = ((volatile uint32_t *)h)[j];
-    }
-    r->Flags |= F_UNLOADED | F_REGS_RESTORED;
-    r->WorkerUs = Since(&c);
-    r->Stage = VD4_STEP_DONE;
-
-    char path[256];
-    snprintf(path, sizeof(path), "sim/%s-result.bin", ScName[sc]);
-    Save(path, r, sizeof(*r));
-
-    const uint32_t f2 = r->Flags2;
-    const uint32_t okSession = F2_SYS_PROPS | F2_SESSION | F2_CONFIGURED | F2_BUFS_SET | F2_LOADED | F2_STARTED |
-                               F2_ETB | F2_OUTPUTS_QUEUED | F2_FLUSHED | F2_STOPPED | F2_RELEASED |
-                               F2_BUFS_RELEASED | F2_ENDED;
-    CHECK(r->Flags & F_INIT_DONE_OK);
-    CHECK(r->InitDoneBytes == 3192);
-    CHECK(r->StepCount <= VD4_STEP_MAX && r->PktCount <= VD4_PKT_MAX);
-    CHECK(r->WorkerUs < MAIN_DEADLINE_US);
-    if (sc != SC_STUCK) {
-        CHECK(r->Flags & F_VERSION);
-        CHECK(f2 & F2_VERSION_PARSED);
-        CHECK(r->FwRev == ((1u << 24) | 113u));
-        CHECK(r->DrainAddr == 0xdeadb000u);
-        CHECK(!memcmp(r->FwVersion, "14:VIDEO.VPU.1.0-00113-PROD-1", 30));
-        CHECK(fw.dbgMode == HFI_DEBUG_MODE_QUEUE && fw.dbgConfig == DEFAULT_FW_DEBUG && fw.power == 1);
-        CHECK(fw.inW == (sc == SC_OPTIONS ? 128u : SW) && fw.inH == (sc == SC_OPTIONS ? 128u : SH));
-        CHECK(fw.out2W == SW && fw.out2H == V6_ALIGN(SH, 32));
-        CHECK(fw.out2Size == v6_nv12_bytes(SW, V6_ALIGN(SH, 32)) && fw.outSize == v6_nv12_ubwc_bytes(SW, V6_ALIGN(SH, 32)));
-        CHECK(fw.cnt[1] == 32 && fw.cnt[2] == 32 && fw.cnt[3] == 32);
-        CHECK(fw.ms[2] == 1 && fw.ms[3] == 2);             /* OUTPUT disabled, OUTPUT2 enabled (+1 encoded) */
-        CHECK(fw.workMode == (SH > 704 ? 2u : 1u) && fw.workRoute == 4 && fw.core == 1);
-        CHECK(fw.constraints[0] == HFI_BUFFER_OUTPUT2 && fw.constraints[1] == 2 && fw.constraints[2] == 128 &&
-              fw.constraints[4] == 32 && fw.constraints[8] == 16 && fw.constraints[9] == 256);
-        if (sc == SC_OPTIONS) CHECK(!fw.concealSeen && fw.getprops == 1 && (f2 & F2_FWREQ) && r->FwReqCount == 3);
-        else CHECK(fw.concealSeen == 1 && fw.conceal8 == 0x808010u && fw.conceal10 == 0x08020010u && !fw.getprops);
-        if (SW == 176) CHECK(fw.intSize[6] == (sc == SC_OPTIONS ? 6000000u : 5652480u) && fw.intSize[5] == 9068288u);
-        if (SW == 176) CHECK(r->LinuxSize[0] == 5652480u && r->LinuxSize[2] == 9068288u && r->LinuxSize[3] == 61440u &&
-              r->LinuxSize[4] == 90112u && r->LinuxSize[5] == 184320u);
-    }
-    const uint32_t N = g_ivf.frames;
-    switch (sc) {
-    case SC_NORMAL: case SC_REAL: case SC_NOEVENT: case SC_TORN: case SC_OPTIONS: case SC_NOHASH: case SC_READONLY: case SC_CORRUPT:
-    case SC_EOS_PICTURE: case SC_ONE:
-        CHECK((f2 & okSession) == okSession);
-        CHECK(!(f2 & (F2_SESSION_ERROR | F2_ABORTED | F2_DEADLINE | F2_ALLOC_FAIL)));
-        CHECK(!(r->Flags & (F_QUEUE_BAD | F_SYS_ERROR | F_WATCHDOG)));
-        CHECK(fw.ends == 1 && fw.stops == 1 && fw.relres == 1 && fw.flushes == 1 && !fw.aborts);
-        CHECK(r->StreamExit == 0 && r->InputsSent == N && r->InputsReturned == N && r->Outputs == N && fw.decoded == (int)N);
-        CHECK(r->EosSeen == 1 && r->DrainSent == 1 && !r->BadReturns && !r->InputErrors && !r->CorruptOutputs && !r->DroppedOutputs);
-        CHECK(r->EmptyOutputs == (sc == SC_EOS_PICTURE ? 0u : 1u) && (r->EosFlags & HFI_BUFFERFLAG_EOS));
-        if (sc == SC_ONE) CHECK(fw.maxIn == 1 && r->MaxInputs == 1 && r->LatCount == N - 1 && r->LatMinUs <= r->LatMaxUs && r->LatSumUs);
-        else CHECK(fw.maxIn == (int)INPUT_BUFS && r->MaxInputs == INPUT_BUFS && !r->LatCount);
-        CHECK(r->InputBytes == g_ivf.bytes - 32 - 12 * N);
-        if (sc == SC_NOHASH) CHECK(!r->HashMatch && !r->HashBad);
-        else if (sc == SC_CORRUPT) CHECK(r->HashMatch == N - 1 && r->HashBad == 1 && r->HashFirstBad == 7);
-        else CHECK(r->HashMatch == N && !r->HashBad);
-        for (uint32_t i = 0; i < N; ++i) CHECK(g_frames[i].Input == i && g_frames[i].Width == SW && g_frames[i].Height == SH);
-        for (int i = 0; i < 11; ++i) CHECK(fw.reuse[i] >= 2);                  /* every output buffer was recycled */
-        if (sc == SC_READONLY) CHECK(r->HeldOutputs >= 5 && r->ReleaseRefCount >= r->HeldOutputs - 1); else CHECK(!r->HeldOutputs);
-        if (sc == SC_NOEVENT) CHECK(!(f2 & F2_SEQ_EVENT) && !r->ContinueSent);
-        else CHECK((f2 & F2_SEQ_EVENT) && (f2 & F2_RECONFIG) && r->ReallocCount == 1 && fw.conts == 1 && r->ContinueSent == 1);
-        if (sc == SC_REAL) CHECK(r->SeqDpbFwMin == 32 && r->SeqBufCountMin == 0 && r->SeqParseEnd == 172 && !(f2 & F2_INSUFFICIENT));
-        if (sc == SC_TORN) CHECK((f2 & F2_NOT_READY_SEEN) && r->BadRecvCount == 1 && r->BadRecvResolved == 1);
-        break;
-    case SC_STUCK:
-        CHECK(r->Flags & F_QUEUE_BAD);
-        CHECK(!(r->Flags & F_VERSION) && !(f2 & F2_SESSION) && !fw.sessionUp);
-        break;
-    case SC_SILENT:
-        CHECK((f2 & (F2_SESSION | F2_STARTED | F2_ETB | F2_OUTPUTS_QUEUED | F2_DRAIN | F2_ENDED)) ==
-              (F2_SESSION | F2_STARTED | F2_ETB | F2_OUTPUTS_QUEUED | F2_DRAIN | F2_ENDED));
-        CHECK(!(f2 & (F2_FBD_OPB | F2_EBD)) && !r->Outputs && fw.ends == 1 && fw.flushes == 1);
-        break;
-    case SC_RESIZE:
-        CHECK(!r->Outputs && !fw.conts && !fw.decoded && (f2 & F2_ALLOC_FAIL) && fw.ends == 1);
-        break;
-    case SC_STALL:
-        CHECK(r->StreamExit == 52 && r->Outputs == 20 && r->HashMatch == 20 && fw.ends == 1 && fw.flushes == 1 && fw.stops == 1);
-        break;
-    case SC_MIDSEQ:
-        CHECK(r->StreamExit == 53 && r->Outputs >= 20 && !r->HashBad && fw.ends == 1 && fw.flushes == 1);
-        break;
-    case SC_BAD_TAG:
-        CHECK(r->StreamExit == 40 && r->Outputs == 30 && fw.ends == 1 && fw.flushes == 1);
-        break;
-    case SC_BAD_INPUT:
-        CHECK(r->StreamExit == 54 && r->BadReturns == 1 && fw.ends == 1 && fw.flushes == 1);
-        break;
-    case SC_SYSERR:
-        CHECK((r->Flags & F_SYS_ERROR) && !r->Outputs && !fw.ends && !fw.stops);
-        break;
-    default: break;
-    }
-    CHECK(r->BufUsed <= arena);
-    CHECK(fw.errors == 0);
-    printf("  %-11s %s  steps %2u pkts %3u/%3u  virtual %5.2f s  flags %08x flags2 %08x  partial %u out %u exit %u\n",
-           ScName[sc], g_fail == before ? "ok  " : "FAIL", r->StepCount, r->PktCount, r->PktTotal,
-           r->WorkerUs / 1e6, r->Flags, f2, g_partials, r->Outputs, r->StreamExit);
-    free(r);
-    free(bmem);
-    free(c.row);
-    free(c.rx);
-    free(c.tx);
-    fw.q = NULL;
-}
-
-/* ---- op8venus: DECODE requests instead of a file --------------------------------------------------------------- */
-enum { SRV_NORMAL, SRV_READONLY, SRV_CLOSE_FIRST, SRV_STALL, SRV_MIDSEQ, SRV_CORRUPT, SRV_IDLE, SRV_INTERLACED, SRV_COUNT };
-static const char *const SrvName[SRV_COUNT] = {"srv-normal", "srv-readonly", "srv-close-first", "srv-stall", "srv-mid-seq", "srv-corrupt", "srv-idle-2h", "srv-interlaced"};
-static const int SrvFw[SRV_COUNT] = {SC_REAL, SC_READONLY, SC_REAL, SC_STALL, SC_MIDSEQ, SC_CORRUPT, SC_REAL, SC_INTERLACED};
+/* Each case runs the driver's session code against the simulated firmware; not every case reaches SrvNext and SrvDone. */
+enum { SRV_NORMAL, SRV_READONLY, SRV_CLOSE_FIRST, SRV_STALL, SRV_MIDSEQ, SRV_CORRUPT, SRV_IDLE, SRV_INTERLACED,
+       SRV_NOEVENT, SRV_TORN, SRV_STUCK, SRV_SILENT, SRV_SYSERR, SRV_RESIZE, SRV_BAD_TAG, SRV_BAD_INPUT,
+       SRV_DAMAGED, SRV_MISSING, SRV_COUNT };
+static const char *const SrvName[SRV_COUNT] = {
+    "srv-normal", "srv-readonly", "srv-close-first", "srv-stall", "srv-mid-seq", "srv-corrupt", "srv-idle-2h", "srv-interlaced",
+    "noevent", "torn", "stuck", "silent", "syserr", "resize", "bad-tag", "bad-input", "damaged", "missing"
+};
+static const int SrvFw[SRV_COUNT] = {
+    SC_REAL, SC_READONLY, SC_REAL, SC_STALL, SC_MIDSEQ, SC_CORRUPT, SC_REAL, SC_INTERLACED,
+    SC_NOEVENT, SC_TORN, SC_STUCK, SC_SILENT, SC_SYSERR, SC_RESIZE, SC_BAD_TAG, SC_BAD_INPUT, SC_DAMAGED, SC_MISSING
+};
 static struct { int sc; uint32_t next, last, asked, good, bad, failed, after; uint8_t *out; uint32_t pitch; SRV_REQ q; } srv;
 
-static SRV_REQ *SrvNext(CTX *c)
+SRV_REQ *SrvNext(CTX *c)
 {
     (void)c;
     CHECK(!srv.out);
@@ -615,11 +488,14 @@ static SRV_REQ *SrvNext(CTX *c)
     srv.asked++;
     return &srv.q;
 }
-static void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status)
+void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status)
 {
     (void)c;
     CHECK(q == &srv.q && srv.out);
-    if (status == STATUS_SUCCESS) {
+    NTSTATUS expected = srv.last == 7 && srv.sc == SRV_DAMAGED ? STATUS_DATA_ERROR :
+                        srv.last == 7 && srv.sc == SRV_MISSING ? STATUS_NO_DATA_DETECTED : STATUS_SUCCESS;
+    if (status != STATUS_UNSUCCESSFUL) CHECK(status == expected);
+    if (status == STATUS_SUCCESS || status == STATUS_DATA_ERROR) {
         uint64_t h = PIC_HASH_SEED;
         int pad = 1;
         for (uint32_t y = 0; y < SH + SH / 2; ++y) {
@@ -628,6 +504,8 @@ static void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status)
         }
         CHECK(pad);
         if (h == g_refs[srv.last]) srv.good++; else srv.bad++;
+    } else if (status == STATUS_NO_DATA_DETECTED) {
+        CHECK(!q->picture);
     } else {
         srv.failed++;
     }
@@ -648,7 +526,7 @@ static void Service(int sc)
     uint32_t requests = 0;
     memset(&fw, 0, sizeof(fw)); memset(&q, 0, sizeof(q)); memset(&v, 0, sizeof(v)); memset(&c, 0, sizeof(c)); memset(&srv, 0, sizeof(srv));
     memset(bmem, 0, arena + pics); memset(g_pages, 0, sizeof(g_pages));
-    g_intr = 0; g_doorbells = g_flushes = g_partials = 0;
+    g_intr = 0; g_doorbells = 0;
     for (uint32_t i = 0; i < g_ivf.frames; ++i) requests += g_pktSize[i] != 1;
     srv.sc = sc;
     if (!venus_queue_initialize(&q, qmem, VenusArenaBytes) || !venus_queue_stage_rings(&q, 0x25800000u)) { CHECK(!"queue init"); return; }
@@ -661,24 +539,63 @@ static void Service(int sc)
     r->Flags2 = F2_BUF_ARENA; r->GateOk = 1;
     for (int i = 0; i < 3; ++i) c.io.Page[i] = g_pages[i];
     c.r = r; c.v = &v; c.q = &q; c.rx = calloc(1, VenusPacketMax); c.tx = calloc(1, 4096);
-    c.t0 = NowUs(); c.deadline = MAIN_DEADLINE_US; c.service = TRUE; c.cacheLine = 64;
-    c.codec = g_codec; c.ivf.width = SW; c.ivf.height = SH; c.arenaBytes = arena;
-    fw.q = &q; fw.bva = bmem; fw.bdev = (uint32_t)v.B.Dev; fw.bbytes = (uint32_t)(arena + pics); fw.sc = SrvFw[sc]; fw.srv = 1;
+    c.t0 = NowUs(); c.deadline = MAIN_DEADLINE_US; c.cacheLine = 64;
+    c.codec = g_codec; c.codedWidth = SW; c.codedHeight = SH; c.arenaBytes = arena;
+    fw.q = &q; fw.bva = bmem; fw.bdev = (uint32_t)v.B.Dev; fw.bbytes = (uint32_t)(arena + pics); fw.sc = SrvFw[sc];
     SysInit(&c);
     if ((r->Flags & F_INIT_DONE_OK) && !c.fatal) { SysProps(&c); if (!c.fatal) Session(&c); }
     const uint32_t f2 = r->Flags2, down = F2_SESSION | F2_LOADED | F2_STARTED | F2_FLUSHED | F2_STOPPED | F2_RELEASED | F2_BUFS_RELEASED | F2_ENDED;
-    CHECK((f2 & down) == down && !(f2 & (F2_ABORTED | F2_DEADLINE | (sc == SRV_INTERLACED ? 0 : F2_ALLOC_FAIL))));          /* every case ends the session cleanly */
-    CHECK(fw.ends == 1 && fw.stops == 1 && fw.relres == 1 && fw.flushes == 1 && !fw.aborts && !fw.errors);
-    CHECK(!srv.out && !srv.after && !r->DrainSent && !r->BadReturns && c.pbump <= pics && c.bump <= arena);
+    CHECK(g_doorbells == r->SoftInts && !fw.errors && !srv.out && !srv.after);
+    CHECK(!r->DrainSent && c.pbump <= pics && c.bump <= arena);
+    CHECK(r->BadReturns == (sc == SRV_BAD_TAG || sc == SRV_BAD_INPUT));
+    CHECK((r->Flags & F_INIT_DONE_OK) && r->InitDoneBytes == 3192);
+    CHECK(r->StepCount <= VD4_STEP_MAX && r->PktCount <= VD4_PKT_MAX);
+    if (sc == SRV_STUCK) {
+        CHECK((r->Flags & F_QUEUE_BAD) && !(r->Flags & F_VERSION) && !(f2 & F2_SESSION) && !fw.sessionUp);
+    } else {
+        CHECK(r->Flags & F_VERSION);
+        CHECK(f2 & F2_VERSION_PARSED);
+        CHECK(r->FwRev == ((1u << 24) | 113u));
+        CHECK(r->DrainAddr == 0xdeadb000u);
+        CHECK(!memcmp(r->FwVersion, "14:VIDEO.VPU.1.0-00113-PROD-1", 30));
+        CHECK(fw.dbgMode == HFI_DEBUG_MODE_QUEUE && fw.dbgConfig == DEFAULT_FW_DEBUG && fw.power == 1);
+        CHECK(fw.inW == SW && fw.inH == SH);
+        CHECK(fw.out2W == SW && fw.out2H == V6_ALIGN(SH, 32));
+        CHECK(fw.out2Size == v6_nv12_bytes(SW, V6_ALIGN(SH, 32)) && fw.outSize == v6_nv12_ubwc_bytes(SW, V6_ALIGN(SH, 32)));
+        CHECK(fw.cnt[1] == 32 && fw.cnt[2] == 32 && fw.cnt[3] == 32);
+        CHECK(fw.ms[2] == 1 && fw.ms[3] == 2);             /* OUTPUT disabled, OUTPUT2 enabled (+1 encoded) */
+        CHECK(fw.workMode == (((SW + 15) / 16) * (V6_ALIGN(SH, 32) / 16) > 3600 ? 2u : 1u) && fw.workRoute == 4 && fw.core == 1);
+        CHECK(fw.constraints[0] == HFI_BUFFER_OUTPUT2 && fw.constraints[1] == 2 && fw.constraints[2] == 128 &&
+              fw.constraints[4] == 32 && fw.constraints[8] == 16 && fw.constraints[9] == 256);
+        CHECK(fw.concealSeen == 1 && fw.conceal8 == 0x808010u && fw.conceal10 == 0x08020010u);
+        if (sc == SRV_SYSERR) {
+            CHECK((r->Flags & F_SYS_ERROR) && !r->Outputs && !fw.ends && !fw.stops && srv.failed == 1);
+        } else {
+            CHECK((f2 & down) == down && !(f2 & (F2_ABORTED | F2_DEADLINE)));
+            CHECK(!!(f2 & F2_ALLOC_FAIL) == (sc == SRV_INTERLACED || sc == SRV_RESIZE));
+            CHECK(fw.ends == 1 && fw.stops == 1 && fw.relres == 1 && fw.flushes == 1 && !fw.aborts);
+        }
+    }
     switch (sc) {
+    case SRV_SILENT: CHECK(srv.failed == 1 && !(f2 & (F2_FBD_OPB | F2_EBD)) && !r->Outputs); break;
+    case SRV_BAD_TAG: CHECK(srv.failed == 1 && r->StreamExit == 40); break;
+    case SRV_BAD_INPUT: CHECK(srv.failed == 1 && r->StreamExit == 54); break;
+    case SRV_DAMAGED: CHECK(srv.good == requests && r->CorruptOutputs == 1 && !srv.failed); break;
+    case SRV_MISSING: CHECK(srv.good == requests - 1 && r->ServeNoPicture == 1 && !srv.failed); break;
+    case SRV_TORN: case SRV_NOEVENT:
+        if (sc == SRV_TORN) CHECK((f2 & F2_NOT_READY_SEEN) && r->BadRecvCount == 1 && r->BadRecvResolved == 1);
+        if (sc == SRV_NOEVENT) CHECK(!(f2 & F2_SEQ_EVENT) && !r->ContinueSent);
+        /* fall through */
     case SRV_NORMAL: case SRV_READONLY: case SRV_IDLE:
         CHECK(srv.good == requests && !srv.bad && !srv.failed && r->Served == requests && !r->ServeFail && !r->ServeNoPicture && !r->StreamExit);
         CHECK(r->LatCount == requests - 1 && fw.maxIn <= 2 && r->InputsSent == g_ivf.frames && r->DroppedOutputs == g_ivf.frames - requests);
         if (sc == SRV_READONLY) CHECK(r->HeldOutputs >= 5);
+        if (sc == SRV_NORMAL) CHECK(r->SeqDpbFwMin == 32 && r->SeqBufCountMin == 0 && r->SeqParseEnd == 172);
         break;
     case SRV_CLOSE_FIRST: CHECK(!srv.asked && !r->InputsSent && !r->Served && !r->ServeFail); break;
     case SRV_STALL: CHECK(srv.failed == 1 && r->ServeFail == 1 && r->StreamExit == 52 && !srv.bad && srv.good == r->Served); break;
     case SRV_MIDSEQ: CHECK(srv.failed == 1 && r->ServeFail == 1 && r->StreamExit == 53 && !srv.bad && srv.good == r->Served); break;
+    case SRV_RESIZE:
     case SRV_INTERLACED: CHECK(srv.failed == 1 && !srv.good && !r->Outputs && !fw.conts && (f2 & F2_ALLOC_FAIL)); break;
     case SRV_CORRUPT: CHECK(srv.bad == 1 && srv.good == requests - 1 && !srv.failed); break;
     }
@@ -706,7 +623,7 @@ static void QueueCases(void)
     CHECK(venus_queue_receive(&q, 2, pkt, sizeof(pkt), &bytes, &notify, &d) == VenusQueueEmpty &&
           q.Table->Header[2].RxRequested == 0);                       /* debug queue: no rx_req (:268-276) */
     CHECK(venus_queue_receive(&q, 1, pkt, 64, &bytes, &notify, &d) == VenusQueueShortBuffer);
-    /* D3 end state: read 798, write 834, the 36-word version reply in between */
+    /* Version reply: read 798, write 834, the 36-word version reply in between */
     h->Read = 798; h->Write = 834;
     ring[798] = 0;                                                      /* index visible, size word not yet */
     CHECK(venus_queue_receive(&q, 1, pkt, sizeof(pkt), &bytes, &notify, &d) == VenusQueueNotReady && h->Read == 798);
@@ -751,7 +668,7 @@ static void SizeCases(void)
     CHECK(v6_compressed_v4l2(176, 144) == 184320u && v6_vp9_input_linux(176, 160) == 17694720u);
     CHECK(pkt_sys_init(p) == 12 && pkt_sys_get_property(p, 6) == 16 && pkt_sys_debug_config(p, 1, 0x1c) == 24 &&
           pkt_sys_power_control(p, 0) == 20 && pkt_session_init(p, 1, 2, 0x4000) == 20 &&
-          pkt_session_cmd(p, HFI_CMD_SESSION_START, 1) == 12 && pkt_session_get_property(p, 1, 0x202001) == 20 &&
+          pkt_session_cmd(p, HFI_CMD_SESSION_START, 1) == 12 &&
           pkt_session_set_buffers(p, 1, 6, 4096, 0x25b00000) == 36 &&
           pkt_session_release_buffers(p, 1, 6, 4096, 0x25b00000, 1) == 36 &&
           pkt_session_etb(p, 1, 0, 4096, 100, 0, 0x25b00000) == 60 && pkt_session_ftb(p, 1, 1, 4096, 0, 1) == 44 &&
@@ -779,9 +696,11 @@ int main(int argc, char **argv)
         size_t n = f ? fread(data, 1, sizeof(data), f) : 0;
         if (f) fclose(f);
         int e = ivf_open(&g_ivf, data, (uint32_t)n);
-        CHECK(!e && g_ivf.frames <= 4096);
-        if (e) { fprintf(stderr, "%s: ivf_open %d\n", argv[a], e); return 2; }
-        for (uint32_t cut = 0; cut < 200; ++cut) { IVF t; CHECK(ivf_open(&t, data, (uint32_t)n - 1 - cut) != 0 || t.frames < g_ivf.frames); }   /* cut files: refused, or fewer whole packets */
+        if (e || g_ivf.frames < 40 || g_ivf.frames > 4096) {
+            fprintf(stderr, "%s: need 40..4096 VP9 packets (ivf_open %d)\n", argv[a], e);
+            return 2;
+        }
+        for (uint32_t cut = 0; cut < 200 && cut < n; ++cut) { IVF t; CHECK(ivf_open(&t, data, (uint32_t)n - 1 - cut) != 0 || t.frames < g_ivf.frames); }   /* cut files: refused, or fewer whole packets */
         uint32_t pos = 32;
         for (uint32_t i = 0; i < g_ivf.frames; ++i) {
             ivf_next(&g_ivf, &pos, &g_pkt[i], &g_pktSize[i]);
@@ -794,10 +713,9 @@ int main(int argc, char **argv)
             g_refs[i] = h;
         }
         printf(" %s %ux%u %u frames, arena %.1f MiB\n", argv[a], SW, SH, g_ivf.frames, PlanBytes(g_codec, SW, SH) / 1048576.0);
-        for (int sc = 0; sc < SC_COUNT; ++sc) Scenario(sc);
         for (int sc = 0; sc < SRV_COUNT; ++sc) if (sc != SRV_INTERLACED) Service(sc);
     }
-    /* v3, H.264: the session does not look into the packets, so made-up ones do. What is inside them is h264_head.h's business (op8dxv). */
+    /* H.264 access units are opaque to the session. Use synthetic payloads. */
     static const uint16_t size264[][2] = {{176, 144}, {1280, 720}, {1920, 1088}, {3840, 2160}};
     g_codec = HFI_VIDEO_CODEC_H264;
     for (unsigned k = 0; k < sizeof(size264) / 4; ++k) {
@@ -813,7 +731,7 @@ int main(int argc, char **argv)
             g_refs[i] = h;
         }
         printf(" H.264 %ux%u %u access units, arena %.1f MiB\n", SW, SH, g_ivf.frames, PlanBytes(g_codec, SW, SH) / 1048576.0);
-        for (int sc = 0; sc < SRV_COUNT; ++sc) Service(sc);
+        for (int sc = 0; sc <= SRV_INTERLACED; ++sc) Service(sc);
     }
     {
         const uint8_t a[5] = {0, 0, 0, 1, 0x67}, b[4] = {0, 0, 1, 0x65}, c[4] = {0, 1, 0x65, 0}, d[4] = {0, 0, 1, 0xE5}, e[3] = {0, 0, 1};

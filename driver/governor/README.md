@@ -1,14 +1,26 @@
 # op8gov
 
-CPU 调频与温度保护。它是系统里唯一写 EPSS 性能寄存器的驱动。
+传统驱动，自动启动（Start 2）。只管 IN2010 的三组 CPU。Windows 通过 [op8pep](../op8pep/) 请求性能档位，op8gov 读取 TSENS、决定温度上限并写 EPSS 的 PERF_STATE。
 
-每 40 ms 做一次：
-1. **选择频率**：优先采用 Windows 经 [op8pep](../op8pep/) 传来的性能要求；超过 1 秒没有要求时，按最近 200 ms 的 CPU 负载自己估算。
-2. **限制温度**：读取 TSENS。最热的一点到 70 °C 时逐级降低上限，回到 65 °C 以下再逐级恢复；到 75 °C 时回到固件的低频设置并保持，直到低于 65 °C。
-3. **通知 Windows**：上限改变时告诉 op8pep，由它转告 Windows。
+## 日用设置
 
-卸载时把固件原来的设置写回去。
+下列值都在服务的 `Parameters` 键下，类型为 DWORD。日用值与默认值相同。
 
-两支驱动之间的数据格式在 [op8pep/inc](../op8pep/inc/) 的 `Op8CpuDemand.h` 与 `Op8CpuLimit.h`。参数默认值见[服务设置](../README.md#服务设置)；`PpmDemand=0` 不采用 Windows 的要求，`PpmLimit=0` 不回报上限。运行统计在 `Parameters` 下的 `Stats`、`Ppm`、`Lim`。
+| 参数 | 日用值 | 用途 |
+| --- | --- | --- |
+| `Mask` | 7 | 位 0、1、2 分别启用Silver（CPU 0–3）、Gold（4–6）和 Prime（7） |
+| `PeriodMs`、`AvgWin` | 40、5 | 每轮等待 40 ms，按最近 5 轮估算负载 |
+| `MarginPct`、`DownHold` | 125、3 | 负载估算留 25% 余量，按负载估算时连续 3 轮要求降频才下调。Windows 新的较低请求和高于上限的档位立即降下 |
+| `CoolDeciC`、`HotDeciC`、`GuardDeciC` | 650、700、750 | 低于 65 °C 恢复，达到 70 °C 限频，达到 75 °C 恢复固件档位并保持 |
+| `StepMs`、`StepDeciC` | 50、15 | 降低上限的最小间隔为 50 ms。每次至少降一档，每超过热阈值 1.5 °C 再多降一档 |
+| `PpmDemand`、`PpmLimit` | 1、1 | 分别接收性能请求和回报温度上限。只有值为 1 才启用 |
 
-温度门槛是为这台手机选的。改高之前请先确认散热。
+每组优先采用一秒内的有效请求。缺少请求时，按组内最忙的 CPU 估算，负载达到 90% 就取上限。两条路径都受温度上限约束。温度低于 65 °C 后解除保护，每隔至少 500 ms 恢复一档上限。卸载时撤销上限并写回固件档位。
+
+启动时至少要有一个有效的温度读数。运行中若一轮内所有读数都失效，代码会把这一轮当作低于冷却阈值处理，可能解除保护。
+
+接口见 [Op8CpuDemand.h](../op8pep/inc/Op8CpuDemand.h) 和 [Op8CpuLimit.h](../op8pep/inc/Op8CpuLimit.h)。上限变化至少间隔 250 ms 才通知，期间的中间值可能不发；未变化时约每两秒重发。卸载时的撤销立即发出。
+
+## 二进制记录
+
+`Parameters` 下的 `Result` 记录初始化结果，`Stats` 记录运行统计，`Ppm` 和 `Lim` 分别记录请求和上限。日用配置每 50 轮更新后三项。卸载时写 `Final`、`PpmFinal` 和 `Lim`。布局见 [op8gov.c](op8gov.c) 的 `GOV_STATS`、`GOV_PPM`、`GOV_LIM`。

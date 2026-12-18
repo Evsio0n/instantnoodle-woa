@@ -1,7 +1,6 @@
 # C:\op8\usb-start.ps1 -- USB host on the primary port at boot (run by C:\op8\usb-start.cmd from the OP8UsbStart task).
-# Order matters: SMMU stream 0 must be routed before the controller runs as a host (no route = DMA fault, #96 900E), and
-# the route is never taken away again. Never read the DWC3 registers from here: with URS owning the controller an idle
-# controller's bus is not voted and a read hangs the phone.
+# Route stream 0 before switching URS to host so DMA has a route even after op8usb stops.
+# URS owns DWC3 power. Reading an idle controller with its bus off can hang the phone.
 $svc = 'HKLM:\SYSTEM\CurrentControlSet\Services\op8usb'
 $urs = 'ACPI\QCOM0497\0'
 # Only the initial USB stream routing shares setup resources with the DSPs.
@@ -73,12 +72,5 @@ if (-not (Test-Path C:\op8\nodp)) {
   Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\op8pdk' -Name Mode -Value 10 -Type DWord
   sc.exe start op8pdk 2>&1 | Out-Null
   Log "DP Alt Mode keeper started (op8pdk)"
-}
-# SMMU fault watch (op8usb Mode 8 under its own service, so it keeps the marker): see op8usb.c Mode 8
-if (-not (Test-Path C:\op8\nowatch)) {
-  sc.exe stop op8usbw 2>&1 | Out-Null
-  Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\op8usbw' -Name Mode -Value 8 -Type DWord
-  sc.exe start op8usbw 2>&1 | Out-Null
-  Log "SMMU fault watch started (op8usbw)"
 }
 Log "done"

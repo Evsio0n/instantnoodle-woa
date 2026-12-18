@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT */
+/* Optional Windows service, separate from PonWake. Poll BoardKeys.asl via WMI,
+   send volume transitions to the GPIO button interface and save buttons.state
+   for the desktop fallback. ACPI handles power notifications. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <setupapi.h>
