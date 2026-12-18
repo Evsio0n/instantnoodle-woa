@@ -80,11 +80,15 @@ static VOID EvtSetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
     DEVCTX *c = cctx; NTSTATUS st = STATUS_SUCCESS; KIRQL irql; SENSOR *s = Sensor(c, p->reportId);
     KeAcquireSpinLock(&c->lock, &irql);
     if (s && p->reportBufferLen >= sizeof(FEATURE)) {
-        const FEATURE *f = (const FEATURE *)p->reportBuffer;
-        /* Power and sensitivity are read back locally. No commands go to op8slpi. */
-        s->f.reporting = f->reporting; s->f.power = f->power; s->f.interval = f->interval; s->f.sens = f->sens;
+        const FEATURE f = *(const FEATURE *)p->reportBuffer;
+        /* Six selectors each (0x0840..0x0845 and 0x0850..0x0855), numbered from 1. */
+        if (f.reporting < 1 || f.reporting > 6 || f.power < 1 || f.power > 6) st = STATUS_INVALID_PARAMETER;
+        else {
+            s->f.reporting = f.reporting; s->f.power = f.power; s->f.interval = f.interval; s->f.sens = f.sens;
+        }
     } else st = STATUS_INVALID_PARAMETER;
     KeReleaseSpinLock(&c->lock, irql);
+    if (!NT_SUCCESS(st)) DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "op8sens: invalid SET_FEATURE report %u\n", p->reportId);
     VhfAsyncOperationComplete(op, st);
 }
 static VOID EvtGetInput(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XFER_PACKET p)

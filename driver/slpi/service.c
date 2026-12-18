@@ -221,13 +221,14 @@ VOID AttachAls(VOID)
     StageIs(22);
 
     ULONG beat = 0, logged = 0, oxLogged = 0; BOOLEAN said[7] = {0};
-    ULONG published = 0, seenEpoch = Link.see_epoch;
+    ULONG published = 0, accelEvents = 0, seenEpoch = Link.see_epoch;
     ULONG64 lastReceiptUs=0, nextRebindPoll=0;
     SeeReceipt.LocalPort=Link.see_local_port;
     SaveSee();
     UNICODE_STRING cbn; RtlInitUnicodeString(&cbn, OP8_SAMPLE_CALLBACK);
     OBJECT_ATTRIBUTES coa; InitializeObjectAttributes(&coa, &cbn, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);
     NTSTATUS cs = ExCreateCallback(&SampleCb, &coa, TRUE, TRUE);
+    if (!NT_SUCCESS(cs)) { Fail((ULONG)cs); return; }
     Say("service: callback %s %#lx\n", "\\Callback\\Op8Sensors", (ULONG)cs);
     /* Short waits during the registry build keep the listener responsive. */
     ULONG res = ExSetTimerResolution(5000, TRUE); ResHeld = TRUE;
@@ -319,6 +320,7 @@ VOID AttachAls(VOID)
                 if (o->which == 0) {
                     BOOLEAN delivered=Publish(OP8_ACCEL,o->ticks,st,FloatScaled(o->v[0],1000),
                                               FloatScaled(o->v[1],1000),FloatScaled(o->v[2],1000));
+                    if (delivered) ++accelEvents;
                     if (delivered && SeeReceipt.Node && (Link.ox.sent & 1)) {
                         ++SeeReceipt.AccelPublishCount;
                         ULONG64 now=NowUs();
@@ -386,7 +388,7 @@ VOID AttachAls(VOID)
     Say("ox: have %#x sent %#x ack %#x failed %#x events %u dropped %u uids accel %u proximity %u gyro %u mag %u\n",
         Link.ox.have, Link.ox.sent, Link.ox.ack, Link.ox.failed, Link.ox.count, Link.ox.dropped, Link.ox.uids[0],
         Link.ox.uids[1], Link.ox.uids[2], Link.ox.uids[3]);
-    Put(L"AccelEvents", 0); Put(L"OxEvents", Link.ox.count); Put(L"OxAck", Link.ox.ack);
+    Put(L"AccelEvents", accelEvents); Put(L"OxEvents", Link.ox.count); Put(L"OxAck", Link.ox.ack);
     const struct va_state *v = &Link.vendor;
     Say("vattr: seen %#x sent %#x ack %#x failed %#x attrs %#x invalid %#x\n", v->seen, v->sent, v->ack, v->failed,
         v->received, v->invalid);

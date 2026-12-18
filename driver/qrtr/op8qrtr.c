@@ -192,13 +192,13 @@ static NTSTATUS Load(PCWSTR path)
     UNICODE_STRING n;RtlInitUnicodeString(&n,path); return ZwLoadDriver(&n);
 }
 
-/* Treat a missing file name as no skip request. Other errors, including a missing path, abort startup. */
+/* A missing file or directory means no skip request. */
 static NTSTATUS Skipped(PCWSTR path,BOOLEAN *skip)
 {
     UNICODE_STRING n; OBJECT_ATTRIBUTES a; FILE_NETWORK_OPEN_INFORMATION b;
     RtlInitUnicodeString(&n,path);InitializeObjectAttributes(&a,&n,OBJ_CASE_INSENSITIVE|OBJ_KERNEL_HANDLE,NULL,NULL);
     NTSTATUS s=ZwQueryFullAttributesFile(&a,&b);*skip=NT_SUCCESS(s);
-    return s==STATUS_OBJECT_NAME_NOT_FOUND ? STATUS_SUCCESS : s;
+    return s==STATUS_OBJECT_NAME_NOT_FOUND || s==STATUS_OBJECT_PATH_NOT_FOUND ? STATUS_SUCCESS : s;
 }
 
 /* STATUS_TIMEOUT passes NT_SUCCESS, so both waits require STATUS_SUCCESS. */
@@ -243,6 +243,16 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT d,PUNICODE_STRING path)
 {
     OBJECT_ATTRIBUTES a;InitializeObjectAttributes(&a,path,OBJ_KERNEL_HANDLE|OBJ_CASE_INSENSITIVE,NULL,NULL);
     NTSTATUS s=ZwOpenKey(&Key,KEY_QUERY_VALUE|KEY_SET_VALUE,&a); if(!NT_SUCCESS(s))return s;
+    /* Retire the previous launch times before publishing RouterStartMs, even in directory-only mode. */
+    PCWSTR stamps[]={L"SmmuReadyMs",L"SlpiStartMs",L"SlpiHandoffMs",L"AdspStartMs",L"DispatchFinishedMs"};
+    for(ULONG i=0;i<RTL_NUMBER_OF(stamps);i++){
+        UNICODE_STRING n;RtlInitUnicodeString(&n,stamps[i]);
+        s=ZwDeleteValueKey(Key,&n);
+        if(!NT_SUCCESS(s) && s!=STATUS_OBJECT_NAME_NOT_FOUND){
+            DbgPrintEx(DPFLTR_IHVDRIVER_ID,DPFLTR_ERROR_LEVEL,"op8qrtr: cannot clear %wZ (%#lx)\n",&n,(ULONG)s);
+            ZwClose(Key);return s;
+        }
+    }
     PDEVICE_OBJECT device=NULL;
     UNICODE_STRING name=RTL_CONSTANT_STRING(OP8_QRTR_NAME);
     s=IoCreateDevice(d,0,&name,FILE_DEVICE_UNKNOWN,FILE_DEVICE_SECURE_OPEN,FALSE,&device);

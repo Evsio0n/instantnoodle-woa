@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * IN2010 PIL handles only the GPU zap shader (PAS 13) and Venus (PAS 9).
- * TrustZone authenticates both images. The AUTH result reports PAS status,
- * even if the separate EL2 start leaves Venus in reset.
+ * TrustZone authenticates both images. On EL2, Venus AUTH also requires
+ * the local core start to succeed.
  *
  * qcdxkm8250 opens the PIL interface in sub_1402B5C80 and submits the GPU
  * image path in sub_1402B9068. For Venus, only the op8venus request name
@@ -402,6 +402,26 @@ static NTSTATUS PasLoad(ULONG pas, PCWSTR path)
     return STATUS_SUCCESS;
 }
 
+// Under PilLock. Keep PAS 9 reserved if TrustZone cannot stop the firmware.
+static NTSTATUS ReleaseVenus(VOID)
+{
+    const UINT64 bit = 1ULL << PAS_VENUS;
+    BOOLEAN authed = (PasAuthed & bit) != 0;
+    if (authed) {
+        SCM_RES r = ScmCall(PAS_SVC, 6 /* PAS_SHUTDOWN */, 1, PAS_VENUS, 0, 0);
+        LogLine("venus-shutdown", PAS_VENUS, r.a0, r.a1, PasOwner[PAS_VENUS]);
+        if (r.a0 || r.a1) return STATUS_UNSUCCESSFUL;
+    } else if (PasMeta[PAS_VENUS]) {
+        MmFreeContiguousMemorySpecifyCache(PasMeta[PAS_VENUS], PasMetaBytes[PAS_VENUS], MmNonCached);
+        PasMeta[PAS_VENUS] = NULL;
+    }
+    PasLoaded &= ~bit;
+    PasAuthed &= ~bit;
+    PasOwner[PAS_VENUS] = 0;
+    if (authed) VenusEl2Halt();
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS PasAuth(ULONG pas)
 {
     if (pas >= PAS_MAX)
@@ -423,8 +443,13 @@ static NTSTATUS PasAuth(ULONG pas)
         return STATUS_UNSUCCESSFUL;
     }
     PasAuthed |= 1ULL << pas;
-    if (pas == PAS_VENUS)
-        VenusEl2Start();
+    if (pas == PAS_VENUS) {
+        NTSTATUS s = VenusEl2Start();
+        if (!NT_SUCCESS(s)) {
+            ReleaseVenus();   // Close retries if PAS shutdown failed.
+            return s;
+        }
+    }
     return STATUS_SUCCESS;
 }
 
@@ -523,8 +548,8 @@ static NTSTATUS DispatchCreateClose(PDEVICE_OBJECT dev, PIRP irp)
     } else if (st->MajorFunction != IRP_MJ_CREATE && *slot) {
         PIL_SESSION *entry = *slot;
         *slot = entry->Next;
-        // A pending PAS stays associated with this now-retired serial. A later file
-        // cannot adopt it. The caller must unload a running Venus before closing.
+        if (entry->Pas == PAS_VENUS && PasOwner[PAS_VENUS] == entry->Serial)
+            s = ReleaseVenus();
         LogLine("file-end", entry->Serial, entry->Pas, entry->Phase, 0);
         ExFreePoolWithTag(entry, 'slPO');
     }
@@ -588,18 +613,8 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
             PasOwner[pas] = 0;
         }
     } else {
-        s = STATUS_SUCCESS; // The authenticated GPU zap remains loaded on GPU power collapse.
-        if (pas == PAS_VENUS) {
-            SCM_RES r = ScmCall(PAS_SVC, 6 /* PAS_SHUTDOWN */, 1, PAS_VENUS, 0, 0);
-            LogLine("venus-shutdown", pas, r.a0, r.a1, serial);
-            if (r.a0 || r.a1) s = STATUS_UNSUCCESSFUL;
-            else {
-                PasLoaded &= ~bit;
-                PasAuthed &= ~bit;
-                PasOwner[pas] = 0;
-                VenusEl2Halt();
-            }
-        }
+        // The authenticated GPU zap remains loaded on GPU power collapse.
+        s = pas == PAS_VENUS ? ReleaseVenus() : STATUS_SUCCESS;
         if (NT_SUCCESS(s)) {
             file->Phase = PilIdle;
             if (outLen >= 4) {

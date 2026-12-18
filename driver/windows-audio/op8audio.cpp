@@ -10,12 +10,32 @@
 
 #define TAG 'oA8P'
 extern "C" void __cdecl _purecall(void) { KeBugCheckEx(0x4F504155, 0, 0, 0, 0); }   /* 'OPAU' */
-void *__cdecl operator new(size_t n) { return ExAllocatePool2(POOL_FLAG_NON_PAGED, n, TAG); }
+void *__cdecl operator new(size_t n, ULONG tag) noexcept { return ExAllocatePool2(POOL_FLAG_NON_PAGED, n, tag); }
 void __cdecl operator delete(void *p) { if (p) ExFreePoolWithTag(p, TAG); }
 void __cdecl operator delete(void *p, size_t) { if (p) ExFreePoolWithTag(p, TAG); }
 
-/* One shared block per direction and a common callback object. */
-static OP8_AUDIO_SHARED *Shared, *SharedCap;
+/* One stream per direction. Keep a timed-out mapping and its port alive
+   across stream destruction until the worker gives up the buffer. */
+struct ENDPOINT {
+    OP8_AUDIO_SHARED Shared;
+    volatile LONG Open;
+    PPORTWAVERTSTREAM HeldPort;
+    PMDL HeldMdl;
+    PUCHAR HeldVa;
+    BOOLEAN Reclaim()
+    {
+        if (InterlockedCompareExchange(&Shared.Streaming, 0, 0)) return FALSE;
+        if (HeldPort) {
+            Shared.Ring = NULL; Shared.RingBytes = 0;
+            HeldPort->UnmapAllocatedPages(HeldVa, HeldMdl);
+            HeldPort->FreePagesFromMdl(HeldMdl);
+            HeldPort->Release();
+            HeldPort = NULL; HeldMdl = NULL; HeldVa = NULL;
+        }
+        return TRUE;
+    }
+};
+static ENDPOINT *Render, *Record;
 static PCALLBACK_OBJECT AudioCb;
 static PUNICODE_STRING SvcKey; static WCHAR SvcKeyBuf[256]; static UNICODE_STRING SvcKeyStr;
 static VOID Note(PCWSTR name, ULONG v)
@@ -106,22 +126,36 @@ class CStream : public IMiniportWaveRTStream {
 public:
     REFCOUNT_IMPL
     PPORTWAVERTSTREAM Port = NULL; PMDL Mdl = NULL; PUCHAR Va = NULL; ULONG Bytes = 0; KSSTATE State = KSSTATE_STOP;
-    BOOLEAN Capture = FALSE; OP8_AUDIO_SHARED *Sh = NULL; ULONG Period = 1920;
+    BOOLEAN Capture = FALSE; OP8_AUDIO_SHARED *Sh = NULL; ENDPOINT *Endpoint = NULL;
     virtual ~CStream()
     {
-        Stop();
-        if (Va && Mdl) Port->UnmapAllocatedPages(Va, Mdl);
-        if (Mdl) Port->FreePagesFromMdl(Mdl);
+        if (Endpoint) {
+            ReleaseBuffer(Stop());
+            InterlockedExchange(&Endpoint->Open, 0);
+        }
         if (Port) Port->Release();
     }
-    VOID Stop()
+    BOOLEAN Stop()
     {
-        if (!Sh) return;
         InterlockedExchange(&Sh->State, 0);
         if (AudioCb) ExNotifyCallback(AudioCb, (PVOID)(ULONG_PTR)(Capture ? OP8_AUDIO_CAPTURE_STOP : OP8_AUDIO_STOP), Sh);
-        /* Bounded wait after notification. FreeAudioBuffer can still run on timeout. */
         for (ULONG i = 0; i < 100 && Sh->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -100000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
-        Note(Capture ? L"CapStopStreaming" : L"StopStreaming", (ULONG)Sh->Streaming);
+        BOOLEAN stopped = Endpoint->Reclaim();
+        Note(Capture ? L"CapStopStreaming" : L"StopStreaming", stopped ? 0 : 1);
+        return stopped;
+    }
+    VOID ReleaseBuffer(BOOLEAN stopped)
+    {
+        if (!Mdl) return;
+        if (stopped) {
+            Sh->Ring = NULL; Sh->RingBytes = 0;
+            Port->UnmapAllocatedPages(Va, Mdl);
+            Port->FreePagesFromMdl(Mdl);
+        } else {
+            Port->AddRef();
+            Endpoint->HeldPort = Port; Endpoint->HeldMdl = Mdl; Endpoint->HeldVa = Va;
+        }
+        Mdl = NULL; Va = NULL; Bytes = 0;
     }
     STDMETHODIMP_(NTSTATUS) QueryInterface(REFIID iid, PVOID *out)
     {
@@ -134,13 +168,17 @@ public:
     STDMETHODIMP_(NTSTATUS) SetState(KSSTATE s)
     {
         Note(Capture ? L"CapLastState" : L"LastState", (ULONG)s);
-        if (s == KSSTATE_RUN && State != KSSTATE_RUN && Sh && Va) {
+        if (s == KSSTATE_RUN && State != KSSTATE_RUN) {
+            if (!Va) return STATUS_INVALID_DEVICE_STATE;
+            if (!Endpoint->Reclaim()) return STATUS_DEVICE_BUSY;
             Sh->Ring = Va; Sh->RingBytes = Bytes; Sh->ReadPos = 0; Sh->ReadTotal = 0;
             Sh->LastAdvance = KeQueryInterruptTime(); Sh->Error = 0;
             InterlockedExchange(&Sh->State, 1);
             if (CallbackOpen()) ExNotifyCallback(AudioCb, (PVOID)(ULONG_PTR)(Capture ? OP8_AUDIO_CAPTURE_RUN : OP8_AUDIO_RUN), Sh);
-        } else if (s != KSSTATE_RUN && State == KSSTATE_RUN) Stop();
-        if (s == KSSTATE_STOP && Sh) { Sh->ReadPos = 0; Sh->ReadTotal = 0; }
+        } else if (s != KSSTATE_RUN && (State == KSSTATE_RUN || Sh->Streaming)) {
+            if (!Stop()) { State = s; return STATUS_IO_TIMEOUT; }
+        }
+        if (s == KSSTATE_STOP) { Sh->ReadPos = 0; Sh->ReadTotal = 0; }
         /* Success acknowledges the local state. The callback returns no backend status. */
         State = s;
         return STATUS_SUCCESS;
@@ -153,6 +191,7 @@ public:
     }
     STDMETHODIMP_(NTSTATUS) AllocateAudioBuffer(ULONG req, PMDL *mdl, ULONG *actual, ULONG *offset, MEMORY_CACHING_TYPE *cache)
     {
+        if (Mdl || !Endpoint->Reclaim()) return STATUS_DEVICE_BUSY;
         ULONG n = req < 64 * 1920 ? 64 * 1920 : req;      /* minimum 640 ms render or 1280 ms capture */
         n = (n + 1919) / 1920 * 1920;                     /* whole periods: 10 ms of stereo, 20 ms of mono */
         PHYSICAL_ADDRESS lo, hi; lo.QuadPart = 0; hi.QuadPart = -1LL;
@@ -168,9 +207,9 @@ public:
     }
     STDMETHODIMP_(VOID) FreeAudioBuffer(PMDL mdl, ULONG)
     {
-        Stop();
-        if (Sh) { Sh->Ring = NULL; Sh->RingBytes = 0; }
-        if (mdl && mdl == Mdl) { if (Va) Port->UnmapAllocatedPages(Va, Mdl); Port->FreePagesFromMdl(Mdl); Mdl = NULL; Va = NULL; Bytes = 0; }
+        BOOLEAN stopped = Stop();
+        State = KSSTATE_STOP;
+        if (mdl == Mdl) ReleaseBuffer(stopped);
     }
     STDMETHODIMP_(VOID) GetHWLatency(KSRTAUDIO_HWLATENCY *l) { l->FifoSize = 8 * 1920; l->ChipsetDelay = 0; l->CodecDelay = 0; }
     STDMETHODIMP_(NTSTATUS) GetPositionRegister(KSRTAUDIO_HWREGISTER *) { return STATUS_NOT_SUPPORTED; }
@@ -202,9 +241,12 @@ public:
         WAVEFORMATEX *w = &((KSDATAFORMAT_WAVEFORMATEX *)fmt)->WaveFormatEx;
         Note(Capture ? L"CapFormatChannels" : L"FormatChannels", w->nChannels); Note(Capture ? L"CapFormatRate" : L"FormatRate", w->nSamplesPerSec);
         if (w->nChannels != (Capture ? 1 : 2) || w->nSamplesPerSec != 48000 || w->wBitsPerSample != 16) return STATUS_NO_MATCH;
-        CStream *s = new CStream();
-        if (!s) return STATUS_INSUFFICIENT_RESOURCES;
-        s->Port = port; port->AddRef(); s->Capture = Capture; s->Sh = Capture ? SharedCap : Shared;
+        ENDPOINT *ep = Capture ? Record : Render;
+        if (!ep || InterlockedCompareExchange(&ep->Open, 1, 0)) return STATUS_DEVICE_BUSY;
+        if (!ep->Reclaim()) { InterlockedExchange(&ep->Open, 0); return STATUS_DEVICE_BUSY; }
+        CStream *s = new (TAG) CStream();
+        if (!s) { InterlockedExchange(&ep->Open, 0); return STATUS_INSUFFICIENT_RESOURCES; }
+        s->Port = port; port->AddRef(); s->Capture = Capture; s->Endpoint = ep; s->Sh = &ep->Shared;
         *out = s;
         return STATUS_SUCCESS;
     }
@@ -219,16 +261,19 @@ public:
 /* ---- adapter ---- */
 static NTSTATUS StartDevice(PDEVICE_OBJECT dev, PIRP irp, PRESOURCELIST res)
 {
-    PPORT topoPort = NULL, wavePort = NULL, micTopoPort = NULL, micPort = NULL; NTSTATUS s;
-    CTopo *topo = new CTopo(); CWave *wave = new CWave(); CTopo *micTopo = new CTopo(); CWave *mic = new CWave();
-    if (!topo || !wave || !micTopo || !mic) return STATUS_INSUFFICIENT_RESOURCES;
+    PPORT topoPort = NULL, wavePort = NULL, micTopoPort = NULL, micPort = NULL;
+    NTSTATUS s = STATUS_INSUFFICIENT_RESOURCES;
+    BOOLEAN newRender = !Render, newRecord = !Record, newCallback = !AudioCb;
+    CTopo *topo = new (TAG) CTopo(); CWave *wave = new (TAG) CWave();
+    CTopo *micTopo = new (TAG) CTopo(); CWave *mic = new (TAG) CWave();
+    if (!topo || !wave || !micTopo || !mic) goto done;
     micTopo->Desc = &TopoMicFilter; mic->Capture = TRUE;
     for (ULONG k = 0; k < 2; k++) {
-        OP8_AUDIO_SHARED **p = k ? &SharedCap : &Shared;
+        ENDPOINT **p = k ? &Record : &Render;
         if (*p) continue;
-        *p = (OP8_AUDIO_SHARED *)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(OP8_AUDIO_SHARED), TAG);
-        if (!*p) return STATUS_INSUFFICIENT_RESOURCES;
-        (*p)->Magic = OP8_AUDIO_MAGIC; (*p)->Size = sizeof(OP8_AUDIO_SHARED);
+        *p = new (TAG) ENDPOINT();
+        if (!*p) goto done;
+        (*p)->Shared.Magic = OP8_AUDIO_MAGIC; (*p)->Shared.Size = sizeof(OP8_AUDIO_SHARED);
     }
     CallbackOpen();
     s = PcNewPort(&topoPort, CLSID_PortTopology); Note(L"TopoPort", (ULONG)s);
@@ -245,11 +290,20 @@ static NTSTATUS StartDevice(PDEVICE_OBJECT dev, PIRP irp, PRESOURCELIST res)
     if (NT_SUCCESS(s)) { s = micPort->Init(dev, irp, (PUNKNOWN)(IMiniportWaveRT *)mic, NULL, res); Note(L"MicInit", (ULONG)s); }
     if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"WaveIn", micPort); Note(L"MicRegister", (ULONG)s); }
     if (NT_SUCCESS(s)) { s = PcRegisterPhysicalConnection(dev, micTopoPort, 1, micPort, 0); Note(L"MicConnect", (ULONG)s); }
-    topo->Release(); wave->Release(); micTopo->Release(); mic->Release();
+done:
+    if (topo) topo->Release();
+    if (wave) wave->Release();
+    if (micTopo) micTopo->Release();
+    if (mic) mic->Release();
     if (topoPort) topoPort->Release();
     if (wavePort) wavePort->Release();
     if (micTopoPort) micTopoPort->Release();
     if (micPort) micPort->Release();
+    if (!NT_SUCCESS(s)) {
+        if (newCallback && AudioCb) { ObDereferenceObject(AudioCb); AudioCb = NULL; }
+        if (newRecord) { delete Record; Record = NULL; }
+        if (newRender) { delete Render; Render = NULL; }
+    }
     Note(L"StartStatus", (ULONG)s);
     return s;
 }

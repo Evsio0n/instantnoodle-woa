@@ -11,8 +11,8 @@ Lib/wdf/kmdf/arm64/{1.15,1.33}; op8dxv also needs Include/10.0.26100.0/um and Li
 inconsistent case, so use a case-insensitive file system (Windows, or macOS' default).
 
 "same" means: identical to the recorded build, without the signature, the checksum and the link time. The recorded build is the file that ran on
-the development phone: the daily file for op8dpp, op8gov, op8audio and Op8SmmuTrace, and for the others the build of this source that replaced the
-daily file in a full check on the phone. That needs the same compiler (Apple clang 21.0.0) and linker (LLD 18.1.3; op8dxv: LLD 23.1.5, because
+the development phone: the daily file for Op8SmmuTrace, and for the others the build of this source that replaced the daily file in a
+full check on the phone. That needs the same compiler (Apple clang 21.0.0) and linker (LLD 18.1.3; op8dxv: LLD 23.1.5, because
 ARM64X needs a recent one). With other versions the code is equivalent but not identical. The results are unsigned: sign them with your own test
 certificate."""
 import argparse, hashlib, shutil, struct, subprocess, sys, tempfile
@@ -57,7 +57,7 @@ DRIVERS = {
                  "adsp/amp.c", "adsp/guard.c", "adsp/ring.c", "adsp/mic.c",
                  "common/op8route.c", "common/op8wd.c", "qrtr/client.c", "qrtr/hk_qrtr_wire.c"],
         "dsp", ["-DOP8_QRTR_EDGE=QrAdsp"],
-        "36f738c535e502e8ea0f79e0961c9c1b41b1d897b93fefe8c809e148efa7b7c7"),
+        "0aef4af9b14d31397d8a259248083eaae1ba7e1ee1d33fd88d9dea5ca6d2ed4e"),
     "op8slpi": (["slpi/op8slpi.c", "slpi/boot.c", "slpi/el2.c", "slpi/route.c",
         "slpi/glink.c", "slpi/service.c", "slpi/see-motion.c",
         "slpi/xnu/slpi_smem_ro.c", "slpi/xnu/slpi_oem130.c", "slpi/xnu/slpi_glink_core.c",
@@ -66,32 +66,32 @@ DRIVERS = {
         "slpi/xnu/hk_vendor_attributes.c", "slpi/xnu/hk_wise_sample.c",
         "common/op8route.c", "common/op8wd.c", "qrtr/client.c"],
         "dsp", ["-DOP8_QRTR_EDGE=QrSlpi"],
-        "7e731be9eecab8391aac0b5835a4fc70af9449558f11390c373b8c873c71c721"),
+        "4284174aec0d07f0470ebd390d2bb260a4959d081e63a0e656ad140b79e31790"),
     "op8qrtr": (["qrtr/op8qrtr.c", "qrtr/directory.c", "qrtr/hk_qrtr_wire.c"],
         "dsp", [],
-        "1e578ecb57b828a934a1f521052d44deb0c0aab1009687c4dc77db05b85e1e32"),
+        "32f60ee2f56eccc4930610bd732c266a3b4ba42d68a8d52347feea69995c4e29"),
     "op8pil": (["pil/op8pil.c", "pil/venus_el2.c", "common/op8route.c", "common/op8wd.c"],
         "legacy", [],
-        "419eca2cd1e55970488477102690e15af4dd1bc154a598b26bd0c981082f9df1"),
+        "4c6abe59ce93bfb405501e862204a83eb68beec7b03f22215374c04a607c0132"),
     "op8dpp": (["wlan-mac/op8dpp.c", "wlan-mac/persist_ext4.c"], "legacy", [],
-        "bb0a3e2a936d17b2d636a089a437006d64ef66fe4d57b55529d313390e50cc35"),
+        "36d1fb79bda2f880f064aec19c5da45423eaab72201b8bee3d93be521baa228c"),
     "op8usb": (["usb/op8usb.c"], "legacy", [],
-        "5df665c2eecf168b647ea9c7e4da354e28a618fee47cf9d968fcffee6d41d18e"),
+        "7004bfbe67db12caffad0f207e26fb60e2892ec519e8ef450b36334f41e80e95"),
     "op8wd": (["watchdog/op8wd.c"], "legacy", [],
-        "23bbb03a99d3dddde1d4ac574d91b86ebd7ff3e74820d56ef2444ac35f1f0999"),
+        "81a53900e878b5ab43059ef43c75641d9d09d4a42fc599e465bbc2a45c9c30e2"),
     "op8gov": (["governor/op8gov.c"], "gov", [],
-        "126fa58404dd0c0c3bde42c6fdb289df932e51b27d91b7ba2c937b45d78d6e86"),
+        "2c26d1cf9af2ba76a4afcf24e02a6fa9004b399632cded1115df632358389bd7"),
     "op8venus": (["video/op8venus/op8venus.c", "video/op8venus/platform.c", "video/op8venus/session.c",
                   "video/op8venus/bufsize.c", "video/op8venus/hfi.c", "video/op8venus/hfi_pkt.c",
                   "video/op8venus/hfi_queue.c"], "venus", [],
-        "df831975a55e33bdf82eef60fc5cc3e2075b23e8a0b75f7315707cbd13778629"),
+        "4bbad4b6029aff9fe12f5b4aca4f66abca9880f079f362e0d7c0e43266609a2f"),
     "op8dxv": (["video/op8dxv/op8dxv.c", "video/op8dxv/h264_head.c", "video/op8dxv/vp9_head.c",
                 "video/op8dxv/defer.c", "video/op8dxv/fit.c"], "", [],
-        "9ba3a8001b94e257e4e7f491dae772bfd2ede3bf2a0742b18a2becd49c14d6a8"),
+        "04d35b9198402e2ec1a9065c58105178021b8337e527caf23d4bf2456c99c0e0"),
     "op8sens": (["sensors/op8sens.c", "sensors/descriptor.c"], "vhf", [],
-        "bab7ed1ca23f72d308a51c3fc78fbc5ab351d1b74a90fa402a0f668bfe20b35c"),
+        "cead42c69e261929297a042193dc92a54032d66ce4449bca8cb96adbbbfeacd7"),
     "op8audio": (["windows-audio/op8audio.cpp"], "portcls", [],
-        "bdf11018ba79b92581e69a4db3466a9336784478406dd836894fb1cf47f00ccc"),
+        "56e7cc2049699729787f73711d574f41af8dc2026fc4ca37e9b9275c20575e25"),
     "Op8Bt": (["bluetooth/Op8Bt.c", "bluetooth/Handshake.c"], "kmdf2", [],
         "4857a4b5b001e90a5f0d2df20663c309c079eefaeae97cdabf759887ebc9fdc2"),
     "Sy771": (["input/touch/Sy771.c", "input/touch/report.c"], "kmdf2", [],

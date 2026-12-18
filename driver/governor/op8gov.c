@@ -131,13 +131,13 @@ static LONG SensorDeciC(int ctl, int n, int tries)
 }
 static LONG Hottest(ULONG *where)
 {
-    LONG max = -1000;   /* Without a valid reading, Tick treats this as below CoolDeciC. */
+    LONG max = -1000;
     for (int c = 0; c < 2; c++) for (int n = 0; n < NSENS; n++) {
         if (!(S.SensorMask & (1u << (c * 16 + n)))) continue;
         LONG t = SensorDeciC(c, n, 40);
         if (t != INVALID_TEMP && t > max && t < 1500) { max = t; *where = (c << 8) | n; }
     }
-    return max;
+    return max == -1000 ? INVALID_TEMP : max;
 }
 static void SetRow(int d, ULONG row)
 {
@@ -180,22 +180,29 @@ static void Tick(void)
         }
     } else S.Errors++;
 
-    ULONG where = 0; LONG hot = Hottest(&where); S.CurDeciC = hot;
-    if (hot > S.MaxDeciC) { S.MaxDeciC = hot; S.MaxSensor = where; }
-    if (hot >= S.GuardDeciC) { if (!S.Tripped) { S.Tripped = 1; S.Trips++; if (!S.TripTick) { S.TripTick = S.Ticks; S.TripDeciC = hot; } RestoreFirmware(); } }
-    else if (S.Tripped && hot < S.CoolDeciC) S.Tripped = 0;
-    if (hot >= S.HotDeciC && t - LastCapDown >= (ULONG64)S.StepMs * 10000) {
-        /* Drop one row at HotDeciC and one more per StepDeciC above it. */
-        ULONG step = 1 + (ULONG)(hot - S.HotDeciC) / S.StepDeciC;
-        LastCapDown = t;
-        for (int d = 0; d < 3; d++) {
-            S.Cap[d] = S.Cap[d] > S.Floor[d] + step ? S.Cap[d] - step : S.Floor[d];
-            if (S.Cap[d] < S.CapMin[d]) S.CapMin[d] = S.Cap[d];
+    ULONG where = 0; LONG hot = Hottest(&where);
+    if (hot == INVALID_TEMP) {
+        if (S.CurDeciC != INVALID_TEMP)
+            DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "op8gov: no valid TSENS reading, holding thermal limits\n");
+        S.Errors++;
+    } else {
+        if (hot > S.MaxDeciC) { S.MaxDeciC = hot; S.MaxSensor = where; }
+        if (hot >= S.GuardDeciC) { if (!S.Tripped) { S.Tripped = 1; S.Trips++; if (!S.TripTick) { S.TripTick = S.Ticks; S.TripDeciC = hot; } RestoreFirmware(); } }
+        else if (S.Tripped && hot < S.CoolDeciC) S.Tripped = 0;
+        if (hot >= S.HotDeciC && t - LastCapDown >= (ULONG64)S.StepMs * 10000) {
+            /* Drop one row at HotDeciC and one more per StepDeciC above it. */
+            ULONG step = 1 + (ULONG)(hot - S.HotDeciC) / S.StepDeciC;
+            LastCapDown = t;
+            for (int d = 0; d < 3; d++) {
+                S.Cap[d] = S.Cap[d] > S.Floor[d] + step ? S.Cap[d] - step : S.Floor[d];
+                if (S.Cap[d] < S.CapMin[d]) S.CapMin[d] = S.Cap[d];
+            }
+        } else if (hot < S.CoolDeciC && t - LastCapUp >= 5000000) {
+            LastCapUp = t;
+            for (int d = 0; d < 3; d++) if (S.Cap[d] < S.Top[d]) S.Cap[d]++;
         }
-    } else if (hot < S.CoolDeciC && t - LastCapUp >= 5000000) {
-        LastCapUp = t;
-        for (int d = 0; d < 3; d++) if (S.Cap[d] < S.Top[d]) S.Cap[d]++;
     }
+    S.CurDeciC = hot;
 
     ULONG64 demandStamp = (ULONG64)InterlockedCompareExchange64(&DemandStamp, 0, 0);
     ULONG64 demand = (ULONG64)InterlockedCompareExchange64(&DemandPacket, 0, 0), now = KeQueryInterruptTime();

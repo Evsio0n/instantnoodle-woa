@@ -9,18 +9,20 @@
 static volatile LONG KStop; static KEVENT KWake;
 static HANDLE KeeperThread;
 static LONG Tc = -1, TcW = -1;
-static ULONG KHpd, KCc, KPin, KDetachAt;
+static ULONG KHpd, KHpdFailed, KCc, KPin, KDetachAt;
 
 static VOID KSleep(ULONG ms) { LARGE_INTEGER d; d.QuadPart = -(LONGLONG)ms * 10000; KeWaitForSingleObject(&KWake, Executive, KernelMode, FALSE, &d); }
 static BOOLEAN KSource(UCHAR *misc) { UCHAR m = R8(Tc, 0x0b); if (misc) *misc = m; return m != 0xee && (m & 1) && (m >> 6 & 1); }
 /* a settled source attach: attached, source role, debounce done (MISC bit3), any partner type bit in SRC_STATUS[4:0],
-   same twice 50 ms apart. Rd is checked by the caller. Two failed reads of SRC_STATUS can also pass. */
+   same twice 50 ms apart. Rd is checked by the caller. */
 static BOOLEAN KSettled(UCHAR *misc, UCHAR *src)
 {
     UCHAR m1 = R8(Tc, 0x0b), s1 = R8(Tc, 0x08);
+    if (s1 == 0xee) { *src = s1; return FALSE; }
     if (m1 == 0xee || (m1 & 0x49) != 0x49 || !(s1 & 0x1f)) return FALSE;
     KSleep(50);
     UCHAR m2 = R8(Tc, 0x0b), s2 = R8(Tc, 0x08);
+    if (s2 == 0xee) { *src = s2; return FALSE; }
     if (m2 != m1 || s2 != s1) return FALSE;
     *misc = m1; *src = s1; return TRUE;
 }
@@ -34,12 +36,27 @@ static VOID KDetach(VOID)
 }
 static VOID KHpdSet(ULONG hpd, ULONG irq)
 {
-    ULONG ev = hpd && !KHpd ? 0x92 : !hpd && KHpd ? 0x95 : hpd && irq ? 0x94 : 0;
+    /* Resend high with the current orientation after a failed low. */
+    BOOLEAN needHigh = !KHpd || KHpdFailed == 0x95 || KHpdFailed == 0x92;
+    ULONG ev = hpd && needHigh ? 0x92 : !hpd && KHpd ? 0x95 : hpd && irq ? 0x94 : 0;
+    if (ev) {
+        Say("[%5lu] keeper: sending %#lx to qcdx\n", Now() - T0, ev); KFlush();
+        NTSTATUS st = GpuNotify(ev, KCc, KPin);
+        for (ULONG i = 1; i < 3 && !NT_SUCCESS(st); i++) {
+            KSleep(20);
+            st = GpuNotify(ev, KCc, KPin);
+        }
+        if (!NT_SUCCESS(st)) {
+            KHpdFailed = ev;
+            Put(L"Err", 88);
+            Say("[%5lu] keeper: HPD %#lx failed after 3 attempts (%08lx)\n", Now() - T0, ev, (ULONG)st);
+            KFlush();
+            return;
+        }
+        KFlush();
+        if (KHpdFailed) { KHpdFailed = 0; Put(L"Err", 0); }
+    }
     KHpd = hpd; Put(L"Hpd", hpd);
-    if (!ev) return;
-    Say("[%5lu] keeper: sending %#lx to qcdx\n", Now() - T0, ev); KFlush();   /* Flush before notifying qcdx. */
-    GpuNotify(ev, KCc, KPin);
-    KFlush();
 }
 static VOID KTeardown(PCSTR why)
 {
@@ -137,8 +154,15 @@ static VOID KeeperMain(PVOID ctx)
     UNREFERENCED_PARAMETER(ctx);
     KeSetSystemAffinityThreadEx(0xf0);
     Tc = SpmiChannel(0x215, FALSE, NULL); TcW = SpmiChannel(0x215, TRUE, NULL);
-    if (TcW >= 0) { KVconnPage = Page(SPMI_CHNLS + 0x10000ULL * (ULONG)TcW); KeInitializeCallbackRecord(&KBugRec);
-                    Say("[%5lu] keeper: bugcheck VCONN-off callback %u\n", Now() - T0, KeRegisterBugCheckCallback(&KBugRec, KBugCheck, NULL, 0, (PUCHAR)"op8pdk")); }
+    BOOLEAN registered = FALSE, srcFailed = FALSE;
+    if (TcW >= 0) KVconnPage = Page(SPMI_CHNLS + 0x10000ULL * (ULONG)TcW);
+    if (KVconnPage) {
+        KeInitializeCallbackRecord(&KBugRec);
+        registered = KeRegisterBugCheckCallback(&KBugRec, KBugCheck, NULL, 0, (PUCHAR)"op8pdk");
+    }
+    Say("[%5lu] keeper: bugcheck VCONN-off callback %u\n", Now() - T0, registered);
+    Put(L"Err", registered ? 0 : 89);
+    if (!registered) KFlush();
     Say("[%5lu] keeper: typec channels %ld/%ld, pdphy %ld\n", Now() - T0, Tc, TcW, Pd);
     ULONG state = 0, retries = 0, gone = 0, tick = 0; BOOLEAN first = TRUE;   /* 0 idle, 2 DP active, 3 given up until detach */
     while (!KStop) {
@@ -152,21 +176,30 @@ static VOID KeeperMain(PVOID ctx)
         if (src) gone = 0;
         else if (misc == 0xee || (state == 2 && ++gone < 3)) { KSleep(20); continue; }   /* Ignore read failures and require three misses while active. */
         if (!src) {
-            gone = 0;
+            gone = 0; srcFailed = FALSE;
             if (state == 2) KTeardown("detached");
             if (state) Say("[%5lu] keeper: idle (MISC %02x, SPMI read retries so far %lu)\n", Now() - T0, misc, SpmiFails);
             state = 0; if (Now() - KDetachAt > 4000) retries = 0; first = FALSE;
             KFlush(); KSleep(100); continue;
         }
         if (state == 0) {
-            if (!KSettled(&misc, &s)) { KSleep(50); continue; }
+            if (!KSettled(&misc, &s)) {
+                if (s == 0xee && !srcFailed) {
+                    Put(L"Err", 90);
+                    Say("[%5lu] keeper: SRC_STATUS read failed\n", Now() - T0); KFlush();
+                }
+                srcFailed = s == 0xee;
+                KSleep(50); continue;
+            }
+            srcFailed = FALSE;
             Say("[%5lu] keeper: source attach MISC %02x SRC %02x\n", Now() - T0, misc, s);
             if (!(s & 0x0c)) { Say("        not an Rd sink: left alone\n"); state = 3; continue; }
             /* A sink present at startup may have timed out waiting for Source_Capabilities. */
             if (first) { first = FALSE; KDetach(); continue; }
             KSleep(100);
+            if (!KHpd) KHpdFailed = 0;   /* A missed high belongs to the previous connection. */
             ULONG e = KNegotiate(misc, s);
-            Put(L"Err", e);
+            if (e || !KHpdFailed) Put(L"Err", e);
             if (!e) { state = 2; Say("[%5lu] keeper: in DisplayPort mode\n", Now() - T0); }
             else {
                 Say("[%5lu] keeper: negotiation failed %lu\n", Now() - T0, e);
@@ -178,7 +211,7 @@ static VOID KeeperMain(PVOID ctx)
         if (state == 2) { KSleep(5); continue; }
         KSleep(100);
     }
-    if (KVconnPage) KeDeregisterBugCheckCallback(&KBugRec);
+    if (registered) KeDeregisterBugCheckCallback(&KBugRec);
     if (state == 2) KTeardown("stop");
     else if (state) { PdOff(); VconnOff(); }
     Say("[%5lu] keeper: stopped\n", Now() - T0);

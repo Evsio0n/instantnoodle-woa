@@ -9,6 +9,7 @@
 
 extern OP8_AUDIO_SHARED *volatile MicShared;
 extern volatile LONG MicStopAsked;
+VOID RingRelease(OP8_AUDIO_SHARED *volatile *slot);
 VOID RingAttach(VOID);
 VOID RingDetach(VOID);
 VOID RingStop(VOID);

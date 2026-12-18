@@ -192,12 +192,16 @@ int p4_wlan_provision(const p4_u8 *txt, p4_u32 len, p4_u8 *item, p4_u32 itemmax,
         if (end - pos >= 4 + 1 + 11 + 12 && same(txt + pos, "Intf", 4) && txt[pos + 4] >= '0' && txt[pos + 4] <= '3' &&
             same(txt + pos + 5, key, 11)) {
             p4_u32 idx = (p4_u32)(txt[pos + 4] - '0'); const p4_u8 *h = txt + pos + 16; int ok = 1;
+            p4_u8 candidate[6];
             for (int b = 0; b < 6; b++) {
                 int hi = hexval(h[2 * b]), lo = hexval(h[2 * b + 1]);
                 if (hi < 0 || lo < 0) { ok = 0; break; }
-                mac[idx][b] = (p4_u8)(hi << 4 | lo);
+                candidate[b] = (p4_u8)(hi << 4 | lo);
             }
-            if (ok && unicast(mac[idx])) have |= 1u << idx;
+            if (ok && unicast(candidate)) {
+                for (int b = 0; b < 6; b++) mac[idx][b] = candidate[b];
+                have |= 1u << idx;
+            }
         }
         pos = end + 1;
     }

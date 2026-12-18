@@ -104,7 +104,8 @@ static BOOLEAN Survey(VOID)
 static ULONG SmPage, SmGroups, SmCbBase;
 static volatile UCHAR *SmMap; static SIZE_T SmSpan;
 
-/* Return the first matching SMR among the first 128, -1 for none there, -2 if mapping fails. */
+/* IDR0[7:0] gives at most 255 groups. SMR/S2CR end below 0x1000,
+   and even CBAR[255] at 0x13fc fits in the 0x2000 survey mapping. */
 static LONG SmmuSurvey(VOID)
 {
     volatile UCHAR *g = Map(SMMU_PHYS, 0x2000, FALSE);
@@ -114,7 +115,12 @@ static LONG SmmuSurvey(VOID)
     Put(L"SmmuScr0", scr0);
     Say("smmu sGFSR %08lx sGFSYNR0 %08lx sGFSYNR1 %08lx (stream %#lx) sGFSYNR2 %08lx sGFAR %08lx:%08lx\n", Rd(g, 0x48), Rd(g, 0x50), Rd(g, 0x54), Rd(g, 0x54) & 0xffff, Rd(g, 0x58), Rd(g, 0x44), Rd(g, 0x40));
     Put(L"SmmuGfsr", Rd(g, 0x48)); Put(L"SmmuGfsynr1", Rd(g, 0x54));
-    for (ULONG i = 0; i < groups && i < 128; i++) {
+    if (idr0 == 0xffffffff) {
+        Say("smmu: invalid IDR0, skipping stream groups\n");
+        Put(L"SmmuHit", (ULONG)-2);
+        MmUnmapIoSpace((PVOID)g, 0x2000); return -2;
+    }
+    for (ULONG i = 0; i < groups; i++) {
         ULONG smr = Rd(g, 0x800 + 4 * i), id = smr & 0x7fff, mask = smr >> 16 & 0x7fff;
         if (!(smr & 1u << 31) || ((id ^ USB_SID) & ~mask & 0x7fff)) continue;
         ULONG s2cr = Rd(g, 0xc00 + 4 * i);
@@ -137,11 +143,12 @@ static BOOLEAN RouteUsb(VOID)
     SmGroups = idr0 & 0xff; SmPage = (idr1 & 1u << 31) ? 0x10000 : 0x1000;
     ULONG banks = idr1 & 0xff;
     MmUnmapIoSpace((PVOID)g, 0x2000);
-    if (idr0 == 0xffffffff || !(idr0 & 1u << 27) || (scr0 & 1u << 3) || !SmGroups || SmGroups > 128 || banks < 63) {
+    if (idr0 == 0xffffffff || !(idr0 & 1u << 27) || (scr0 & 1u << 3) || !SmGroups || banks < 63) {
         Say("smmu: unexpected scr0 %#lx idr0 %#lx idr1 %#lx\n", scr0, idr0, idr1); return FALSE;
     }
     SmSpan = (SIZE_T)SmPage * (2u << (idr1 >> 28 & 7)) * 2;
     SmCbBase = SmPage * (2u << (idr1 >> 28 & 7));
+    if (SmCbBase + 63u * SmPage > SmSpan) { Say("smmu: bank 62 outside mapping\n"); return FALSE; }
     volatile UCHAR *m = Map(SMMU_PHYS, SmSpan, TRUE);
     if (!m) return FALSE;
     LONG slot = -1;
@@ -202,7 +209,7 @@ static BOOLEAN SpmiRead(LONG ch, UCHAR reg, UCHAR *v)
     BOOLEAN ok = SpmiDone(r); if (ok) *v = (UCHAR)Rd(r, 0x18);
     MmUnmapIoSpace((PVOID)page, 0x1000); return ok;
 }
-static BOOLEAN SpmiWrite(LONG ch, UCHAR reg, UCHAR v)
+static BOOLEAN SpmiWriteOnce(LONG ch, UCHAR reg, UCHAR v)
 {
     if (ch < 0) return FALSE;
     volatile UCHAR *w = Map(SPMI_CHNLS + 0x10000ULL * (ULONG)ch, 0x1000, TRUE); if (!w) return FALSE;
@@ -211,7 +218,17 @@ static BOOLEAN SpmiWrite(LONG ch, UCHAR reg, UCHAR v)
     MmUnmapIoSpace((PVOID)w, 0x1000);
     UCHAR back = 0; return ok && SpmiRead(ch, reg, &back) && back == v;
 }
+static BOOLEAN SpmiWrite(LONG ch, UCHAR reg, UCHAR v)
+{
+    for (ULONG i = 0; i < 3; i++) if (SpmiWriteOnce(ch, reg, v)) return TRUE;
+    return FALSE;
+}
 static LONG TcCh = -1, OtgCh = -1;
+static BOOLEAN TcConfigRead(UCHAR reg, UCHAR *v)
+{
+    for (ULONG i = 0; i < 3; i++) if (SpmiRead(TcCh, reg, v)) return TRUE;
+    return FALSE;
+}
 static UCHAR Tc(UCHAR r) { UCHAR v = 0xee; SpmiRead(TcCh, r, &v); return v; }
 static UCHAR Otg(UCHAR r) { UCHAR v = 0xee; SpmiRead(OtgCh, r, &v); return v; }
 static VOID TypecSay(PCSTR when)
@@ -230,16 +247,20 @@ static ULONG TypecDrp(VOID)
     LONG w = SpmiChannel(0x215, TRUE);
     TcCh = SpmiChannel(0x215, FALSE); OtgCh = SpmiChannel(0x211, TRUE);
     Say("spmi: Type-C channel %ld (writable %ld), DCDC channel %ld\n", TcCh, w, OtgCh);
-    if (w < 0 || OtgCh < 0) return 30;
+    if (w < 0 || TcCh < 0 || OtgCh < 0) return 30;
     TypecSay("before");
-    UCHAR want = (UCHAR)Get(L"TypecMode", 0x10), m = Tc(0x44);
+    UCHAR want = (UCHAR)Get(L"TypecMode", 0x10), m;
+    if (!TcConfigRead(0x44, &m)) return 31;
     Say("typec cfg: VCONN %02x CRUDE %02x EXIT_STATE %02x CURRSRC %02x INT_EN %02x %02x DEBOUNCE %02x SBU %02x U_USB %02x WATER %02x %02x\n",
         Tc(0x46), Tc(0x4e), Tc(0x50), Tc(0x52), Tc(0x5e), Tc(0x60), Tc(0x62), Tc(0x6a), Tc(0x70), Tc(0x72), Tc(0x73));
     /* Linux qcom_pmic_typec_port_start(): default to software control with
        VCONN off. EXIT_STATE selects the CC threshold and tPD debounce. */
-    UCHAR vc = Tc(0x46), ex = Tc(0x50);
+    UCHAR vc, ex;
+    if (!TcConfigRead(0x46, &vc)) return 33;
+    if (!TcConfigRead(0x50, &ex)) return 34;
     UCHAR vwant = Get(L"VconnHw", 0) == 1 ? (UCHAR)(vc & ~7) : (UCHAR)((vc & ~3) | 1);
-    SpmiWrite(w, 0x46, vwant); SpmiWrite(w, 0x50, (UCHAR)(ex | 6));
+    if (!SpmiWrite(w, 0x46, vwant)) return 33;
+    if (!SpmiWrite(w, 0x50, (UCHAR)(ex | 6))) return 34;
     Say("typec: VCONN %02x -> %02x, EXIT_STATE %02x -> %02x\n", vc, Tc(0x46), ex, Tc(0x50));
     /* Linux qcom_pmic_typec_port_start_toggling: issue TYPEC_DISABLE_CMD before setting MODE_CFG. */
     if (!SpmiWrite(w, 0x44, (UCHAR)((m & 0xe0) | 0x01))) return 31;

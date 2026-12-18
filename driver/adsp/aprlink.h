@@ -5,6 +5,8 @@
 
 #include <ntddk.h>
 
+#define AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST 0x000100F5u
+
 extern ULONG AdspReady, LastWords[4];
 extern volatile ULONG MicReady, MicReadsDone, MicReadErrors, MicSizes[8];
 extern volatile ULONG Returned, WriteDone, WriteErr, Underflows;

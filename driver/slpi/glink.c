@@ -58,7 +58,6 @@ int LinkEmit(void *ctx, const uint8_t *b, unsigned n)
     IpccSend(IPCC_SLPI, SIG_GLINK);
     if (Link.sent < 40) Say("[%6lu ms] glink: TX cmd %u p1 %u p2 %lu (%u bytes)\n", Ms(), (unsigned)(b[0] | b[1] << 8),
                             (unsigned)(b[2] | b[3] << 8), (ULONG)(b[4] | b[5] << 8 | b[6] << 16 | (ULONG)b[7] << 24), n);
-    Link.sent++;
     return 1;
 }
 void LinkNote(void *ctx, unsigned event, uint32_t a, uint32_t b, uint32_t c, uint32_t d)

@@ -15,6 +15,8 @@
 
 [venus_result.h](venus_result.h) 定义版本 7 的记录，含保留字段，共 15,728 字节。关闭跟踪不会清除已有记录。
 
+控制器启动时，`CtrlStatus` 一变成非零就结束等待（同 Linux `venus_boot_core`）。只有位 7 至 1 全为 0 才设置 `F_CTRL_OK` 并进入 HFI 初始化。错误字段非零或 1 秒内仍为 0 时，`OPEN` 返回 `STATUS_DEVICE_NOT_READY`。跟踪记录保留原始状态，`F_CTRL_ERR4` 仅表示错误掩码运算结果为 4。
+
 ## 请求与数据流
 
 - [op8venus_ioctl.h](op8venus_ioctl.h) 定义接口。调用方以读写权限打开设备，保留字段填零。`OPEN` 接受宽 128 至 4096、高 128 至 2304 的图像。VP9 宽高须为偶数，H.264 使用 16 的倍数作为编码尺寸。返回值给出单次输入上限和启动耗时。

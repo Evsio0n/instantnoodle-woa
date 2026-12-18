@@ -159,7 +159,8 @@ static HRESULT APIENTRY HDown(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x,void *a,vo
 static VOID APIENTRY HQuery(D3D10DDI_HDEVICE h,D3DWDDM2_0DDI_VIDEO_CAPABILITY_QUERY t,UINT n,VOID *p){DEV *d=Find(h.pDrvPrivate);
  if(d->Offer&&p)switch((int)t){
   case D3DWDDM2_0DDI_VIDEO_CAPABILITY_QUERY_DECODER_CAPS:{D3DWDDM2_0DDI_VIDEO_CAPABILITY_DECODER_CAPS *q=p;if(n<sizeof *q)break;
-   q->Caps=!Which(&q->DecodeProfile)||q->pCryptoType||q->SampleWidth>4096||q->SampleHeight>2304?D3DWDDM2_0DDI_VIDEO_DECODER_CAP_UNSUPPORTED:0;return;}
+   D3D11_1DDI_VIDEO_DECODER_DESC desc={q->DecodeProfile,q->SampleWidth,q->SampleHeight,DXGI_FORMAT_NV12};
+   q->Caps=q->pCryptoType||!DescOk(&desc)?D3DWDDM2_0DDI_VIDEO_DECODER_CAP_UNSUPPORTED:0;return;}
   case D3DWDDM2_0DDI_VIDEO_CAPABILITY_QUERY_DECODER_DOWNSAMPLING:{D3DWDDM2_0DDI_VIDEO_CAPABILITY_DECODER_DOWNSAMPLING *q=p;if(n<sizeof *q)break;q->Supported=q->RealTime=FALSE;return;}
   case D3DWDDM2_0DDI_VIDEO_CAPABILITY_QUERY_RECOMMEND_DECODER_DOWNSAMPLING:{D3DWDDM2_0DDI_VIDEO_CAPABILITY_RECOMMEND_DECODER_DOWNSAMPLING *q=p;if(n<sizeof *q)break;
    *q->pOutputDesc=*q->pInputDesc;q->OutputColorSpace=q->InputColorSpace;return;}

@@ -83,6 +83,5 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT d, PUNICODE_STRING r)
     Say("keeper start\n"); KFlush();
     NTSTATUS s=KeeperStart();
     if (!NT_SUCCESS(s)) { Unload(d); return s; }
-    Put(L"Err", 0);
     return STATUS_SUCCESS;
 }

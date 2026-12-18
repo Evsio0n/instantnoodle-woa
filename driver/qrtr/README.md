@@ -7,7 +7,7 @@ op8qrtr 为传感器 DSP（SLPI）和音频 DSP（ADSP）各维护一份 QRTR �
 日常配置为服务 `op8qrtr`、`Start=2`（自动启动）、`NativeLaunch=1`（REG_DWORD）。服务键位于 `HKLM\SYSTEM\CurrentControlSet\Services\op8qrtr`。省略 `NativeLaunch` 或设为 0 时只提供目录。非零值启动一个系统线程，依次执行以下步骤。
 
 1. 等待 AppsSmmu 设备接口出现，最多 90 秒。已存在的接口也算就绪。
-2. 检查 `C:\op8\noslpi` 和 `C:\op8\noadsp`。存在的文件会跳过对应驱动的整个步骤，包括等待。只有文件名不存在（`STATUS_OBJECT_NAME_NOT_FOUND`）按未设置处理，其他查询错误会中止启动。
+2. 检查 `C:\op8\noslpi` 和 `C:\op8\noadsp`。存在的文件会跳过对应驱动的整个步骤，包括等待。文件或目录不存在（`STATUS_OBJECT_NAME_NOT_FOUND` 或 `STATUS_OBJECT_PATH_NOT_FOUND`）均按未设置处理，其他查询错误会中止启动。
 3. 加载 op8slpi，等待它在阶段 21 调用 `slpi_ready`，最多 90 秒。此时 GLINK 描述符和发送缓冲区已通过检查，传感器数据流可能还未开始。
 4. 加载 op8adsp。加载调用返回后线程结束，不等待音频服务就绪。
 
@@ -25,7 +25,7 @@ op8qrtr 为传感器 DSP（SLPI）和音频 DSP（ADSP）各维护一份 QRTR �
 | `InterfaceVersion` | REG_DWORD | 内核接口版本，当前为 1 |
 | `SlpiDirectory`、`AdspDirectory` | REG_BINARY | 各自的 `EDGE` 快照，包括目录、连接令牌、端口绑定及计数 |
 
-时间取自 `KeQueryInterruptTime`，单位为毫秒。只有执行到相应步骤才写入该值。跳过或中止的步骤可能保留上次启动的记录。
+时间取自 `KeQueryInterruptTime`，单位为毫秒。写入 `RouterStartMs` 前先删除其余五个时间值，即使只提供目录也会清理。值原本不存在时继续，其他删除错误会使驱动加载失败。只有执行到相应步骤才写入新时间。加载和启动状态（REG_DWORD）仍可能保留上次启动的记录，读取时应核对相应时间。
 
 ## 内核接口与源码
 

@@ -4,22 +4,22 @@
 
 “上机”一栏：
 - **相同**：用 [`build.py`](build.py) 从本目录编译，去掉签名、校验和与链接时间之后，与手机上日用的文件逐字节相同。
-- **已试**：整理后与日用文件不再逐字节相同。改用编译器的中间代码逐个函数比对，差异都来自删掉的模式、开关和日志；再把本目录编出的文件换到开发机上，代替日用文件跑完日用检查（视频、Edge、USB、90 Hz、旋转、充电、声音、传感器），然后换回。`build.py` 记录的是这一版的哈希。
+- **已试**：与日用文件不再逐字节相同。整理时删掉了模式、开关和日志，之后又修正了一批旧问题（见[下文](#修正的旧问题)）。改用编译器的中间代码逐个函数比对，差异都来自这两类改动；再把本目录编出的文件换到开发机上，代替日用文件跑完日用检查（视频、Edge、USB、90 Hz、旋转、充电、声音、传感器、Wi-Fi 地址），然后换回。`build.py` 记录的是这一版的哈希。
 
 | 驱动 | 源码 | 作用 | 上机 |
 | --- | --- | --- | --- |
 | op8pep | [op8pep](op8pep/) | 自写的 PEP，装在高通 qcpep 的位置上，只覆盖一部分功能（自带 `build.sh`） | 整理前的源码相同，[说明](op8pep/README.md#与手机上版本的关系) |
-| op8gov | [governor](governor/) | CPU 调频与温度上限，唯一写 EPSS 的驱动 | 相同 |
+| op8gov | [governor](governor/) | CPU 调频与温度上限，唯一写 EPSS 的驱动 | 已试 |
 | op8pil | [pil](pil/) | GPU zap 与视频固件的加载、TrustZone 验证；EL2 下启动视频核心 | 已试 |
 | op8venus | [video/op8venus](video/op8venus/) | Venus 硬件解码：H.264、VP9 | 已试 |
 | op8dxv | [video/op8dxv](video/op8dxv/) | 把 D3D11 视频解码接到 op8venus 的用户态层 | 已试 |
 | op8qrtr | [qrtr](qrtr/) | SLPI 与 ADSP 共用的 QRTR 服务目录，并依序启动两个 DSP | 已试 |
 | op8adsp | [adsp](adsp/) | 音频 DSP：启动、播放、录音、功放 | 已试 |
-| op8audio | [windows-audio](windows-audio/) | Windows 扬声器与麦克风端点 | 相同 |
+| op8audio | [windows-audio](windows-audio/) | Windows 扬声器与麦克风端点 | 已试 |
 | op8slpi | [slpi](slpi/) | 传感器 DSP：启动、FastRPC、传感器订阅 | 已试 |
 | op8sens | [sensors](sensors/) | 把样本变成 Windows 传感器 | 已试 |
 | Op8Bt | [bluetooth](bluetooth/) | QCA6390 蓝牙传输 | 已试 |
-| op8dpp | [wlan-mac](wlan-mac/) | Wi-Fi 使用本机 persist 分区里的 MAC | 相同 |
+| op8dpp | [wlan-mac](wlan-mac/) | Wi-Fi 使用本机 persist 分区里的 MAC | 已试 |
 | Sy771 | [input/touch](input/) | 触摸屏 | 已试 |
 | PonWake | [input/power-key](input/) | 电源键唤醒 | 已试 |
 | op8charge | [charger](charger/) | 充电控制器的电源与监测 | 已试 |
@@ -28,6 +28,25 @@
 | op8pd | [typec](typec/) | USB PD 与 DP Alt Mode：常驻线程处理 DP 转接器的接入与拔出 | 不在日用，未试 |
 | op8wd | [watchdog](watchdog/) | CPU 停转或中断风暴时主动蓝屏 | 已试 |
 | Op8SmmuTrace、Op8PepPass | [filters](filters/) | 两支过滤驱动 | Op8SmmuTrace 相同，Op8PepPass 已试 |
+
+## 修正的旧问题
+
+整理之后的审查找出一批原有的问题。成功时走的路径不变，改的是失败处理和边界检查；细节见各目录的 README。
+
+- op8adsp：录音结束时归还计时器精度请求；功放启动失败时报告失败（`RingErr=5`），不计入 `RingRuns`；先检查 APR 回复的长度再读取；功放容器按 NXP 的方法校验 CRC。
+- op8audio：STOP 超时时保留缓冲区，等后端放手后再释放；启动失败时释放已分配的对象。
+- op8slpi：GLINK 发送计数不再重复累加；`AccelEvents` 写入实际数目；样本回调建不起来时停止并报错；固件头不足 52 字节时拒绝。
+- op8qrtr：`C:\op8` 不存在时按没有跳过请求处理；启动时先清掉上次的启动时间。
+- 共用看门狗代码（op8slpi、op8adsp、op8pil、op8pep）：取不到跨驱动的同步事件时不启动看门狗。
+- op8pil：EL2 下视频核心没有启动时，验证请求返回失败并关闭 PAS 9；持有 Venus 的句柄关闭时释放它。
+- op8venus：控制器状态的错误位非零时启动失败。
+- op8dxv：能力查询和建立解码器用同一套尺寸检查。
+- op8gov：一轮读不到有效温度时保持当前上限，不再当作温度很低。
+- op8wd：卸载时等风暴线程结束再关句柄。
+- op8dpp：一行地址先完整校验再采用，同一接口以最后一条有效记录为准。
+- op8sens：`SET_FEATURE` 的选择值超出 1–6 时拒绝。
+- op8usb：不再只查前 128 个流组；Type-C 设定读不到或写不进时报错（`Err` 31、33、34），写入最多试三次。
+- op8pd（不在日用，未上机）：只在成功时注册蓝屏回调；VDM 计时只取一次；HPD 通知失败时重试三次。
 
 日用系统另外使用高通的驱动。对 D3D11、D3D12 用户态驱动和 SMMU 驱动的修改见 [graphics](graphics/port.md#日用系统的修改)；本仓库不含任何高通文件。
 

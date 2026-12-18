@@ -591,9 +591,10 @@ static BOOLEAN BootVenus(CTX *c)
         r->CtrlStatus = status;
         r->WatchFlushes++;
         MarkR(r, r->Stage, TRUE);           /* the poll ended (status or 1 s timeout) */
+        /* Any nonzero status ends the poll (Linux venus_boot_core); error bits [7:1] fail it. */
         if (!status) r->Flags |= F_CTRL_TIMEOUT;
         else if ((status & CTRL_ERROR_MASK) == 4) r->Flags |= F_CTRL_ERR4;
-        else r->Flags |= F_CTRL_OK;
+        else if (!(status & CTRL_ERROR_MASK)) r->Flags |= F_CTRL_OK;
         VW(io, CPU_CS_H2XSOFTINTEN, 1);
         VW(io, CPU_CS_X2RPMH, 0);
         r->HwVersion = VR(io, WRAPPER_HW_VERSION);

@@ -101,14 +101,20 @@ BOOLEAN Op8WdStart(OP8_WD *wd)
     IoInitializeWorkItem(wd->Driver, wd->Item);
     pa.QuadPart = (LONGLONG)OP8_WD_PHYS;
     if (!(wd->Wdt = (volatile UCHAR *)MmMapIoSpaceEx(pa, 0x1000, PAGE_READWRITE | PAGE_NOCACHE))) { wd->Say("[%6lu ms] wd: map %#llx failed\n", wd->Ms(), OP8_WD_PHYS); return FALSE; }
-    /* Serialize the enable check across drivers when the named event is available. */
+    /* Serialize the enable check and arm/join across drivers. */
     RtlInitUnicodeString(&gn, L"\\BaseNamedObjects\\OP8ApssWdV1");
     gate = IoCreateSynchronizationEvent(&gn, &gh);
     if (gate) {
         LARGE_INTEGER limit; limit.QuadPart = -5LL * 10000000LL;
         held = KeWaitForSingleObject(gate, Executive, KernelMode, FALSE, &limit) == STATUS_SUCCESS;
     }
-    if (!held) wd->Say("[%6lu ms] wd: arm/join event %s: going on without it\n", wd->Ms(), gate ? "not acquired in 5 s" : "unavailable");
+    if (!held) {
+        wd->Say("[%6lu ms] wd: arm/join event %s: watchdog start skipped\n", wd->Ms(), gate ? "not acquired in 5 s" : "unavailable");
+        if (gh) ZwClose(gh);
+        MmUnmapIoSpace((PVOID)wd->Wdt, 0x1000); wd->Wdt = NULL;
+        IoUninitializeWorkItem(wd->Item); ExFreePoolWithTag(wd->Item, wd->Tag); wd->Item = NULL;
+        return FALSE;
+    }
     wd->Say("[%6lu ms] wd: APSS watchdog before: EN %#lx STS %#lx BARK %#lx BITE %#lx\n", wd->Ms(), Op8WdRd(wd, 0x08), Op8WdRd(wd, 0x0c),
             Op8WdRd(wd, 0x10), Op8WdRd(wd, 0x14));
     if (Op8WdRd(wd, 0x08) & 1) {
@@ -132,7 +138,7 @@ BOOLEAN Op8WdStart(OP8_WD *wd)
         if ((en & 3) != 1 || bite != OP8_WD_TICKS) { Op8WdWr(wd, 0x08, 0); wd->Say("[%6lu ms] wd: readback wrong: watchdog off again\n", wd->Ms()); }
         else { wd->Owner = OP8_WD_OWNER; ok = TRUE; }
     }
-    if (held) KeSetEvent(gate, IO_NO_INCREMENT, FALSE);
+    KeSetEvent(gate, IO_NO_INCREMENT, FALSE);
     if (gh) ZwClose(gh);
     if (!ok) return FALSE;
     KeInitializeEvent(&wd->Quit, NotificationEvent, FALSE);

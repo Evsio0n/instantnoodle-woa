@@ -270,6 +270,22 @@ static BOOLEAN SetMasked(UCHAR a, UCHAR reg, USHORT v, USHORT m)
 static UCHAR *Cnt; static ULONG CntSize;
 static ULONG Le32(ULONG at) { return (ULONG)Cnt[at] | (ULONG)Cnt[at + 1] << 8 | (ULONG)Cnt[at + 2] << 16 | (ULONG)Cnt[at + 3] << 24; }
 static USHORT Le16(ULONG at) { return (USHORT)(Cnt[at] | Cnt[at + 1] << 8); }
+static BOOLEAN ContainerValid(VOID)
+{
+    if (CntSize < CONTAINER_INDEX || CntSize > 65536 || Cnt[0] != 'P' || Cnt[1] != 'M' ||
+        Le32(6) < CONTAINER_INDEX || Le32(6) > CntSize) {
+        Say("amp: not an NXP container\n"); return FALSE;
+    }
+    CntSize = Le32(6);   /* Keep descriptors inside the checked container. */
+    /* tfaContCrcCheckContainer_v6: ~crc32_le(~0u, &CRC + 4 bytes, size - 14). */
+    ULONG crc = ~0u;
+    for (ULONG i = 14; i < CntSize; i++) {
+        crc ^= Cnt[i];
+        for (ULONG bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+    }
+    if (~crc != Le32(10)) { Say("amp: container CRC mismatch (stored %#lx, computed %#lx)\n", Le32(10), ~crc); return FALSE; }
+    return TRUE;
+}
 static BOOLEAN Dsc(ULONG at, ULONG *offset, UCHAR *type)
 {
     if (at + 4 > CntSize) return FALSE;
@@ -278,7 +294,6 @@ static BOOLEAN Dsc(ULONG at, ULONG *offset, UCHAR *type)
 }
 static BOOLEAN DeviceList(UCHAR address, ULONG *list, ULONG *length)
 {
-    if (CntSize < CONTAINER_INDEX || Cnt[0] != 'P' || Cnt[1] != 'M' || Le32(6) > CntSize) { Say("amp: not an NXP container\n"); return FALSE; }
     USHORT devices = Le16(40);
     for (ULONG d = 0; d < devices; d++) {
         ULONG off; UCHAR type;
@@ -381,8 +396,9 @@ BOOLEAN AmpPrepare(VOID)
     if (!AmpBus()) { AmpBroken = TRUE; return FALSE; }
     if (!Cnt) {
         BLOB b;
-        if (!ReadAll(L"\\??\\C:\\op8\\adsp\\tfa98xx.cnt", &b) || b.size > 65536) { Say("amp: C:\\op8\\adsp\\tfa98xx.cnt not readable\n"); return FALSE; }
+        if (!ReadAll(L"\\??\\C:\\op8\\adsp\\tfa98xx.cnt", &b)) { Say("amp: C:\\op8\\adsp\\tfa98xx.cnt not readable\n"); return FALSE; }
         Cnt = b.data; CntSize = b.size;
+        if (!ContainerValid()) { ExFreePool(Cnt); Cnt = NULL; CntSize = 0; return FALSE; }
     }
     for (ULONG i = 0; i < 2; i++) {
         AmpPrepared[i] = PrepareOne(i);

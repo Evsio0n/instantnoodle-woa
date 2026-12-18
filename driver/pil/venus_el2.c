@@ -201,16 +201,16 @@ static BOOLEAN VenusWdArm(const OP8_ROUTE_INFO *ri)
 }
 
 /* QHEE video_init_and_start (0x8004FE8C) after successful PAS 9 authentication. */
-VOID VenusEl2Start(VOID)
+NTSTATUS VenusEl2Start(VOID)
 {
-    if (!VenusEl2()) return;
+    if (!VenusEl2()) return STATUS_SUCCESS;                 /* no local reset sequence outside EL2 */
     OP8_ROUTE_INFO ri;
     RtlZeroMemory(&ri, sizeof(ri));
     BOOLEAN routed = Op8RouteEl2Verify(VENUS_FW_SID, &ri);
     LogLine("venus-el2-route", ri.Why, ri.Bank, ri.Smr, routed);
-    if (!routed) return;                                    /* no single valid route for the firmware stream: do not start */
+    if (!routed) return STATUS_DEVICE_NOT_READY;
     LogLine("venus-el2-fw", VenusFwBase, VenusFwEnd, 0, 0);
-    if (VenusFwBase != 0 || !VenusFwEnd || VenusFwEnd > VENUS_BYTES) return;   /* QHEE: "Invalid FW addr" */
+    if (VenusFwBase != 0 || !VenusFwEnd || VenusFwEnd > VENUS_BYTES) return STATUS_INVALID_IMAGE_FORMAT;
     PHYSICAL_ADDRESS pa;
     pa.QuadPart = (LONGLONG)VENUS_WRAPPER_PHYS;
     volatile ULONG *wr = MmMapIoSpaceEx(pa, 0x1000, PAGE_READWRITE | PAGE_NOCACHE);
@@ -220,13 +220,14 @@ VOID VenusEl2Start(VOID)
         LogLine("venus-el2-map", (ULONG64)wr, (ULONG64)tz, 0, 0);
         if (wr) MmUnmapIoSpace((PVOID)wr, 0x1000);
         if (tz) MmUnmapIoSpace((PVOID)tz, VENUS_TZ_BYTES);
-        return;
+        return STATUS_INSUFFICIENT_RESOURCES;
     }
 #define TZR(o) READ_REGISTER_ULONG((volatile ULONG *)&tz[(o) / 4])
 #define TZW(o, v) WRITE_REGISTER_ULONG((volatile ULONG *)&tz[(o) / 4], (ULONG)(v))
     KeStallExecutionProcessor(1);                           /* QHEE delay(1) before the halted test */
     ULONG rst = TZR(0x1000);
     ULONG ver = READ_REGISTER_ULONG((volatile ULONG *)&wr[0]);
+    NTSTATUS status = STATUS_DEVICE_NOT_READY;
     LogLine("venus-el2-halted", rst, ver, 0, 0);
     if ((rst & 1) && !VenusWdArm(&ri)) {
         LogLine("venus-el2-nowd", rst, 0, 0, 0);
@@ -250,13 +251,20 @@ VOID VenusEl2Start(VOID)
         (VOID)TZR(0x1000);
         TZW(0x1000, 0);
         KeMemoryBarrier();
-        VenusStarted = TRUE;
-        LogLine("venus-el2-start", TZR(0x1000), TZR(0x1028), TZR(0x102C), 0);
+        ULONG end = TZR(0x102C);
+        ULONG base = TZR(0x1028);
+        rst = TZR(0x1000);
+        LogLine("venus-el2-start", rst, base, end, 0);
+        if (!(rst & 1)) {
+            VenusStarted = TRUE;
+            status = STATUS_SUCCESS;
+        }
     }
 #undef TZR
 #undef TZW
     MmUnmapIoSpace((PVOID)wr, 0x1000);
     MmUnmapIoSpace((PVOID)tz, VENUS_TZ_BYTES);
+    return status;
 }
 
 /* QHEE tear_down 0x8004FD04 after PAS shutdown(9): the core back in reset, so the next start sees it halted */

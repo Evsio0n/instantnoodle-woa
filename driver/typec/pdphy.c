@@ -136,9 +136,9 @@ BOOLEAN Vdm(ULONG svid, ULONG cmd, ULONG pos, const ULONG *extra, ULONG nextra, 
     for (ULONG i = 0; i < nextra && i < 6; i++) o[1 + i] = extra[i];
     if (!PdSend(15, 1 + nextra, o, &took)) return FALSE;
     USHORT hdr; ULONG obj[7];
-    ULONG t = Now();
-    while (Now() - t < 100) {
-        if (!WaitMsg(100 - (Now() - t), &hdr, obj)) break;
+    ULONG t = Now(), elapsed;
+    while ((elapsed = Now() - t) < 100) {
+        if (!WaitMsg(100 - elapsed, &hdr, obj)) break;
         ULONG n = hdr >> 12 & 7, type = hdr & 0x1f;
         if (n && type == 15 && (obj[0] & 0x1f) == cmd && (obj[0] >> 15 & 1)) {
             ULONG ct = obj[0] >> 6 & 3;

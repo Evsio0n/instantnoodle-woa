@@ -225,8 +225,9 @@ static BOOLEAN Firmware(VOID)
 {
     ULONG lowest = ~0u, highest = 0, base = (ULONG)SLPI_MEM, hashes = 0, count;
     if (!ReadAll(L"\\??\\C:\\op8\\slpi\\slpi.mdt", &Mdt)) { Say("slpi.mdt not readable\n"); return FALSE; }
+    if (Mdt.size < 52) { Say("slpi.mdt: short ELF32 header (%lu bytes)\n", Mdt.size); return FALSE; }
     const UCHAR *h = Mdt.data;
-    count = Mdt.size >= 116 ? (ULONG)(h[44] | h[45] << 8) : 0;
+    count = (ULONG)(h[44] | h[45] << 8);
     if (h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F' || h[4] != 1 || count < 3 || count > MAXSEG ||
         52 + 32 * count > Mdt.size || Mdt.size > PAGE_SIZE * 4) { Say("slpi.mdt: not an ELF32 header (%lu segments)\n", count); return FALSE; }
     for (ULONG i = 0; i < count; i++) {

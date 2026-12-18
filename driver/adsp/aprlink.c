@@ -180,11 +180,14 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
         if (p1 == G.rcid && !p2) { Say("[%6lu ms] glink: ADSP denies our intent request\n", Ms()); G.reqPending = FALSE; }
         break;
     case 9: case 12: { /* TX_DATA (12: continuation) into our intent p2 */
+        if (n < 16) { Say("glink: short data header\n"); G.broken = TRUE; return; }
         ULONG chunk, left; RtlCopyMemory(&chunk, b + 8, 4); RtlCopyMemory(&left, b + 12, 4);
         if (p1 != G.rcid || !p2 || p2 > GL_RXN) { Say("glink: data on channel %lu intent %lu\n", p1, p2); G.broken = TRUE; return; }
         ULONG k = p2 - 1;
-        if ((c == 9 && G.rx[k].fill) || (c == 12 && (!G.rx[k].fill || G.rx[k].left != chunk + left)) ||
-            chunk > GL_RXSZ - G.rx[k].fill || left > GL_RXSZ - G.rx[k].fill - chunk || 16 + chunk > n) { G.broken = TRUE; return; }
+        if (chunk > n - 16 || chunk > GL_RXSZ - G.rx[k].fill || left > GL_RXSZ - G.rx[k].fill - chunk ||
+            (c == 9 && G.rx[k].fill) || (c == 12 && (!G.rx[k].fill || G.rx[k].left != chunk + left))) {
+            Say("glink: invalid fragment (chunk %lu left %lu frame %lu)\n", chunk, left, n); G.broken = TRUE; return;
+        }
         RtlCopyMemory(RxBuf[k] + G.rx[k].fill, b + 16, chunk); G.rx[k].fill += chunk; G.rx[k].left = left;
         if (left) break;
         AprRx(RxBuf[k], G.rx[k].fill);
@@ -251,6 +254,8 @@ static BOOLEAN LinkMake(USHORT id, ULONG bytes)
 #define AVCS_CMDRSP_ADSP_EVENT_GET_STATE  0x0001290Du
 #define AVCS_CMD_GET_FWK_VERSION          0x0001292Cu
 #define AVCS_CMDRSP_GET_FWK_VERSION       0x0001292Du
+#define ASM_DATA_EVENT_WRITE_DONE_V2      0x00010D99u
+#define ASM_DATA_EVENT_READ_DONE_V2       0x00010D9Au
 #define APR_BASIC_RSP_RESULT              0x000110E8u
 static ULONG AprToken = 1, AprAnswers, FwkGot;
 static ULONG LastOp, LastStatus, LastToken, Answered;
@@ -280,23 +285,37 @@ static VOID AprRx(const UCHAR *p, ULONG n)
 {
     if (n < 32) { Say("[%6lu ms] apr: RX %lu bytes, too short\n", Ms(), n); return; }
     USHORT field, size; ULONG token, opcode;
-    RtlCopyMemory(&field, p, 2); RtlCopyMemory(&size, p + 2, 2); RtlCopyMemory(&token, p + 12, 4); RtlCopyMemory(&opcode, p + 16, 4);
-    ULONG hl = ((field >> 4) & 0xf) * 4, pl = size > hl ? size - hl : 0;
-    const ULONG *w = (const ULONG *)(p + (hl <= n ? hl : 32));
-    if (opcode == 0x00010D99u && (token & 0x80000000u)) {           /* ASM_DATA_EVENT_WRITE_DONE_V2 */
-        if (pl >= 16 && w[3]) { if (WriteErr++ < 4) Say("[%6lu ms] asm: write %lu done with status %#lx\n", Ms(), token & 31, w[3]); }
+    RtlCopyMemory(&field, p, 2); RtlCopyMemory(&size, p + 2, 2);
+    ULONG hl = ((field >> 4) & 0xf) * 4;
+    if (hl < 20 || hl > size || size > n) {
+        Say("[%6lu ms] apr: invalid header %lu, packet %u, received %lu\n", Ms(), hl, size, n); return;
+    }
+    RtlCopyMemory(&token, p + 12, 4); RtlCopyMemory(&opcode, p + 16, 4);
+    ULONG pl = size - hl;
+    const ULONG *w = (const ULONG *)(p + hl);
+    /* Reject partial replies before returning a period or satisfying AprCallEx. */
+    if ((opcode == APR_BASIC_RSP_RESULT && pl < 8) ||
+        (opcode == ASM_DATA_EVENT_WRITE_DONE_V2 && pl < 16) || (opcode == ASM_DATA_EVENT_READ_DONE_V2 && pl < 24) ||
+        (opcode == ADM_CMDRSP_DEVICE_OPEN_V5 && pl < 8) ||
+        ((opcode == ASM_CMDRSP_SHARED_MEM_MAP_REGIONS || opcode == AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST ||
+          opcode == AVCS_CMDRSP_ADSP_EVENT_GET_STATE) && pl < 4) ||
+        (opcode == AVCS_CMDRSP_GET_FWK_VERSION && (pl < 20 || w[4] > (pl - 20) / 12))) {
+        Say("[%6lu ms] apr: short payload for %#lx (%lu bytes)\n", Ms(), opcode, pl); return;
+    }
+    if (opcode == ASM_DATA_EVENT_WRITE_DONE_V2 && (token & 0x80000000u)) {
+        if (w[3]) { if (WriteErr++ < 4) Say("[%6lu ms] asm: write %lu done with status %#lx\n", Ms(), token & 31, w[3]); }
         WriteDone++; Returned |= 1u << (token & 31);
         return;
     }
     if (opcode == APR_BASIC_RSP_RESULT && (token & 0x80000000u)) {   /* a write refused as a command */
-        if (WriteErr++ < 4) Say("[%6lu ms] asm: write %lu refused, status %#lx\n", Ms(), token & 31, pl >= 8 ? w[1] : 0);
+        if (WriteErr++ < 4) Say("[%6lu ms] asm: write %lu refused, status %#lx\n", Ms(), token & 31, w[1]);
         WriteDone++; Returned |= 1u << (token & 31);
         return;
     }
     if (opcode == 0x00010C17u) { if (Underflows++ < 4) Say("[%6lu ms] asm: underflow\n", Ms()); return; }   /* ASM_SESSION_EVENT_RX_UNDERFLOW */
-    if ((token & 0xC0000000u) == 0x40000000u && (token & 0xffff) < 8 && (opcode == 0x00010D9Au || opcode == APR_BASIC_RSP_RESULT)) {
+    if ((token & 0xC0000000u) == 0x40000000u && (token & 0xffff) < 8 && (opcode == ASM_DATA_EVENT_READ_DONE_V2 || opcode == APR_BASIC_RSP_RESULT)) {
         ULONG k = token & 7;   /* ASM_DATA_EVENT_READ_DONE_V2 (or a read refused): the microphone's period k */
-        if (opcode == APR_BASIC_RSP_RESULT || pl < 24 || w[0]) { if (MicReadErrors++ < 4) Say("[%6lu ms] mic: read %lu: opcode %#lx status %#lx\n", Ms(), k, opcode, pl >= 8 ? w[opcode == APR_BASIC_RSP_RESULT] : 0); MicSizes[k] = 0; }
+        if (opcode == APR_BASIC_RSP_RESULT || w[0]) { if (MicReadErrors++ < 4) Say("[%6lu ms] mic: read %lu: opcode %#lx status %#lx\n", Ms(), k, opcode, w[opcode == APR_BASIC_RSP_RESULT]); MicSizes[k] = 0; }
         else MicSizes[k] = w[4];
         MicReadsDone++; InterlockedOr((volatile LONG *)&MicReady, (LONG)(1u << k));
         return;
@@ -309,16 +328,16 @@ static VOID AprRx(const UCHAR *p, ULONG n)
     }
     Put(L"AprResponses", AprAnswers);
     for (ULONG i = 0; i < 4; i++) LastWords[i] = i * 4 + 4 <= pl ? w[i] : 0;
-    LastToken = token; LastOp = opcode == APR_BASIC_RSP_RESULT && pl >= 8 ? w[0] : opcode;
-    LastStatus = opcode == APR_BASIC_RSP_RESULT && pl >= 8 ? w[1] : 0; Answered = 1;
+    LastToken = token; LastOp = opcode == APR_BASIC_RSP_RESULT ? w[0] : opcode;
+    LastStatus = opcode == APR_BASIC_RSP_RESULT ? w[1] : 0; Answered = 1;
     if (Stage < 25) StageIs(25);
-    if (opcode == AVCS_CMDRSP_ADSP_EVENT_GET_STATE && pl >= 4) { AdspReady = w[0]; Put(L"AprState", w[0]); }
-    else if (opcode == AVCS_CMDRSP_GET_FWK_VERSION && pl >= 20) {
+    if (opcode == AVCS_CMDRSP_ADSP_EVENT_GET_STATE) { AdspReady = w[0]; Put(L"AprState", w[0]); }
+    else if (opcode == AVCS_CMDRSP_GET_FWK_VERSION) {
         FwkGot = 1; Put(L"FwkMajor", w[0]); Put(L"FwkMinor", w[1]); Put(L"FwkServices", w[4]);
         Say("apr: framework build %lu.%lu branch %lu.%lu, %lu services\n", w[0], w[1], w[2], w[3], w[4]);
         for (ULONG i = 0; i < w[4] && i < 40 && 20 + 12 * i + 12 <= pl; i++)
             Say("  service %#lx api version %#lx branch %#lx\n", w[5 + 3 * i], w[6 + 3 * i], w[7 + 3 * i]);
-    } else if (opcode == APR_BASIC_RSP_RESULT && pl >= 8) Say("apr: result for %#lx: status %#lx\n", w[0], w[1]);
+    } else if (opcode == APR_BASIC_RSP_RESULT) Say("apr: result for %#lx: status %#lx\n", w[0], w[1]);
 }
 
 VOID AprLink(VOID)

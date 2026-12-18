@@ -20,7 +20,7 @@
 static PCALLBACK_OBJECT RingCbObj; static PVOID RingCbReg;
 static OP8_AUDIO_SHARED *volatile RingShared;
 static volatile LONG RingStopAsked;
-static BOOLEAN RingOn, RingFeeding;
+static BOOLEAN RingOn, RingFeeding, RingAmpFailed;
 static ULONG RingRuns, RingPeriods, RingIdleSince;
 static const ULONG RingPf = 240, RingQ = 6, RingHoldMs = 3000, RingGainDb = 0;
 
@@ -31,8 +31,13 @@ static VOID RingCallback(PVOID ctx, PVOID op, PVOID arg)
     UNREFERENCED_PARAMETER(ctx);
     OP8_AUDIO_SHARED *s = (OP8_AUDIO_SHARED *)arg;
     if (!s || s->Magic != OP8_AUDIO_MAGIC) return;
-    if ((ULONG_PTR)op == OP8_AUDIO_RUN) { RingShared = s; InterlockedExchange(&RingStopAsked, 0); }
-    else if ((ULONG_PTR)op == OP8_AUDIO_CAPTURE_RUN) { MicShared = s; InterlockedExchange(&MicStopAsked, 0); }
+    /* Claim the buffer before publishing it, even if STOP beats the worker. */
+    if ((ULONG_PTR)op == OP8_AUDIO_RUN || (ULONG_PTR)op == OP8_AUDIO_CAPTURE_RUN) {
+        BOOLEAN mic = (ULONG_PTR)op == OP8_AUDIO_CAPTURE_RUN;
+        InterlockedExchange(&s->Streaming, 1);
+        InterlockedExchange(mic ? &MicStopAsked : &RingStopAsked, 0);
+        InterlockedExchangePointer((PVOID volatile *)(mic ? &MicShared : &RingShared), s);
+    }
     else if ((ULONG_PTR)op == OP8_AUDIO_CAPTURE_STOP) {
         InterlockedExchange(&MicStopAsked, 1);
         for (ULONG i = 0; i < 300 && s->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
@@ -41,6 +46,11 @@ static VOID RingCallback(PVOID ctx, PVOID op, PVOID arg)
         InterlockedExchange(&RingStopAsked, 1);
         for (ULONG i = 0; i < 100 && s->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
     }
+}
+VOID RingRelease(OP8_AUDIO_SHARED *volatile *slot)
+{
+    OP8_AUDIO_SHARED *s = InterlockedExchangePointer((PVOID volatile *)slot, NULL);
+    if (s) InterlockedExchange(&s->Streaming, 0);
 }
 VOID RingAttach(VOID)
 {
@@ -54,6 +64,8 @@ VOID RingAttach(VOID)
 VOID RingDetach(VOID)
 {
     if (RingCbReg) ExUnregisterCallback(RingCbReg);
+    /* Release any RUN published during worker shutdown. */
+    RingRelease(&RingShared); RingRelease(&MicShared);
     if (RingCbObj) ObDereferenceObject(RingCbObj);
     RingCbReg = NULL; RingCbObj = NULL;
 }
@@ -87,7 +99,7 @@ static VOID RingFill(ULONG period)   /* the next period of the ring through the 
 static VOID RingCool(VOID)   /* after the hold: amplifiers powered down (set up), stream closed, AFE off */
 {
     if (!RingOn) return;
-    AmpPowerDown();
+    if (!RingAmpFailed) AmpPowerDown();
     StreamOff();
     AfeOff();
     ExSetTimerResolution(0, FALSE);
@@ -102,14 +114,13 @@ static VOID RingCool(VOID)   /* after the hold: amplifiers powered down (set up)
 VOID RingStop(VOID)   /* Serve calls AmpStop after detaching the callback. */
 {
     RingCool();
-    if (RingShared) InterlockedExchange(&RingShared->Streaming, 0);
+    RingRelease(&RingShared);
     RingFeeding = FALSE;
 }
 static BOOLEAN RingStart(VOID)
 {
     OP8_AUDIO_SHARED *s = RingShared; ULONG st = 0, err = 0, t0 = Ms();
     if (!s) return FALSE;
-    InterlockedExchange(&s->Streaming, 1);
     if (!PortOn && AfeOn(&st) != 4) err = 1;
     else if (!RouteAudio()) err = 2;
     else if (!AmpPrepare()) err = 3;
@@ -119,8 +130,7 @@ static BOOLEAN RingStart(VOID)
         StreamOff(); AmpStop(); AfeOff();
         s->Error = (LONG)err; Put(L"RingErr", err);
         LogFlush();
-        InterlockedExchange(&s->Streaming, 0);
-        RingShared = NULL;
+        RingRelease(&RingShared);
         return FALSE;
     }
     ExSetTimerResolution(5000, TRUE);
@@ -129,12 +139,17 @@ static BOOLEAN RingStart(VOID)
     GuardReset(RingGainDb);
     RingFeeding = TRUE;
     for (ULONG p = 0; p < RingQ; p++) { RingFill(p); RingWrite(p); }
-    BOOLEAN amps = AmpStart();
-    /* The DSP stream is running even if AmpStart fails. RingErr reports
-       the amplifier failure and RingCool still needs to close the stream. */
-    RingOn = TRUE; RingRuns++;
-    Put(L"RingRuns", RingRuns); Put(L"RingErr", amps ? 0 : 5); Put(L"RingStartMs", Ms() - t0);
-    Say("[%6lu ms] ring: cold start in %lu ms (amplifiers %s)\n", Ms(), Ms() - t0, amps ? "on" : "NOT on");
+    RingAmpFailed = !AmpStart();
+    RingOn = TRUE;   /* ASM still owns the periods and needs pumping and teardown. */
+    if (RingAmpFailed) {
+        s->Error = 5; Put(L"RingErr", 5);
+        Say("[%6lu ms] ring: amplifier start failed (step 5), continuing DSP periods\n", Ms());
+        LogFlush();
+        return FALSE;
+    }
+    RingRuns++;
+    Put(L"RingRuns", RingRuns); Put(L"RingErr", 0); Put(L"RingStartMs", Ms() - t0);
+    Say("[%6lu ms] ring: cold start in %lu ms (amplifiers on)\n", Ms(), Ms() - t0);
     return TRUE;
 }
 static VOID RingPump(VOID)
@@ -146,19 +161,21 @@ static VOID RingPump(VOID)
 /* one serve-loop step: returns the sleep (us) the loop should take */
 ULONG RingStep(VOID)
 {
-    OP8_AUDIO_SHARED *s = RingShared;
+    OP8_AUDIO_SHARED *s = ReadPointerAcquire((PVOID volatile *)&RingShared);
     BOOLEAN want = s && s->State && !RingStopAsked;
+    if (s && !want) RingRelease(&RingShared);
     if (RingOn) {
         if (want && !RingFeeding) {   /* back during the hold: no start needed */
-            InterlockedExchange(&s->Streaming, 1); RingFeeding = TRUE; RingRuns++; Put(L"RingRuns", RingRuns);
+            RingFeeding = TRUE;
+            if (RingAmpFailed) s->Error = 5;
+            else { RingRuns++; Put(L"RingRuns", RingRuns); }
         } else if (!want && RingFeeding) {   /* the endpoint stopped: the hold begins */
             RingFeeding = FALSE; RingIdleSince = Ms();
-            if (s) InterlockedExchange(&s->Streaming, 0);
             Put(L"RingPeriods", RingPeriods); Put(L"Underflows", Underflows);
         } else if (!want && Ms() - RingIdleSince >= RingHoldMs) { RingCool(); return 100000; }
         RingPump();
         return 1000;
     }
-    if (want) { if (RingStart()) return 1000; }
+    if (want && (RingStart() || RingOn)) return 1000;
     return 100000;
 }

@@ -15,7 +15,6 @@
 #include "mic.h"
 
 #define AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST     0x000100F4u
-#define AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST 0x000100F5u
 #define AFE_CMD_REMOTE_LPASS_CORE_HW_DEVOTE_REQUEST   0x000100F6u
 #define AFE_PARAM_ID_CODEC_DMA_CONFIG     0x000102B8u
 #define MIC_PORT                          0xB037u
@@ -368,8 +367,9 @@ VOID MicCapStop(VOID)
 {
     if (!MicOn) return;
     MicDown();
+    ExSetTimerResolution(0, FALSE);
     MicOn = FALSE;
-    if (MicShared) InterlockedExchange(&MicShared->Streaming, 0);
+    RingRelease(&MicShared);
     Put(L"MicReads", MicReadsDone); Put(L"MicErrors", MicReadErrors);
     Say("[%6lu ms] mic endpoint: stopped (%lu reads, %lu errors)\n", Ms(), MicReadsDone, MicReadErrors);
     LogFlush();
@@ -378,21 +378,21 @@ static BOOLEAN MicCapStart(VOID)
 {
     OP8_AUDIO_SHARED *s = MicShared; ULONG st = 0, run[3] = { 0, 0, 0 }, t0 = Ms(), step;
     if (!s) return FALSE;
-    InterlockedExchange(&s->Streaming, 1);
     step = MicUp(&st);
-    if (step == 10) { MicReady = 0; MicReadsDone = 0; MicReadErrors = 0; }
-    if (step != 10 || !AprCallEx(APR_SVC_ASM, MIC_STREAM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, &st)) {
-        Say("[%6lu ms] mic endpoint: could not start (step %lu, DSP status %#lx)\n", Ms(), step, st);
-        MicDown(); s->Error = (LONG)step; Put(L"MicErr", step);
-        InterlockedExchange(&s->Streaming, 0); MicShared = NULL;
-        return FALSE;
-    }
-    for (ULONG p = 0; p < MIC_PERIODS; p++) MicRead(p);
+    if (step != 10) goto failed;
+    MicReady = 0; MicReadsDone = 0; MicReadErrors = 0;
+    if (!AprCallEx(APR_SVC_ASM, MIC_STREAM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, &st)) goto failed;
+    for (ULONG p = 0; p < MIC_PERIODS; p++) if (!MicRead(p)) { step = 11; st = ~0u; goto failed; }
     MicOn = TRUE; MicUnmuted = MicSettled = FALSE; MicT0 = Ms(); MicNext = 0; MicRuns++;
     ExSetTimerResolution(5000, TRUE);
     Put(L"MicRuns", MicRuns); Put(L"MicErr", 0); Put(L"MicStartMs", Ms() - t0);
     Say("[%6lu ms] mic endpoint: streaming after %lu ms\n", Ms(), Ms() - t0);
     return TRUE;
+failed:
+    Say("[%6lu ms] mic endpoint: could not start (step %lu, DSP status %#lx)\n", Ms(), step, st);
+    MicDown(); s->Error = (LONG)step; Put(L"MicErr", step);
+    RingRelease(&MicShared);
+    return FALSE;
 }
 static VOID MicPump(VOID)
 {
@@ -417,13 +417,14 @@ static VOID MicPump(VOID)
 }
 ULONG MicStep(VOID)
 {
-    OP8_AUDIO_SHARED *s = MicShared;
+    OP8_AUDIO_SHARED *s = ReadPointerAcquire((PVOID volatile *)&MicShared);
     BOOLEAN want = s && s->State && !MicStopAsked;
     if (MicOn) {
         if (!want) { MicCapStop(); return 100000; }
         MicPump();
         return 1000;
     }
+    if (s && !want) RingRelease(&MicShared);
     if (want && MicCapStart()) return 1000;
     return 100000;
 }

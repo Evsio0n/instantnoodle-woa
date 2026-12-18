@@ -3,7 +3,7 @@
    every 250 ms. A separate thread counts CPU0 interrupts and samples GIC and MDSS on
    a storm. Both paths request bugcheck 0xE2. Thresholds and status live in the service
    key. Storm details also go to the OP8H marker page shared with op8usb. */
-#include <ntddk.h>
+#include <ntifs.h>
 #include <ntstrsafe.h>
 #define MAXC 16
 static KTIMER T[MAXC]; static KDPC D[MAXC];
@@ -25,7 +25,7 @@ static VOID Tick(PKDPC d, PVOID ctx, PVOID a, PVOID b)
 /* ---- storm catcher ---- */
 typedef struct { LARGE_INTEGER Idle, Kernel, User, Dpc, Interrupt; ULONG InterruptCount; ULONG Pad; } OP8_PPI;
 NTSYSAPI NTSTATUS NTAPI ZwQuerySystemInformation(ULONG, PVOID, ULONG, PULONG);
-static PETHREAD StormThread; static KEVENT StormStop; static ULONG StormPer100ms = 20000, StormSamples = 3;
+static HANDLE StormThread; static KEVENT StormStop; static ULONG StormPer100ms = 20000, StormSamples = 3;
 static UNICODE_STRING KeyCopy;
 static volatile UCHAR *Gicd, *Gicr0, *Mdss, *DispCc, *Mark;
 static VOID PutV(PCWSTR n, ULONG v) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, KeyCopy.Buffer, n, REG_DWORD, &v, sizeof(v)); }
@@ -101,7 +101,7 @@ static VOID StormMain(PVOID ctx)
 static VOID Unload(PDRIVER_OBJECT drv)
 {
     UNREFERENCED_PARAMETER(drv);
-    if (StormThread) { KeSetEvent(&StormStop, 0, FALSE); KeWaitForSingleObject(StormThread, Executive, KernelMode, FALSE, NULL); ObDereferenceObject(StormThread); }
+    if (StormThread) { KeSetEvent(&StormStop, 0, FALSE); ZwWaitForSingleObject(StormThread, FALSE, NULL); ZwClose(StormThread); }
     if (Gicd) MmUnmapIoSpace((PVOID)Gicd, 0x1000);
     if (Gicr0) MmUnmapIoSpace((PVOID)Gicr0, 0x1000);
     if (Mdss) MmUnmapIoSpace((PVOID)Mdss, 0x1000);
@@ -151,8 +151,12 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
             Mdss = MapPa(0x0ae00000ULL, 0x1000); DispCc = MapPa(0x0af00000ULL, 0x4000);
             MarkerAttach();
             KeInitializeEvent(&StormStop, NotificationEvent, FALSE);
-            HANDLE h; if (NT_SUCCESS(PsCreateSystemThread(&h, THREAD_ALL_ACCESS, NULL, NULL, NULL, StormMain, NULL))) {
-                ObReferenceObjectByHandle(h, THREAD_ALL_ACCESS, *PsThreadType, KernelMode, (PVOID *)&StormThread, NULL); ZwClose(h); }
+            OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+            NTSTATUS st = PsCreateSystemThread(&StormThread, SYNCHRONIZE, &oa, NULL, NULL, StormMain, NULL);
+            if (!NT_SUCCESS(st)) {
+                StormThread = NULL;
+                DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "op8wd: storm thread creation failed %08lx\n", (ULONG)st);
+            }
         }
         ULONG armed = StormThread ? StormPer100ms : 0;
         RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, reg->Buffer, L"StormArmedPer100ms", REG_DWORD, &armed, sizeof(armed));
