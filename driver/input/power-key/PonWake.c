@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* The power key wakes the screen; the volume keys (volhid.c, volbus.c) are a HID device of their own.
-   ACPI\OPN0B09 supplies the PM8150 PON channel and the interrupt all three keys share. The same key press also reaches Windows as an ACPI
-   button event, some 50 ms after the release: that event wakes a dark screen and turns off a lit one. So nothing is reported here until the
-   event has had its time, and only if the screen is still dark then: reported at once, the event that
-   follows turns the screen off again. The screen must have been dark for more than a second. Write PnP status to the device key and counters to Parameters.
+   ACPI\OPN0B09 supplies the PM8150 PON channel and the interrupt all three keys share. The same key press also
+   reaches Windows as an ACPI button event, some 50 ms after the release: that event wakes a dark screen and turns
+   off a lit one. So nothing is reported here until the event has had its time, and only if the screen is still dark
+   then: reported at once, the event that follows turns the screen off again. The screen must have been dark for more
+   than a second. Write PnP status to the device key and counters to Parameters.
    No driver-specific settings. */
 #include <ntddk.h>
 #include <wdf.h>

@@ -23,7 +23,7 @@
 - [op8venus.c](op8venus.c) 串行处理请求。一个文件对象拥有解码器，`DECODE` 等待本次结果。`CLOSE` 或文件清理等候线程退出。
 - [platform.c](platform.c) 检查供电与时钟，通过 qcsmmu 为队列、会话缓冲和输出画面建立映射，通过 op8pil 启停固件。若固件关停失败，驱动保留映射，拒绝再开会话。
 - [session.c](session.c) 按 [bufsize.c](bufsize.c) 计算的大小分配缓冲。H.264 与 HEVC 每次提交一个 Annex B 访问单元，按解码顺序输出。VP9 每次一帧，隐藏帧可通过 `ShowSlot` 追加显示请求。返回线性 NV12，按 `OutPitch` 跨行，只复制每行有效字节。
-- [hfi.c](hfi.c) 轮询消息、处理事件与超时。[hfi_pkt.c](hfi_pkt.c) 组装命令，[hfi_queue.c](hfi_queue.c) 管理三个共享环形队列。内部类型和跨文件函数见 [venus.h](venus.h)。
+- [hfi.c](hfi.c) 轮询消息、处理事件与超时。[hfi_pkt.c](hfi_pkt.c) 组装命令，[hfi_queue.c](hfi_queue.c) 管理三个共享环形队列。共用类型见 [venus.h](venus.h)，各文件的函数声明见 [op8venus.h](op8venus.h)、[platform.h](platform.h)、[hfi.h](hfi.h) 和 [session.h](session.h)。
 
 ## 在 Apple Silicon Mac 上测试
 

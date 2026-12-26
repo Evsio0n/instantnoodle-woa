@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-// ModemReset.c -- warm reset of the modem through the PON block of its own power chip. The SPMI accessors are those of this
+// ModemReset.c -- warm reset of the modem through the PON block of its own power chip. The SPMI accessors are those
+// of this
 // project's XNU loader.
 #include <Uefi.h>
 #include "ModemReset.h"

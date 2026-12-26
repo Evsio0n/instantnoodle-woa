@@ -14,7 +14,8 @@ typedef struct {
     uint32_t Pps, Output, Rps, RpsEnd, End, Dependent, First;
 } HEVC_SLICE; /* Pps: the id; the others: bit positions, 0 = not there */
 
-/* The reference picture set of this picture, spelled out: the bits between slice_pic_order_cnt_lsb and slice_temporal_mvp_enabled_flag. */
+/* The reference picture set of this picture, spelled out: the bits between slice_pic_order_cnt_lsb and
+ * slice_temporal_mvp_enabled_flag. */
 typedef struct {
     uint32_t Before, After, Long, Curr;
 

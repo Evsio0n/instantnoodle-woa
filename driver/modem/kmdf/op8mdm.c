@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * op8mdm.c -- the SDX55 modem under Windows (KMDF 1.15, PCI\VEN_17CB&DEV_0306 on segment 2), as Windows' cellular interface:
+ * op8mdm.c -- the SDX55 modem under Windows (KMDF 1.15, PCI\VEN_17CB&DEV_0306 on segment 2), as Windows' cellular
+ * interface:
  * a client of the mobile-broadband class extension (op8mbb.c: MBIM control messages; op8net.c: the session's adapter).
  *
  * This file is only the Windows side: BAR0, config space, device memory, the phone's partitions, a thread, the control
@@ -12,10 +13,12 @@
  *      ExitBootServices). Without it nothing else runs: the modem's first DMA would fault (sCR0.USFCFG).
  *   2. the partitions modem_a and mdm1m9kefs1..3 found by their GPT names on the disks (\Device\HarddiskN\Partition0,
  *      opened for reading only; the volumes themselves are never opened, so no file system is mounted on them).
- *   3. 4 MB of physically contiguous memory below 4 GB, write-combined (Normal non-cacheable on ARM64), zeroed: all rings
+ *   3. 4 MB of physically contiguous memory below 4 GB, write-combined (Normal non-cacheable on ARM64), zeroed: all
+ *   rings
  *      and buffers come from it; the device reaches it at its physical address (the route's bank does no translation).
  *   4. bus mastering on if Windows left it off; mdm_run().
- * On D0Exit: the thread is told to stop and waited for (mdm_run takes MHI down), bus mastering off, then the memory freed.
+ * On D0Exit: the thread is told to stop and waited for (mdm_run takes MHI down), bus mastering off, then the memory
+ * freed.
  *
  * No partition and no SMMU register is written. The registry gets, in the device's Device Parameters: Result (struct
  * mdm_result), Stage, Route (one word, see RouteCheck), RouteDetail, Parts, Log (the last lines), Heat; when the stage
@@ -23,27 +26,31 @@
  *
  * Device Parameters read here, all absent by default:
  *   Watch      nonzero: every report (5 s) goes to the registry
- *   ReadyWait  seconds D0Entry waits for the modem's start (READY_WAIT_S). With 0 it returns at once, which makes Windows'
+ *   ReadyWait  seconds D0Entry waits for the modem's start (READY_WAIT_S). With 0 it returns at once, which makes
+ *   Windows'
  *              boot shorter: Windows' first messages then wait in the queue until the modem's start is over
  *   Voice      1: the calls are read every second and their states logged (no number), 2: the ringing call is answered,
  *              3: every call is ended; 2 and 3 are taken once and 1 is put back
  *   ImsOff     1: without the "IMS data" service (../src/mdm_dcm.c). VoLTE then never registers and no call arrives
  *   Cycle, Rest, Link, Quiet, SimSlot: see where they are read
  *
- * \\.\Op8Phone, for a dialer program: the calls' states out, a dial, an answer, a hang-up, the earpiece in (PhoneIoctl).
+ * \\.\Op8Phone, for a dialer program: the calls' states out, a dial, an answer, a hang-up, the earpiece in
+ * (PhoneIoctl).
  *   A dialled number is held in memory until the modem's thread has taken it, then wiped; it is never logged and never
  *   written to the registry. Emergency numbers are not dialled (mdm_dial_allowed).
  * \Callback\Op8Voice (../common/op8voice.h): the audio DSP's messages to and from op8adsp.sys, and whether a call wants
- *   its sound. The modem's MHI window is all memory below 4 GB, so that the DSP's own rings and the mailbox it shares with
- *   the modem lie in it: the PCIe streams pass the SMMU untranslated, so the modem reaches them at their physical addresses.
+ *   its sound. The modem's MHI window is all memory below 4 GB, so that the DSP's own rings and the mailbox it
+ *   shares with the modem lie in it: the PCIe streams pass the SMMU untranslated, so the modem reaches them at their
+ *   physical addresses.
  * \\.\Op8Wifi, for the Wi-Fi calling service (PipeRead, PipeWrite): the modem's own Wi-Fi calling sends its packets on
- *   reverse links; the service reads them here, puts them on the Wi-Fi link and writes the answers back, and answers the
- *   modem's requests for a link (../inc/mdm.h, MDM_PIPE_*). Packets, addresses and the tunnel's keys pass through two rings
- *   in memory, wiped slot by slot as they are taken, and are never logged. With no program reading, the packets are dropped.
+ *   reverse links; the service reads them here, puts them on the Wi-Fi link and writes the answers back, and answers
+ *   the modem's requests for a link (../inc/mdm.h, MDM_PIPE_*). Packets, addresses and the tunnel's keys pass
+ *   through two rings in memory, wiped slot by slot as they are taken, and are never logged. With no program
+ *   reading, the packets are dropped.
  *
- * The modem's message interrupt is taken: while Windows really sleeps it holds every ordinary timer still and wakes only
- * for interrupts, so a driver that only looks from time to time sees no call then. With the screen dark the thread looks
- * by itself only twice a second.
+ * The modem's message interrupt is taken: while Windows really sleeps it holds every ordinary timer still and wakes
+ * only for interrupts, so a driver that only looks from time to time sees no call then. With the screen dark the
+ * thread looks by itself only twice a second.
  */
 #include <ntddk.h>
 #include <wdf.h>
@@ -250,8 +257,8 @@ static bool CycleAsked(void *ctx, bool start)
 
 static uint32_t Cycle(void *ctx)
 {
-    /* PCIe 2 as in the board's device tree: the port, bus 1 device 0, its address windows, three pages of PARF, the PHY;
-       the port's and the PHY's reset in GCC; the pin of the modem's PERST (85) in TLMM */
+    /* PCIe 2 as in the board's device tree: the port, bus 1 device 0, its address windows, three pages of PARF, the
+       PHY; the port's and the PHY's reset in GCC; the pin of the modem's PERST (85) in TLMM */
     static const ULONG pages[MDM_CY_PAGES] = {0x64000000, 0x64100000, 0x64001000, 0x01c10000, 0x01c11000,
                                               0x01c12000, 0x01c16000, 0x00106000, 0x0011f000, 0x0f555000};
     const struct mdm_cycle_ops ops = {ctx, CycleRead, CycleWrite, CycleSleep};
@@ -644,8 +651,8 @@ static uint64_t PUtcMs(void *ctx)
 }
 
 /* Windows' airplane mode, where Windows keeps it: the default
-   value of RadioManagement\SystemRadioState (radiomgr's SYSTEM_RADIO_STATE: 0 radios allowed, 1 all off). Read only. True as
-   well when it cannot be read: then a radio Windows turns off is off. */
+   value of RadioManagement\SystemRadioState (radiomgr's SYSTEM_RADIO_STATE: 0 radios allowed, 1 all off). Read only.
+   True as well when it cannot be read: then a radio Windows turns off is off. */
 static bool Airplane(void *ctx)
 {
     static const WCHAR path[] =
@@ -800,8 +807,9 @@ static NTSTATUS UssdIoctl(MDM *m, WDFREQUEST request, size_t in_n, ULONG code, U
 /* STATE: struct mdm_phone out. DIAL: the number's characters in (1 to 23, no terminator needed). ANSWER, END: nothing.
    KEYS : 1 to 20 keys of 0-9 * # in, sent one by one to the other side of the talking call; STATE's sound
    counts those the modem took and those it did not.
-   SPEAKER: one ULONG in, 0 the earpiece; 1 hands-free (both speakers at the earpiece's level, the next call starts at the earpiece again). A request while the last one waits for the modem's thread
-   is refused as busy; one with no modem's thread as not ready. The dial's outcome is read from STATE (dial, serial). */
+   SPEAKER: one ULONG in, 0 the earpiece; 1 hands-free (both speakers at the earpiece's level, the next call starts
+   at the earpiece again). A request while the last one waits for the modem's thread is refused as busy; one with no
+   modem's thread as not ready. The dial's outcome is read from STATE (dial, serial). */
 static VOID PhoneIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n, ULONG code)
 {
     MDM *m = Phone(WdfIoQueueGetDevice(queue))->m;
@@ -872,7 +880,8 @@ static VOID PhoneIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t 
             ask = MDM_PHONE_LINE_ANY + *(ULONG *)buffer;
     } else if (code == IOCTL_OP8_PHONE_SPEAKER) {
         s = WdfRequestRetrieveInputBuffer(request, sizeof(ULONG), &buffer, NULL);
-        /* (1: hands-free, both speakers at the earpiece's level: op8adsp's amp.inc says why. STATE says where the sound is) */
+        /* (1: hands-free, both speakers at the earpiece's level: op8adsp's amp.inc says why. STATE says where the
+         * sound is) */
         ask = NT_SUCCESS(s) && *(ULONG *)buffer ? MDM_PHONE_SPEAKER : MDM_PHONE_EARPIECE;
     }
     if (NT_SUCCESS(s)) {
@@ -916,9 +925,10 @@ static bool WifiTake(void *ctx, struct mdm_wifi *w)
     return any;
 }
 
-/* TELL: struct mdm_wifi in (and the adapter's GUID, for op8wlan.c). state 1 (the link is up) with an access point, an address, a name of at most 32 bytes and
-   which of the MDM_WIFI_* notifications to add; state 2 (it is gone) or 3 (only say how the modem sees it) alone. A telling the thread has not taken yet is replaced by the next. Nothing of it is
-   said or kept; the request's own copy is wiped. With no modem's thread: not ready. */
+/* TELL: struct mdm_wifi in (and the adapter's GUID, for op8wlan.c). state 1 (the link is up) with an access point,
+   an address, a name of at most 32 bytes and which of the MDM_WIFI_* notifications to add; state 2 (it is gone) or 3
+   (only say how the modem sees it) alone. A telling the thread has not taken yet is replaced by the next. Nothing of
+   it is said or kept; the request's own copy is wiped. With no modem's thread: not ready. */
 static bool TryTake(void *ctx, struct mdm_try *t)
 {
     MDM *m = ctx;
@@ -1194,7 +1204,8 @@ static void PipeWrite(MDM *m, WDFREQUEST request, size_t in_n)
     WdfRequestComplete(request, s);
 }
 
-/* DIAG: a 32-bit word in. 1 to 3, and 4 to 7 (enum mdm_trace_ask): handed to the thread (DiagTake). 0: the kept messages are read and leave the ring:
+/* DIAG: a 32-bit word in. 1 to 3, and 4 to 7 (enum mdm_trace_ask): handed to the thread (DiagTake). 0: the kept
+   messages are read and leave the ring:
    out come two words (how many, how many were pushed out unread) and that many struct mdm_diag_record. */
 static VOID WifiIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n, ULONG code)
 {
@@ -1467,9 +1478,10 @@ static void SatCall(void *ctx, uint32_t run, uint32_t call, bool speaker)
 /* ---- 1. the route ---- */
 
 /*
- * Route word: 0x100 all streams routed; else 0x200 | reason: 1 GR0 not mapped, 2 unexpected ID registers, 3 GR1 not mapped,
- * 4 a stream has no valid entry, 5 a stream has more than one, 6 its S2CR faults or names no bank, 7 its bank's CBAR is not
- * "stage 1, stage 2 bypass". RouteDetail: sCR0, IDR0, IDR1, sGFSR, then per stream: SMR index, S2CR, CBAR (or ~0).
+ * Route word: 0x100 all streams routed; else 0x200 | reason: 1 GR0 not mapped, 2 unexpected ID registers, 3 GR1 not
+ * mapped, 4 a stream has no valid entry, 5 a stream has more than one, 6 its S2CR faults or names no bank, 7 its
+ * bank's CBAR is not "stage 1, stage 2 bypass". RouteDetail: sCR0, IDR0, IDR1, sGFSR, then per stream: SMR index,
+ * S2CR, CBAR (or ~0).
  */
 static ULONG RouteCheck(MDM *m)
 {

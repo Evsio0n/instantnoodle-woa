@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* dp_aux.c -- the display's side channel: DPCD and EDID (dp_aux.c, dp_catalog.c and dp_catalog_v420.c of OnePlus' kernel). */
+/* dp_aux.c -- the display's side channel: DPCD and EDID (dp_aux.c, dp_catalog.c and dp_catalog_v420.c of OnePlus'
+ * kernel). */
 #include "dp_hw.h"
 #include "dp_aux_regs.h"
 

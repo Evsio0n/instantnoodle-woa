@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_sound.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_sound.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md
+ * and LICENSE-APSL-2.0.txt. */
 /*
  * Route SID 0x1801 for both directions. Only EL1 assigns a context bank.
  * Map eight render pages at PA | (1 << 32), open ASM session 1 and route

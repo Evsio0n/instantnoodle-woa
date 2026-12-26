@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* Windows IN2010 port, derived from instantnoodle-xnu (hk_guard.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+/* Windows IN2010 port, derived from instantnoodle-xnu (hk_guard.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md
+ * and LICENSE-APSL-2.0.txt. */
 /* guard_internal.h -- constants and types of guard.c */
 #pragma once
 

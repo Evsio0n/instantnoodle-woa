@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
-/* op8audio.sys (PortCls WaveRT miniport) <-> op8adsp.sys (ADSP / APR / amplifiers): one shared block per direction, handed over
-   through the kernel callback object \Callback\Op8Audio (OBJ_PERMANENT; whichever driver comes first creates it).
-   ExNotifyCallback(obj, (PVOID)op, shared): op 1 RUN (ring filled in, consume it), 2 STOP (returns once op8adsp no longer
-   touches the ring, or after 100 ms; capture STOP after 300 ms). The playback ring is the WaveRT buffer: 48 kHz, 16-bit,
-   2 channels, written by the audio engine ahead of ReadPos; op8adsp copies one DSP period (240 frames, 5 ms) at a time
-   and advances ReadPos (bytes, modulo RingBytes). */
+/* op8audio.sys (PortCls WaveRT miniport) <-> op8adsp.sys (ADSP / APR / amplifiers): one shared block per direction,
+   handed over through the kernel callback object \Callback\Op8Audio (OBJ_PERMANENT; whichever driver comes first
+   creates it).
+   ExNotifyCallback(obj, (PVOID)op, shared): op 1 RUN (ring filled in, consume it), 2 STOP (returns once op8adsp no
+   longer touches the ring, or after 100 ms; capture STOP after 300 ms). The playback ring is the WaveRT buffer: 48
+   kHz, 16-bit, 2 channels, written by the audio engine ahead of ReadPos; op8adsp copies one DSP period (240 frames,
+   5 ms) at a time and advances ReadPos (bytes, modulo RingBytes). */
 #pragma once
 #define OP8_AUDIO_CALLBACK L"\\Callback\\Op8Audio"
 #define OP8_AUDIO_MAGIC    0x4f413850u /* 'P8AO' */

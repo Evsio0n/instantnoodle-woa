@@ -49,7 +49,7 @@ op8pep 是一加 8 IN2010（SM8250 / Kona）的 Windows Power Engine Plug-in。�
 | [`src/PEP_Wd.c`](src/PEP_Wd.c) | 测试固件开着看门狗时一起喂狗；自己从不开启 |
 | [`src/PEP_Feature.c`](src/PEP_Feature.c) | 注册表设置，`Status_*` 记录 |
 | [`src/PEP_Monitor.c`](src/PEP_Monitor.c)、[`PEP_SleepStats.c`](src/PEP_SleepStats.c)、[`PEP_Thermal.c`](src/PEP_Thermal.c)、[`PEP_GccReport.c`](src/PEP_GccReport.c)、[`PEP_Utilities.c`](src/PEP_Utilities.c) | 只做诊断：状态线程、睡眠计数、温度记录、时钟资源报告、事件记录 |
-| [`inc/`](inc/) | 声明与数据格式。`Op8CpuDemand.h`、`Op8CpuLimit.h` 与 op8gov 共用 |
+| [`inc/`](inc/) | 声明与数据格式。`PEP_X.h`、`Acpi_X.h` 对应同名的 `.c`，各文件共用的在 `op8pep.h`。`Op8CpuDemand.h`、`Op8CpuLimit.h` 与 op8gov 共用 |
 | [`acpi/Op8Tree.asl`](acpi/Op8Tree.asl) | 启动镜像要加入的 SSDT |
 | [`package/`](package/) | INF 与版本资源 |
 

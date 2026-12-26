@@ -102,7 +102,8 @@ int main(int argc, char **argv)
     host_platform.part_bytes[MDM_PART_MODEM] = 0;
     mdm_run(&r, &host_platform, &ops, NULL, 30);
     CHECK(r.stage == MDM_STAGE_NONE && r.error == ENODEV && r.version == 7);
-    /* D6: the start is always reported over (so the driver stops waiting), and with no modem Windows' OPEN is refused */
+    /* D6: the start is always reported over (so the driver stops waiting), and with no modem Windows' OPEN is
+     * refused */
     CHECK(readies == 2);
     host_platform.mbim_take = take;
     host_platform.mbim_give = give;

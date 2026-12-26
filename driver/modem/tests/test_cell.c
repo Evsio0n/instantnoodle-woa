@@ -63,8 +63,8 @@ static struct {
     char heat_asked[32];
     bool card2; /* a card in the second slot too; which slot's card is the subscription; 5G */
     uint32_t bound_slot, releases, radio, offered, kept;
-    /* the second subscription: whether the modem takes one and has it, its registration, its call, what was bound (a bit a
-       service), what came by its client */
+    /* the second subscription: whether the modem takes one and has it, its registration, its call, what was bound (a
+       bit a service), what came by its client */
     bool dual, second;
     bool one_device;
     uint32_t device_of, voice2, voice1; /* IMSA's radio of calls: 0 Wi-Fi, 1 cellular */
@@ -2264,7 +2264,8 @@ int main(int argc, char **argv)
         at = 48 + get_le32(from_driver[0] + 48 + 8);
         CHECK(get_le32(from_driver[0] + at) == 1 && get_le32(from_driver[0] + at + 12) == sizeof(tpdu) + 1 &&
               from_driver[0][at + 16] == 0 && memcmp(from_driver[0] + at + 17, tpdu, sizeof(tpdu)) == 0);
-        /* the same with no room (all places hold messages Windows has not read): not kept, and then not acknowledged either */
+        /* the same with no room (all places hold messages Windows has not read): not kept, and then not acknowledged
+         * either */
         for (uint32_t i = 0; i < MDM_SMS_SLOTS; i++)
             sms.slot[i].status = MDM_SMS_NEW;
         mdm_qrtr_packet(&qrtr, pk, 16 + ((size + 3) & ~3u));
@@ -2772,7 +2773,8 @@ int main(int argc, char **argv)
                     run_host_events();
                 }
                 CHECK(resting.looks == n + 2 && resting.dark_looks == 2 && resting.dark_asleep == 2 && lights == 0);
-                /* a call that comes in: lit once, everything looked at again; the screen put out while it rings stays out */
+                /* a call that comes in: lit once, everything looked at again; the screen put out while it rings
+                 * stays out */
                 calls_n = 1;
                 calls[0].state = 2;
                 calls[0].direction = 2;
@@ -2935,7 +2937,8 @@ int main(int argc, char **argv)
             slot_want = 0;
             slot_kept = 0;
             slot_one = false;
-            /* two at once: a modem that takes no second subscription is asked three times, and then the choice still works */
+            /* two at once: a modem that takes no second subscription is asked three times, and then the choice still
+             * works */
             modem.card2 = true;
             for (int i = 0; i < 5; i++)
                 poll_modem(p, &r2);
@@ -2952,8 +2955,9 @@ int main(int argc, char **argv)
             for (int i = 0; i < 3; i++)
                 poll_modem(p, &r2);
             CHECK(cell.slot == 1 && modem.bound_slot == 0 && modem.bound && session_tries[MDM_SIM_TAKE_SECOND] == 0);
-            /* one that takes it: both stand; the second's client is told whose it is; without a network of its own the first stays
-               Windows' card; the first refused by its network and the second registered: the second is, after three looks */
+            /* one that takes it: both stand; the second's client is told whose it is; without a network of its own
+               the first stays Windows' card; the first refused by its network and the second registered: the second
+               is, after three looks */
             modem.dual = true;
             modem.card2 = true;
             modem.reg2 = 2;
@@ -3605,7 +3609,8 @@ int main(int argc, char **argv)
             has(said, said_n,
                 "wifi calling: the modem's Wi-Fi preference: result 0 error 0, value 1 (-1 not said)\n") &&
             !has(said, said_n, "HomeNet") && !has(said, said_n, "192.168") && !has(&r, sizeof(r), "HomeNet"));
-        /* the modem asks for a reverse link (to the first reverse client): said in numbers; nobody holds the pipe: not answered */
+        /* the modem asks for a reverse link (to the first reverse client): said in numbers; nobody holds the pipe:
+         * not answered */
         memset(pk, 0, sizeof(pk));
         size = 7 + 7 + 7 + 5 + 4 + 7;
         pk[0] = 3;
@@ -3643,7 +3648,8 @@ int main(int argc, char **argv)
             said, said_n,
             "wifi calling: reverse link request 1, client 0 (mux 18, IPv4): status 1, technology 0x8020, shared 0, IPv4 given, IPv6 none; "
             "nobody holds the pipe: not answered\n"));
-        /* what the modem sends on the reverse link is counted by kind and goes nowhere: a key exchange, a name question */
+        /* what the modem sends on the reverse link is counted by kind and goes nowhere: a key exchange, a name
+         * question */
         memset(frame, 0, sizeof(frame));
         frame[1] = MDM_REV_MUX;
         frame[3] = 28;
@@ -3663,7 +3669,8 @@ int main(int argc, char **argv)
             has(said, said_n,
                 "wifi calling: reverse links: 2 packets from the modem (56 bytes): 1 name server, 1 key exchange, 0 port 4500, 0 other; "
                 "0 carried, 2 dropped; 0 back\n"));
-        /* a telling the modem refuses changes nothing; the link gone is told with nothing else; the bind is not redone */
+        /* a telling the modem refuses changes nothing; the link gone is told with nothing else; the bind is not
+         * redone */
         wifi_said.state = 1;
         memcpy(wifi_said.ap, ap, 6);
         wifi_said.address = 10u << 24 | 5;
@@ -4276,7 +4283,8 @@ int main(int argc, char **argv)
     CHECK(mbim_poll(p, &r));
     CHECK(!windows[0].held_n && to_head == to_tail);
     {
-        /* both answered; the question behind the command may come first: it is answered while the command is carried out */
+        /* both answered; the question behind the command may come first: it is answered while the command is carried
+         * out */
         unsigned set = 0, question = 0;
         for (uint32_t i = 0; i < from_count; i++) {
             set += get_le32(from_driver[i]) == 0x80000003u && get_le32(from_driver[i] + 8) == tid - 1 &&

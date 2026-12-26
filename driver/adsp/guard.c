@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_guard.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_guard.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md
+ * and LICENSE-APSL-2.0.txt. */
 /*
  * Process interleaved stereo S16 in place at 48 kHz. Apply the 200 Hz
  * high-pass, power limits over 0.2, 3 and 60 seconds, a -3 dBFS peak

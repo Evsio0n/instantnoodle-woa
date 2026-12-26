@@ -326,7 +326,8 @@ static void extensions(void)
     k = mdm_mbim_notify(&m, out, sizeof(out));
     CHECK(k == 44 + 8 && memcmp(out + 20, ex, 16) == 0 && g32(out + 36) == 8 && g32(out + 44) == 1 &&
           g32(out + 48) == 5 && mdm_mbim_notify(&m, out, sizeof(out)) == 0);
-    /* which one is in use: read, chosen, refused in a call, nonsense refused; the answer always says the one there is */
+    /* which one is in use: read, chosen, refused in a call, nonsense refused; the answer always says the one there
+     * is */
     CHECK(command(ex, 7, 0, NULL, 0, &i, &n) == 0 && n == 16 && g32(i) == 1 && g32(i + 4) == 12 && g32(i + 8) == 4 &&
           g32(i + 12) == 0);
     { /* before the card is read: the slot chosen before */
@@ -772,7 +773,8 @@ int main(void)
         k = mdm_mbim_in(&m, msg, 4096, out, sizeof(out));
         CHECK(k == 16 && g32(out) == 0x80000004u && g32(out + 12) == 8);
     }
-    /* cut messages: a header that says more than came, a command shorter than its fields, a buffer longer than the message */
+    /* cut messages: a header that says more than came, a command shorter than its fields, a buffer longer than the
+     * message */
     p32(msg, 3);
     p32(msg + 4, 100);
     p32(msg + 8, 1);
@@ -881,7 +883,8 @@ int main(void)
         CHECK(command(sms, 4, 1, rq, 8, &i2, &n2) == 0 && n2 == 0 && store.slot[0].status == MDM_SMS_FREE &&
               store.slot[0].length == 0 && store.slot[0].pdu[1] == 0);
         CHECK(command(sms, 4, 1, rq, 8, &i2, &n2) == 30);
-        /* the store full: the next one is not kept, the status says full and new; all are read in one answer, all deleted */
+        /* the store full: the next one is not kept, the status says full and new; all are read in one answer, all
+         * deleted */
         for (uint32_t i = 0; i < MDM_SMS_SLOTS; i++)
             CHECK(mdm_sms_keep(&store, arrival, sizeof(arrival)) == i + 1);
         CHECK(mdm_sms_keep(&store, arrival, sizeof(arrival)) == 0 && store.no_room == 1);
@@ -894,7 +897,8 @@ int main(void)
               n2 == 8 + MDM_SMS_SLOTS * (8 + 16 + 20));
         CHECK(g32(i2 + g32(i2 + 8 + 8 * 15)) == 16 && store.arrived == 0);
         CHECK(mdm_mbim_notify(&m, out, sizeof(out)) == 0); /* (read before it was told: nothing left to tell) */
-        /* all places taken by messages Windows has read: a new one takes the place of the one that came first, then the next */
+        /* all places taken by messages Windows has read: a new one takes the place of the one that came first, then
+         * the next */
         CHECK(store.slot[0].status == MDM_SMS_READ && mdm_sms_keep(&store, arrival, sizeof(arrival)) == 1 &&
               store.slot[0].status == MDM_SMS_NEW);
         CHECK(mdm_sms_keep(&store, arrival, sizeof(arrival)) == 2 && store.arrived == 2 && store.no_room == 1 &&

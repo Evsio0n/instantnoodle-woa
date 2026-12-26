@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* From github.com/dekefake/hackios-op8pro @ e5631cd, bsd/dev/hk_mhi.c. Changed for op8mdm: the include below, the audio DSP's
- * own channels (hk_mhi_sat_*), a poll of the event rings alone, the modem's rest (M2) counted, its interrupt. */
+/* From github.com/dekefake/hackios-op8pro @ e5631cd, bsd/dev/hk_mhi.c. Changed for op8mdm: the include below, the
+ * audio DSP's own channels (hk_mhi_sat_*), a poll of the event rings alone, the modem's rest (M2) counted, its
+ * interrupt. */
 /*
- * (A kernel-side copy of wifi/lx/src/mhi_host.c, renamed hk_mhi_*; see hk_mhi.h for what differs: no_bhie, and a power-up that stops in SBL then.)
+ * (A kernel-side copy of wifi/lx/src/mhi_host.c, renamed hk_mhi_*; see hk_mhi.h for what differs: no_bhie, and a
+ * power-up that stops in SBL then.)
  *
  * The MHI host (mhi_host.h): a device's boot over BHI and BHIe, its states, its rings.
  *
@@ -669,8 +671,10 @@ static int command(struct hk_mhi *h, struct hk_mhi_channel *ch, uint32_t type)
 }
 
 /*
- * For channels another processor drives (the audio DSP's, "offload" in the device tree; instantnoodle_modem.c's satellite): their context entries say only where that one keeps the real
- * context ("generic", type 0xA: Android's mhi_satellite.c, mhi_device_configure()), and the channel is started or reset by a command as any other. Not on a channel of this host's.
+ * For channels another processor drives (the audio DSP's, "offload" in the device tree; instantnoodle_modem.c's
+ * satellite): their context entries say only where that one keeps the real context ("generic", type 0xA: Android's
+ * mhi_satellite.c, mhi_device_configure()), and the channel is started or reset by a command as any other. Not on a
+ * channel of this host's.
  */
 int hk_mhi_sat_context(struct hk_mhi *h, bool event, uint32_t id, uint64_t base, uint64_t size)
 {
@@ -734,7 +738,8 @@ static int channel_start(struct hk_mhi *h, struct hk_mhi_channel *ch)
     }
     ch->running = true;
     if (ch->config->inbound) {
-        /* all elements but one get a buffer (a full ring is one whose write pointer is one short of its read pointer) */
+        /* all elements but one get a buffer (a full ring is one whose write pointer is one short of its read
+         * pointer) */
         for (uint32_t i = 0; i + 1 < ch->ring.elements; i++) {
             write_element(element(&ch->ring, i), ch->buffers_address + (uint64_t)i * ch->buffer_length,
                           ch->buffer_length, MHI_TRE_IEOT | MHI_TYPE_TRANSFER << 16);
@@ -901,7 +906,8 @@ int hk_mhi_power_up(struct hk_mhi *h)
         goto out;
     }
     if (ee == HK_MHI_EE_AMSS) {
-        /* (no_bhie: the device is already in its mission, after its SBL: a second power-up, from MHI's reset; no boot loader to send) */
+        /* (no_bhie: the device is already in its mission, after its SBL: a second power-up, from MHI's reset; no
+         * boot loader to send) */
         say(h, "mhi: power-up in EE AMSS: MHICTRL %#x, MHISTATUS %#x", rd(h, MHI_REG_MHICTRL),
             rd(h, MHI_REG_MHISTATUS));
         goto ready_step;
@@ -1039,7 +1045,8 @@ void hk_mhi_channel_state(struct hk_mhi *h, uint32_t number, uint32_t *context_s
 }
 
 /*
- * MHI_CMD_SFR_CFG (Android's mhi_init_sfr, sent as the mission begins): a buffer of ours where the device writes its subsystem failure reason when it crashes.
+ * MHI_CMD_SFR_CFG (Android's mhi_init_sfr, sent as the mission begins): a buffer of ours where the device writes its
+ * subsystem failure reason when it crashes.
  * Command element: the buffer's address, the length less one, type 73. 0, or an errno.
  */
 int hk_mhi_sfr_config(struct hk_mhi *h, uint64_t address, uint32_t length)
@@ -1080,7 +1087,8 @@ int hk_mhi_sfr_config(struct hk_mhi *h, uint64_t address, uint32_t length)
 }
 
 /*
- * For a host with no_bhie: the device has come out of its SBL into its mission (EE AMSS: the Sahara conversation is over); its channels for that environment are started.
+ * For a host with no_bhie: the device has come out of its SBL into its mission (EE AMSS: the Sahara conversation is
+ * over); its channels for that environment are started.
  * 0, or an errno.
  */
 int hk_mhi_start_mission(struct hk_mhi *h)

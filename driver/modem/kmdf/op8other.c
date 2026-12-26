@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * op8other.c -- Windows' second cellular interface. Windows' mobile-broadband service keeps one card's network and signal per interface, so the other card gets
- * an interface of its own: a device without hardware, for which Windows loads this same driver.
+ * op8other.c -- Windows' second cellular interface. Windows' mobile-broadband service keeps one card's network and
+ * signal per interface, so the other card gets an interface of its own: a device without hardware, for which Windows
+ * loads this same driver.
  *
  * It must not be a child of the modem's device: Windows' service refuses an interface whose parent device is a network
  * adapter ("a PNP child interface arrival with NDIS70 or above"), and then shows the first
- * card's data for it. So the Wi-Fi calling service makes it, as a software device below the root (OP8MDM\CELL2), once this
- * driver says that the other card is ready (struct mdm_phone, second).
+ * card's data for it. So the Wi-Fi calling service makes it, as a software device below the root (OP8MDM\CELL2),
+ * once this driver says that the other card is ready (struct mdm_phone, second).
  *
  * It is a client of MbbCx as the modem's own device is (op8mbb.c, op8net.c). Its messages are taken and answered by the
  * modem's thread. Either device can go before the other, so what they share is the driver's own: the pointer to this

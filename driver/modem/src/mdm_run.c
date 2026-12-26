@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: APSL-2.0 */
 /*
  * The SDX55's start and its work, on one thread:
- *   sbl1.mbn through BHI; Sahara on channels 2/3 until the modem has its images; its mission (EE AMSS) on the same link;
- *   the mission's channels (LOOPBACK 0/1, EFS 10/11, IPCR 20/21), the failure-reason buffer, the wake vote, a loopback ping;
- *   QRTR HELLO and lookups, our TFTP server from the first datagram on; DMS: mode, manufacturer, model, revision.
+ *   sbl1.mbn through BHI; Sahara on channels 2/3 until the modem has its images; its mission (EE AMSS) on the same
+ *   link; the mission's channels (LOOPBACK 0/1, EFS 10/11, IPCR 20/21), the failure-reason buffer, the wake vote, a
+ *   loopback ping; QRTR HELLO and lookups, our TFTP server from the first datagram on; DMS: mode, manufacturer,
+ *   model, revision.
  *   Then the modem is Windows' cellular interface: Windows speaks MBIM to the driver (mdm_mbim.c) and decides when the
- *   radio goes on and when a session starts and stops, with the access point Windows names. When stopped, the radio goes
- *   to low power before MHI goes down.
- * For Windows' page the device's, the card's and the subscriber's numbers, the networks' codes and names and the default
- * profile's access point are read from the modem into struct mdm_cell. They go to Windows and nowhere else: no line of
- * the log and no field of the result has them. The session's packets go to and from Windows' adapter as they are.
+ *   radio goes on and when a session starts and stops, with the access point Windows names. When stopped, the radio
+ *   goes to low power before MHI goes down.
+ * For Windows' page the device's, the card's and the subscriber's numbers, the networks' codes and names and the
+ * default profile's access point are read from the modem into struct mdm_cell. They go to Windows and nowhere else:
+ * no line of the log and no field of the result has them. The session's packets go to and from Windows' adapter as
+ * they are.
  */
 #include "mdm.h"
 #include "mdm_fat.h"
@@ -427,8 +429,9 @@ static bool sms_told;     /* and of messages (WMS 0x01 taken); sms.ready stays, 
 /* the slot whose card is used: 0 as before (the subscription's,
    else a ready one). What was read from the other slot's card is forgotten with it. */
 static uint32_t slot_want, slot_read;
-/* Both cards are subscriptions, each in standby with a client of ours: the first (as with one card: Wi-Fi calling is its)
-   and the second. Windows is told of one: the slot chosen, or while none was, the one that has a network (slot_auto). */
+/* Both cards are subscriptions, each in standby with a client of ours: the first (as with one card: Wi-Fi calling is
+   its) and the second. Windows is told of one: the slot chosen, or while none was, the one that has a network
+   (slot_auto). */
 static bool slot_one; /* one card at a time: asked for (SlotKeep's bit 4), or the modem refused a second subscription */
 static uint32_t slot_auto, slot_better, session_tries[5], slot1_waits, cards_there;
 
@@ -571,8 +574,8 @@ static void provision_card(const struct mdm_platform *p, struct mdm_result *r)
             r->provision_result = 2;
         return;
     }
-    /* (at the start the second slot's card can be read before the first's: 10 looks for that one, so that a phone's cards
-       keep their places) */
+    /* (at the start the second slot's card can be read before the first's: 10 looks for that one, so that a phone's
+       cards keep their places) */
     if (what == MDM_SIM_TAKE_FIRST && slot == 2 && card.card_state[0] == 1 && !card.card_apps[0] && slot1_waits++ < 10)
         return;
     if (what == MDM_SIM_TAKE_FIRST ? r->provision_tries >= 3 : session_tries[what] >= 3)
@@ -787,8 +790,8 @@ static void home_from_card(const struct mdm_platform *p, struct mdm_cell *c, uin
         result, name_result, (uint32_t)strlen(c->home_id), (uint32_t)strlen(c->home_name));
 }
 
-/* NAS Get Home Network (0x25), of the client asking: the code and the name of the card's own network, once the subscription
-   is ready; else, or without a name , from the card. */
+/* NAS Get Home Network (0x25), of the client asking: the code and the name of the card's own network, once the
+   subscription is ready; else, or without a name , from the card. */
 static uint32_t home_read(const struct mdm_platform *p, struct mdm_cell *c, uint32_t session, uint32_t type,
                           uint32_t try_n, uint32_t *error)
 {
@@ -825,7 +828,8 @@ static void read_home_network(const struct mdm_platform *p, struct mdm_result *r
    channel's rates (WDS 0x23). Logged on change: states only. */
 /* 5G. NAS Get Signal Info (0x4f), TLV 0x17: the 5G cell's strength and signal to noise, there when one is
    measured; on LTE also Get System Info (0x4d): TLV 0x4e, the cell offers 5G beside LTE, 0x4f, the network keeps this
-   card from it. "5G beside LTE" is what is used only while its strength is measured; offered is told apart (classes). */
+   card from it. "5G beside LTE" is what is used only while its strength is measured; offered is told apart
+   (classes). */
 static void nr_look(const struct mdm_platform *p, struct mdm_cell *c, struct fifth *was, uint32_t radio)
 {
     uint32_t n = 0, error = 0, result, offered = 0xff, kept = 0xff, key;
@@ -901,8 +905,8 @@ static uint32_t system_info(const struct mdm_platform *p, struct system_now *s, 
     return result;
 }
 
-/* the network of a client's card, from its system information; the network's name: the card's own when it is the card's own
-   network */
+/* the network of a client's card, from its system information; the network's name: the card's own when it is the
+   card's own network */
 static void cell_system(struct mdm_cell *c, const struct system_now *s)
 {
     c->reg = s->reg == 1 ? s->roaming ? MDM_REG_ROAMING : MDM_REG_HOME : MDM_REG_SEARCHING;
@@ -1038,7 +1042,8 @@ static void read_serving_network(const struct mdm_platform *p, struct mdm_result
         r->signal_radio = v[1];
     }
 told:
-    /* (also of a cell that gives this card no service: it is what the modem measures; the registration says the rest) */
+    /* (also of a cell that gives this card no service: it is what the modem measures; the registration says the
+     * rest) */
     cell.rssi = r->signal_result == 0 ? mdm_rssi_code(r->signal_dbm) : 99;
     cell.classes = cell.data_class;
     cell.nr_rsrp = MDM_RSRP_UNKNOWN;
@@ -1145,9 +1150,9 @@ static void session_check(const struct mdm_platform *p, struct mdm_result *r)
 }
 
 /* ---- the second card in standby beside the first ----
-   A QMI client is about one subscription. Ours of old is about the first; MDM_QRTR_SECOND is told once that it is about the
-   second, for the network (NAS), data (WDS), calls (Voice), messages (WMS) and the state of its IMS (IMSA). Each lasts as
-   long as the client: nothing is stored in the modem. */
+   A QMI client is about one subscription. Ours of old is about the first; MDM_QRTR_SECOND is told once that it is
+   about the second, for the network (NAS), data (WDS), calls (Voice), messages (WMS) and the state of its IMS
+   (IMSA). Each lasts as long as the client: nothing is stored in the modem. */
 static bool client_bind(const struct mdm_platform *p, uint32_t client, uint32_t service, uint16_t message, uint8_t type,
                         uint8_t value, bool wide, const char *what)
 {
@@ -1247,8 +1252,8 @@ static void second_step(const struct mdm_platform *p)
 
 /* the modem carries data on one subscription at a time, the first one after a start, and refuses
    a session on the other ("no service", 3/2001). The data service's Get Current DDS (0x4f) and Switch DDS (0x4e, TLV
-   0x01: 1 the first, 2 the second), as Android's radio layer asks them. The second card's IMS network is made anew by it
-   (5 s): not during a call. */
+   0x01: 1 the first, 2 the second), as Android's radio layer asks them. The second card's IMS network is made anew
+   by it (5 s): not during a call. */
 static uint32_t data_sub; /* the one that carries data now, 0 not read */
 static uint64_t data_sub_at;
 
@@ -1293,8 +1298,9 @@ static uint8_t
     wifi_setting[2]; /* each subscription's voice over Wi-Fi in the operator's settings: 0 not read, 1 off, 2 on */
 static uint32_t wifi_second; /* the second one's: 0 not looked at yet, 1 without its IMS, 2 with */
 
-/* How the two subscriptions stand: Windows' card from what was just read, the other from its own client (registration and
-   radio only; the network's and the cell's identifiers in the answers are not looked at). Said when it changes. */
+/* How the two subscriptions stand: Windows' card from what was just read, the other from its own client
+   (registration and radio only; the network's and the cell's identifiers in the answers are not looked at). Said
+   when it changes. */
 /* IMSA Get IMS Services Status (0x21) in the last answer: calls full (TLV 0x11 is 2) and by Wi-Fi (0x14: 0 or 2, 1 is
    cellular) */
 static bool voice_by_wifi(void)
@@ -1309,17 +1315,18 @@ static bool voice_by_wifi(void)
 }
 
 /* ---- the other card, for Windows' second interface ----
-   Its state, network, signal and names, from its own client; its calls and messages stay with the phone device and the first
-   interface. Data goes over one card at a time, the first interface's: this one says "detached" and takes no session. The
-   interface is shown once both cards were seen, and its device number is the modem's own second one. */
+   Its state, network, signal and names, from its own client; its calls and messages stay with the phone device and
+   the first interface. Data goes over one card at a time, the first interface's: this one says "detached" and takes
+   no session. The interface is shown once both cards were seen, and its device number is the modem's own second one. */
 static struct {
     uint32_t slot, iccid_tries, imsi_tries, home_tries, device_tries; /* the slot of the card that was read */
     bool shown, off;                                                  /* off: Windows' switch of this interface */
     uint64_t fresh;
 } more;
 
-/* The second subscription's device number. DMS Bind Subscription (0x54, TLV 0x01), for our second client only, then Get IDs
-   (0x25): the value that means the second one is the first that gives another number than the first interface's. */
+/* The second subscription's device number. DMS Bind Subscription (0x54, TLV 0x01), for our second client only, then
+   Get IDs (0x25): the value that means the second one is the first that gives another number than the first
+   interface's. */
 static void other_device(const struct mdm_platform *p)
 {
     uint32_t n = 0, error = 0, result = 0, digits = 0, value;
@@ -1552,8 +1559,8 @@ static void poll_modem(const struct mdm_platform *p, struct mdm_result *r)
 
 /* ---- calls: looked at while a program or the Voice setting asks for it ----
    Voice Get All Call Info (0x2f), TLV 0x10: a count, then 7 bytes a call: id, state, kind, direction, network, and two
-   more. TLV 0x11 (as in libqmi: a count, then id, whether it may be shown, a length and the digits) is the other party's
-   number: it goes to the dialer (calls_who, party_tell) and nowhere else. The answer is forgotten at once.
+   more. TLV 0x11 (as in libqmi: a count, then id, whether it may be shown, a length and the digits) is the other
+   party's number: it goes to the dialer (calls_who, party_tell) and nowhere else. The answer is forgotten at once.
    Said: states and kinds. No call is started from here, and none is to an emergency number. */
 static bool list_has(const uint8_t *v, uint32_t n, uint8_t id)
 {
@@ -1701,8 +1708,8 @@ static int voice_at_port(const struct mdm_platform *p, uint32_t port, uint16_t m
 }
 
 /* two calls (Voice Manage Calls, 0x31; its values as in libqmi's QmiVoiceSupplementaryServiceType): 1 the held or
-   waiting call ended, 2 the talking call ended and the other taken, 3 the talking call held and the other taken. Asked only
-   while the calls there fit it, so that no call is ended by a press that came late. */
+   waiting call ended, 2 the talking call ended and the other taken, 3 the talking call held and the other taken.
+   Asked only while the calls there fit it, so that no call is ended by a press that came late. */
 static bool voice_manage_fits(uint32_t how)
 {
     uint32_t talking = 0, other = 0, ringing = 0;
@@ -1731,8 +1738,8 @@ static void voice_manage(const struct mdm_platform *p, uint32_t how)
         how, result, error);
 }
 
-/* 2: the ringing call answered (0x22; a waiting one: the talking one is held for it); 3: every call ended (0x21). TLV 1 is
-   the call's id. */
+/* 2: the ringing call answered (0x22; a waiting one: the talking one is held for it); 3: every call ended (0x21).
+   TLV 1 is the call's id. */
 static void voice_act(const struct mdm_platform *p, uint32_t what)
 {
     for (uint32_t i = 0; what == 2 && i < calls_n; i++)
@@ -1824,7 +1831,8 @@ static bool keys_step(const struct mdm_platform *p)
 }
 
 /* read once per run of the modem when its IMS is registered: whether the
-   modem's IMS settings have voice over Wi-Fi on, and the data systems it sees. Read only; flags and numbers, no names. */
+   modem's IMS settings have voice over Wi-Fi on, and the data systems it sees. Read only; flags and numbers, no
+   names. */
 static uint32_t wifi_looked; /* 0 not yet; 1 without IMS registered (a card the network refuses); 2 with */
 
 static void wifi_look(const struct mdm_platform *p)
@@ -1978,7 +1986,8 @@ static void events_setup(const struct mdm_platform *p)
    this card's messages come transferred, so that part has not run on the phone) and left where it is.
    Said: sizes and outcomes. Nothing of a message or of who sent it. */
 /* the network's time in an SMS-DELIVER (TS 23.040, 9.2.2.1): behind the service-centre field, the first octet
-   (its low two bits 0), the sender's address (its length in digits), the protocol and the coding. Kept with the slot. */
+   (its low two bits 0), the sender's address (its length in digits), the protocol and the coding. Kept with the
+   slot. */
 static void arrival_mark(const uint8_t *d, uint32_t n)
 {
     uint32_t at = n ? 1u + d[0] : 0, i = phone.arrivals % 16u;
@@ -2093,7 +2102,8 @@ static void quality_question(const struct mdm_platform *p, const uint8_t *b, uin
 /* ---- a code to the network and its answer ---- */
 
 /* The network's text out of an indication, never said; only its form is. The same text may come as UTF-16 (type `wide`,
-   one byte of count; `longer`, two) and as coded bytes (type `coded`: the scheme, a count, the bytes). the coded one alone as well, UCS-2 (scheme 3, high byte first as ModemManager has it) or bytes. */
+   one byte of count; `longer`, two) and as coded bytes (type `coded`: the scheme, a count, the bytes). the coded one
+   alone as well, UCS-2 (scheme 3, high byte first as ModemManager has it) or bytes. */
 static uint32_t ussd_units(const uint8_t *v, uint32_t units, bool high_first)
 {
     units = units > MDM_USSD_OUT ? MDM_USSD_OUT : units;
@@ -2195,8 +2205,8 @@ static void ussd_now(const struct mdm_platform *p, uint32_t state, uint32_t erro
         p->ussd_tell(p->ctx, &ussd);
 }
 
-/* What the modem says of it: 0x43 the outcome of the code sent, 0x3e the network's words (1 that is all, 2 it waits for an
-   answer), 0x3d the network ended it. */
+/* What the modem says of it: 0x43 the outcome of the code sent, 0x3e the network's words (1 that is all, 2 it waits
+   for an answer), 0x3d the network ended it. */
 static void ussd_event(const struct mdm_platform *p, uint16_t message, const uint8_t *b, uint32_t n)
 {
     uint32_t l = 0, error = 0, cause = 0;
@@ -2710,8 +2720,8 @@ static void phone_step(const struct mdm_platform *p)
 }
 
 /* A call wants its sound while it is talked on or held, and an outgoing one from its alerting on. 0: none
-   does; else the subscription (1, 2) of the one that is heard, the one talked on before a held one: the DSP has one voice
-   for each (with the wrong one the call has no sound). */
+   does; else the subscription (1, 2) of the one that is heard, the one talked on before a held one: the DSP has one
+   voice for each (with the wrong one the call has no sound). */
 static uint32_t call_sound(void)
 {
     uint32_t of = 0;
@@ -2965,8 +2975,8 @@ static int op_radio(void *ctx, bool on)
     return 0;
 }
 
-/* Every 3 s: airplane mode came after the switch, or went; and a start with the switch off, where Windows never asks for the
-   radio (it does 27 s after the start when the switch is on: waited for 45 s). */
+/* Every 3 s: airplane mode came after the switch, or went; and a start with the switch off, where Windows never asks
+   for the radio (it does 27 s after the start when the switch is on: waited for 45 s). */
 static void radio_step(const struct mdm_platform *p, struct mdm_result *r)
 {
     bool air;
@@ -2985,9 +2995,10 @@ static void radio_step(const struct mdm_platform *p, struct mdm_result *r)
 
 /* The session, in the order of the XNU path's data_bringup: WDA Set Data Format once (raw IP, QMAP both ways, the
    endpoint = the PCIe data port; the interface number the modem wants is tried), WDS Bind Mux Data Port, Set Client IP
-   Family (4), both once; Start Network Interface with what Windows gave (an access point's name, a user name and password; with
-   none of them the modem's default profile), Get Current Settings. One try: Windows asks again by itself. The
-   addresses are not logged and not put in the result: only what kind the address is, how many servers, the MTU. */
+   Family (4), both once; Start Network Interface with what Windows gave (an access point's name, a user name and
+   password; with none of them the modem's default profile), Get Current Settings. One try: Windows asks again by
+   itself. The addresses are not logged and not put in the result: only what kind the address is, how many servers,
+   the MTU. */
 /* WDA Set Data Format, once for the modem's run: raw IP in QMAP frames on the PCIe endpoint. The interface that took
    it is r->data_iface. True when the modem has it. */
 static bool data_format(const struct mdm_platform *p, struct mdm_result *r)
@@ -3022,7 +3033,8 @@ static bool data_format(const struct mdm_platform *p, struct mdm_result *r)
    the modem's own: none comes to Windows (mdm_data.c counts another mux and drops it). No profile is changed.
    IPv4 or IPv6, as the modem asks. The address is never logged. */
 /* the start itself can take 15 s, and for Wi-Fi calling the modem needs its packets carried in just that time:
-   it is not waited for. ims_wait looks at its answer from the service loop; then ims_done reads the address and tells. */
+   it is not waited for. ims_wait looks at its answer from the service loop; then ims_done reads the address and
+   tells. */
 static struct ims_net {
     struct mdm_dcm *dcm; /* one for each card */
     uint32_t client;
@@ -3195,8 +3207,8 @@ static void ims_done(const struct mdm_platform *p, struct ims_net *g)
    carries the modem's packets on yet, so its request is not answered (0x90 would say the road is there); what it
    sends on the link is counted by kind (mdm_data.c) and dropped. All of it only after a program said the Wi-Fi link
    through the Wi-Fi device: without one, nothing here is sent.
-   Layouts: this phone's own libqmiservices.so, read with the table format of Qualcomm's public qmi-framework. 0x20 is what the phone's CnE sends as "WLAN available"; 0x8e is named in
-   Qualcomm's public qcom-usb-kernel-drivers. */
+   Layouts: this phone's own libqmiservices.so, read with the table format of Qualcomm's public qmi-framework. 0x20
+   is what the phone's CnE sends as "WLAN available"; 0x8e is named in Qualcomm's public qcom-usb-kernel-drivers. */
 static struct mdm_wifi wifi; /* a program's telling, here only until the modem has it */
 static uint32_t wifi_state;  /* what the modem was last told: 0 nothing, 1 Wi-Fi is up, 2 it is gone */
 static uint32_t rev_state;   /* the reverse link: 0 not set up, 1 bound and listening, 2 the modem refused a step */
@@ -4324,7 +4336,8 @@ static bool mbim_poll(const struct mdm_platform *p, struct mdm_result *r)
             window_give(p, w, answer, k);
             r->mbim_out++;
         }
-        /* each kind of command and its answer, once (service a289cc33 is Basic Connect; status 0 done, 9 not offered) */
+        /* each kind of command and its answer, once (service a289cc33 is Basic Connect; status 0 done, 9 not
+         * offered) */
         said = &windows[w].said;
         if (*said > m->seen_n)
             *said = 0;
@@ -4801,7 +4814,8 @@ service:
                 report_at = 0;
             ims_at = ms_now(p) + (resting.quiet ? 300000 : ims_registration == 2 || ims_silent ? 60000 : 10000);
         }
-        /* once with IMS registered; before that once, 30 s after the subscription is ready (a card that never registers) */
+        /* once with IMS registered; before that once, 30 s after the subscription is ready (a card that never
+         * registers) */
         if (cell.modem && cell.radio && card.known && card.bound &&
             (ims_registration == 2 ? wifi_looked < 2
                                    : !wifi_looked && r->ready_ms && ms_now(p) >= radio_at + r->ready_ms + 30000))

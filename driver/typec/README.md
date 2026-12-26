@@ -42,7 +42,7 @@ FSA4480 与 [op8adsp](../adsp/README.md) 控制的扬声器功放共用 SE15。�
 
 | 文件 | 职责 |
 | --- | --- |
-| [op8pd.c](op8pd.c)、[op8pd.h](op8pd.h) | 入口、卸载、启动时的寄存器记录、日志、服务状态和模块间声明 |
+| [op8pd.c](op8pd.c)、[op8pd.h](op8pd.h) | 入口、卸载、启动时的寄存器记录、日志和服务状态 |
 | [spmi.c](spmi.c)、[pdphy.c](pdphy.c) | SPMI 通道与映射、PD PHY 收发、消息解码 |
 | [keeper.c](keeper.c) | 连接检测、协商、热插拔和退出清理 |
 | [fsa.c](fsa.c)、[acpi.c](acpi.c) | SE15 上的 FSA4480 开关、GPU0 通知 |

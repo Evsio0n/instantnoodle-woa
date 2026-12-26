@@ -109,7 +109,8 @@ static VOID VconnOff(VOID)
         SpmiWrite(Tc, 0x46, (UCHAR)((v & ~3) | 1));
 }
 
-/* A sink that waited too long for our offer gives up PD: off for 1.5 s, then it starts over. The port never stays off. */
+/* A sink that waited too long for our offer gives up PD: off for 1.5 s, then it starts over. The port never stays
+ * off. */
 static VOID Detach(VOID)
 {
     UCHAR m = 0x10;

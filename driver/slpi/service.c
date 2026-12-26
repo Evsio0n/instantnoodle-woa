@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and ../adsp/LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
+ * NOTICE.md and ../adsp/LICENSE-APSL-2.0.txt. */
 /* Serve the registry pack through apps_std and publish fixed-point samples to
  * \Callback\Op8Sensors at PASSIVE_LEVEL. op8sens handles HID. Registry writes
  * stay in memory. Two noncached argument pages serve the listener and module open. */

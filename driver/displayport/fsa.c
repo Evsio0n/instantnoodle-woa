@@ -119,9 +119,10 @@ static ULONG FsaMessage(BOOLEAN reading, UCHAR *rx, const UCHAR *tx, ULONG len, 
     return (reading && at != len) ? 2 : 0;
 }
 
-/* The sound driver (op8adsp) uses the same bus without a lock. When an update of ours meets the amplifiers' start, a read
-   fails and the sound stays off until the next restart. Their start takes about 160 ms with pauses of up to one timer tick (16 ms),
-   so ours waits for 40 ms without a transfer. A start within our own 2 ms is still possible; only a lock in both drivers ends that. */
+/* The sound driver (op8adsp) uses the same bus without a lock. When an update of ours meets the amplifiers' start, a
+   read fails and the sound stays off until the next restart. Their start takes about 160 ms with pauses of up to one
+   timer tick (16 ms), so ours waits for 40 ms without a transfer. A start within our own 2 ms is still possible;
+   only a lock in both drivers ends that. */
 static BOOLEAN FsaQuiet(VOID)
 {
     ULONG t0 = NowMs(), still = 0, busy = 0;

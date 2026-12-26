@@ -9,7 +9,8 @@
 #define MDM_QRTR_CLIENT  0x4000u /* our QMI client port */
 #define MDM_QRTR_IMS     0x4007u /* a second QMI client: it holds the "ims" network for the modem's IMS (mdm_dcm.c) */
 /* a third: the first reverse link (Wi-Fi calling, mdm_run.c). the first of MDM_REV_PORTS such
-   clients, as this phone's Android has them: client i holds mux MDM_REV_MUX + i / 2, IPv4 when i is even, IPv6 when odd. */
+   clients, as this phone's Android has them: client i holds mux MDM_REV_MUX + i / 2, IPv4 when i is even, IPv6 when
+   odd. */
 #define MDM_QRTR_REV  0x4008u
 #define MDM_REV_LINKS 4u
 #define MDM_REV_PORTS (2u * MDM_REV_LINKS)

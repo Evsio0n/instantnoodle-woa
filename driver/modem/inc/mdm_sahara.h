@@ -17,7 +17,8 @@ struct mdm_sahara {
     uint8_t chunk[0x2000];
 
     /*
-     * The mission's EFS channel (10/11): the modem hands its EFS over to be saved (Sahara memory debug). The table and the regions are read, the bytes dropped, then RESET. No partition is ever written.
+     * The mission's EFS channel (10/11): the modem hands its EFS over to be saved (Sahara memory debug). The table
+     * and the regions are read, the bytes dropped, then RESET. No partition is ever written.
      */
     struct {
         uint32_t state, is64;

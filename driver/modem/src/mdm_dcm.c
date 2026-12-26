@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: APSL-2.0 */
 /*
- * The "IMS data" QMI service (QMI IMS DCM, 0x302), ported from the same phone's XNU path. This modem's IMS runs "hybrid": its connection manager
- * is the CLIENT of a service the application processor must host (Android: imsdatadaemon). With no such service it
- * gives its "ims" network up again every 5 s and never registers: no VoLTE, so no call reaches the phone.
+ * The "IMS data" QMI service (QMI IMS DCM, 0x302), ported from the same phone's XNU path. This modem's IMS runs
+ * "hybrid": its connection manager is the CLIENT of a service the application processor must host (Android:
+ * imsdatadaemon). With no such service it gives its "ims" network up again every 5 s and never registers: no VoLTE,
+ * so no call reaches the phone.
  *
  * Requests and their answers, as measured on this phone under XNU:
  *   0x20 PDP_ACTIVATE_REQ    TLV 0x01: the access point's name (a length byte and its letters), then four 32-bit words:
@@ -21,7 +22,8 @@
  * IPv6 too, as Android's daemon answers it (family 1, the address as inet_ntop writes it). Over
  * Wi-Fi this modem's IMS asked for IPv6 only; over LTE another card's asked for IPv4. The technology was 2 both times.
  * A network given up has to be really ended, and the modem told so with the indication 0x20 without an address, as
- * Android's daemon does. When it is only answered, the modem's IMS waits for the end for good and never registers again.
+ * Android's daemon does. When it is only answered, the modem's IMS waits for the end for good and never registers
+ * again.
  */
 #include "mdm.h"
 #include "mdm_qrtr.h"

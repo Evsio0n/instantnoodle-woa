@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_cell.c, hk_adsp.c). Modified 2026-12-23 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_cell.c, hk_adsp.c). Modified 2026-12-23 to
+ * 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * The audio DSP's GLINK channel "mhi_sat" and the modem's driver.
  * For a call's sound the DSP talks to the modem by itself, over MHI channels of its own. It asks the processor's side

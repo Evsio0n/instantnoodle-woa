@@ -68,7 +68,8 @@
 #define STOP_STRETCH          (1u << 2)
 #define SLV_ADDR_SHIFT        9
 
-/* ---- stage 2: the AW8697 itself (XNU hk_haptic.c configure_aw8697/load_waveforms/a7_start/a7_stop; OnePlus aw8697.c) */
+/* ---- stage 2: the AW8697 itself (XNU hk_haptic.c configure_aw8697/load_waveforms/a7_start/a7_stop; OnePlus
+ * aw8697.c) */
 #define A7_SYSINT     0x02
 #define A7_SYSINTM    0x03
 #define A7_SYSCTRL    0x04

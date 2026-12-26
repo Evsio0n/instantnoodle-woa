@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and ../adsp/LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
+ * NOTICE.md and ../adsp/LICENSE-APSL-2.0.txt. */
 /* Map FastRPC stream 0x541 with IOVA = PA. EL2 only verifies the firmware route.
  * At EL1 serialize allocation with the other DSP driver and use a free bank in 57..62
  * with SCTLR.M clear. Record the selected slot and bank in the service key. */

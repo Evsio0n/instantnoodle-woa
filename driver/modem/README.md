@@ -31,11 +31,11 @@ op8mdm 启动外置的 SDX55 数据机，并把它变成 Windows 自己的蜂窝
 | 目录 | 内容 |
 | --- | --- |
 | [`src/`](src/) | 与 Windows 无关的部分：启动数据机（BHI、Sahara）、MHI、QRTR、QMI、TFTP、MBIM、通话、定位、PCIe 省电。可以在电脑上编译和测试 |
-| [`inc/`](inc/) | 声明与接口 |
+| [`inc/`](inc/) | 声明与接口。`mdm_X.h` 对应 `src/mdm_X.c`，各部分共用的在 `mdm.h` |
 | [`kmdf/`](kmdf/) | Windows 部分：PCIe 设备、MbbCx 与 NetAdapterCx、第二张卡、定位、Wi-Fi 接入点查询、INF |
 | [`tests/`](tests/) | 电脑上的测试 |
 
-每个文件开头写了它做什么。给程序用的接口有两个：`\\.\Op8Phone`（通话）和 `\\.\Op8Wifi`（Wi-Fi 通话），定义在 [`inc/mdm.h`](inc/mdm.h)。
+每个文件开头写了它做什么。给程序用的接口有两个：`\\.\Op8Phone`（通话）和 `\\.\Op8Wifi`（Wi-Fi 通话），请求代码在 [`kmdf/op8mdm.h`](kmdf/op8mdm.h)，数据格式在 [`inc/mdm.h`](inc/mdm.h)。
 
 ## 设置与记录
 

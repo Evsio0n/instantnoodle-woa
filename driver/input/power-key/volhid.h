@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* volhid.h -- the volume keys as a HID consumer control (Virtual HID Framework; vhf.sys is a lower filter of the device).
+/* volhid.h -- the volume keys as a HID consumer control (Virtual HID Framework; vhf.sys is a lower filter of the
+ * device).
  * Nothing here can fail the power key: an error is kept in `status` and the volume keys stay silent. */
 #pragma once
 #include "volbus.h"

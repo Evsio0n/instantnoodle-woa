@@ -144,8 +144,8 @@ static uint32_t h264_slice_pps(const uint8_t *nal, uint32_t bytes)
     return v < 256 ? v : 256;
 }
 
-/* fresh: the decoder has seen nothing yet. On H264_OK *newSps tells that the SPS differs from the last one (the caller then opens a new
-   decoder and calls again with fresh = 1). */
+/* fresh: the decoder has seen nothing yet. On H264_OK *newSps tells that the SPS differs from the last one (the
+   caller then opens a new decoder and calls again with fresh = 1). */
 int h264_unit(H264_STATE *s, const DXVA_PicParams_H264 *p, const DXVA_Qmatrix_H264 *q, const uint8_t *data,
               uint32_t dataBytes, const DXVA_Slice_H264_Short *slice, uint32_t slices, int fresh, uint8_t *out,
               uint32_t cap, uint32_t *outBytes, int *newSps)

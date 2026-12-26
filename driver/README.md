@@ -22,7 +22,7 @@
 | Op8Bt | [bluetooth](bluetooth/) | QCA6390 蓝牙传输 | 已试 |
 | op8dpp | [wlan-mac](wlan-mac/) | Wi-Fi 使用本机 persist 分区里的 MAC | 已试 |
 | Sy771 | [input/touch](input/) | 触摸屏 | 已试 |
-| PonWake | [input/power-key](input/) | 电源键唤醒、音量键 | 相同 |
+| PonWake | [input/power-key](input/) | 电源键唤醒、音量键 | 相同（只有编进去的源码行号不同） |
 | op8charge | [charger](charger/) | 充电控制器的电源与监测 | 已试 |
 | op8usb | [usb](usb/) | USB 主机的 SMMU 路由与 OTG 供电 | 已试 |
 | op8dpport | [typec](typec/) | USB-C 的 DisplayPort 连接器 | 已试 |
@@ -97,6 +97,13 @@ python3 driver/build.py --compare op8gov driver/build/op8gov.sys     # 与记录
 | op8wd | 手动（3） | 登录前由计划任务启动；`ThresholdMs=8000`、`StormPer100ms=5000` |
 
 自行准备的文件（都不在仓库里，也不要提交）：`C:\op8\adsp\`、`C:\op8\slpi\` 下本机的 DSP 固件与配置，`System32\drivers\op8venus\venus-in2010.mbn`（本机的视频固件）。op8mdm 直接只读读取手机自己的 `modem_a` 与 `mdm1m9kefs1`–`3` 分区。
+
+## 代码规范
+
+- 每个 `X.c` 配一个 `X.h`，只放别的文件要用的声明。只有 `X.c` 自己用的常量和类型放在 `X_internal.h`，纯寄存器表放在 `X_regs.h`；没有别的文件用到它时，两者合并为 `X.h`。
+- 函数名说明它做什么：Windows 部分用 `ReadReg`、`SaveValue` 这样的大写开头写法，移植自 XNU 和与系统无关的部分用小写加下划线。
+- 排版由 [`.clang-format`](.clang-format) 决定，改完运行 `clang-format -i 文件`。`.clang-format-ignore` 里的数据表不重排。
+- 注释写原因、硬件的要求和来源，不写修改历史。
 
 ## 阅读注释
 

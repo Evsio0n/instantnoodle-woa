@@ -100,7 +100,8 @@ DRIVERS = {
     "Sy771": (["input/touch/Sy771.c", "input/touch/report.c"], "kmdf2", [],
         "39d5131e0f9849baf3d1d9bbf268a8f61786231cac5ac3e81588fd47ccbbebaa"),
     "PonWake": (["input/power-key/PonWake.c", "input/power-key/volbus.c", "input/power-key/volhid.c"], "kmdfhid", [],
-        "ec3bd68bd2b744e8431490569f77fa6f2b3263785898d8a00dceb30e1e2cfb69"),
+        # the phone's file is the same code; it differs in the source line numbers handed to the framework (__LINE__)
+        "1bb0983dc9a5d4d7644c5a65b0b4d736df393d79864ada6e2135f077e4cecb56"),
     "op8dp": (["displayport/dp_aux.c", "displayport/dp_panel.c", "displayport/dp_phy.c", "displayport/fsa.c",
                "displayport/keeper.c", "displayport/op8dp.c", "displayport/pd.c", "displayport/pmic.c"], "port", [],
         "6fa9809bb0a0e59513bb6054fee2bf40f680c400cd8bbe4186c2a949dc2cae2c"),

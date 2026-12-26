@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: APSL-2.0 */
 /*
- * Sahara, Qualcomm's image transfer: the SDX55's SBL asks for its images by id on MHI channel 3 and gets them on channel 2.
+ * Sahara, Qualcomm's image transfer: the SDX55's SBL asks for its images by id on MHI channel 3 and gets them on
+ * channel 2.
  * An unknown id is not guessed. The EFS the modem hands over to be saved is dropped.
  */
 #include "mdm.h"

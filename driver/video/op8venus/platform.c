@@ -49,7 +49,8 @@ static const ULONG RegList[REG_COUNT] = {
 
 /* Snapshots: 0 after the gate; 1 after AUTH; 2 after CTRL_INIT; 3 after the session; 4 after UNLOAD + restore. */
 
-/* clean + invalidate one range. The lines of P are only ever clean after the first call (the CPU does not write there). */
+/* clean + invalidate one range. The lines of P are only ever clean after the first call (the CPU does not write
+ * there). */
 void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes)
 {
     ULONG line = c->cacheLine;
@@ -429,7 +430,8 @@ static void VcmDown(VCM_STATE *v, VD4_RESULT *r)
 {
     VIDEO_INTERFACE_V0 *f = v->If;
     SetResultProgress(r, 0x390, FALSE);
-    /* VcmTeardown bits: 0x1-0x8 queue arena, 0x10-0x80 window/power, 0x100-0x800 buffer arena, 0x1000-0x8000 pictures */
+    /* VcmTeardown bits: 0x1-0x8 queue arena, 0x10-0x80 window/power, 0x100-0x800 buffer arena, 0x1000-0x8000
+     * pictures */
     ArenaDown(v, &v->P, &r->PicUnback, &r->PicUnreserve, &r->VcmTeardown, 12);
     ArenaDown(v, &v->B, &r->BufUnback, &r->BufUnreserve, &r->VcmTeardown, 8);
     ArenaDown(v, &v->Q, &r->Unback, &r->Unreserve, &r->VcmTeardown, 0);

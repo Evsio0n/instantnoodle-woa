@@ -157,8 +157,8 @@ WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(PHONE, Phone)
 
 /* The modem never lets its link rest until the link has been off once, so it is switched off and on at each start
    of its mission, as Android does. Device Parameters\Cycle, 0: not, 2: once now; absent or 1: at each start.
-   CycleTries counts the tries that did not end well; it is on the disk before anything is touched, and after two of them
-   in a row the link is left alone. */
+   CycleTries counts the tries that did not end well; it is on the disk before anything is touched, and after two of
+   them in a row the link is left alone. */
 #define CYCLE_TRIES 2
 
 typedef struct {

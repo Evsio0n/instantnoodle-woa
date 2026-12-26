@@ -148,7 +148,8 @@ int main(void)
         CHECK(mdm_sim_parse(&s, v, n) == 0 &&
               mdm_sim_next(&s, true, &at_slot, out, sizeof(out), &k) == MDM_SIM_TAKE_FIRST && at_slot == 2 &&
               out[3] == 0);
-        /* the first card pulled while the second stands: the second stays, nothing is asked; another card in slot 1 is the first */
+        /* the first card pulled while the second stands: the second stays, nothing is asked; another card in slot 1
+         * is the first */
         head(0xffff, 2);
         slot(0, 0, 0);
         slot(1, 0, 1);

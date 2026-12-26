@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* t_dp.c -- dp_phy.c, dp_aux.c and dp_panel.c against a small model of the hardware: a display behind the AUX channel that answers
-   only when the PHY is in DP mode, defers now and then, and counts register use while a clock is off. From displayport/:
+/* t_dp.c -- dp_phy.c, dp_aux.c and dp_panel.c against a small model of the hardware: a display behind the AUX
+   channel that answers only when the PHY is in DP mode, defers now and then, and counts register use while a clock
+   is off. From displayport/:
      cc -std=c11 -Wall -Wextra -I. dp_*.c tests/t_dp.c -o t_dp && ./t_dp */
 #include <assert.h>
 #include <stdio.h>

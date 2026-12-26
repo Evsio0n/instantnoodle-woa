@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * op8net.h -- the modem's data session as the network adapter of Windows' cellular interface: raw IP packets, no link-layer
- * address; the class extension says when the link is up. op8net.c is the NetAdapterCx side; op8mdm.c owns the device and
- * the modem's thread.
+ * op8net.h -- the modem's data session as the network adapter of Windows' cellular interface: raw IP packets, no
+ * link-layer address; the class extension says when the link is up. op8net.c is the NetAdapterCx side; op8mdm.c owns
+ * the device and the modem's thread.
  */
 #pragma once
 

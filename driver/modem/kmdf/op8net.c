@@ -4,7 +4,8 @@
  * (the class extension Windows' own network drivers use on top of KMDF).
  * The adapter is made when Windows' mobile-broadband class extension asks for it (op8mbb.c), as Microsoft's sample does
  * (Windows-driver-samples network/wwan/cxwmbclass, adapter.cpp): its packets are IP packets with nothing in front, it
- * has no address of its own and declares no receive filter, and its link state is told by the class extension, not here.
+ * has no address of its own and declares no receive filter, and its link state is told by the class extension, not
+ * here.
  *
  * Packets Windows sends are copied into a queue the modem's thread empties (../src/mdm_run.c net_poll); packets for
  * Windows are copied into a second queue the receive callback empties. Both copies are under one spin lock; the

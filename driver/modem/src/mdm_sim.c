@@ -40,8 +40,8 @@ int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n)
                 return EINVAL;
             type = v[at];
             state = v[at + 1];
-            /* the chosen slot first, then the primary subscription, then the secondary, then ready, then waiting for a PIN or
-               PUK, then USIM before SIM */
+            /* the chosen slot first, then the primary subscription, then the secondary, then ready, then waiting for
+               a PIN or PUK, then USIM before SIM */
             rank = (want == slot + 1 ? 64u : 0u) + (s->gw_index == (slot << 8 | app) ? 32u : 0u) +
                    (s->second_index == (slot << 8 | app) ? 16u : 0u) +
                    (state == 7                 ? 8u

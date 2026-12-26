@@ -936,7 +936,8 @@ static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
         if (!c->HavePp || !c->SliceCount)
             FAIL_FRAME("hevc frame %u: parameters %d slices %u", c->Frames, c->HavePp, c->SliceCount);
         slack = 63;
-        /* no new session after a jump, unlike H.264: every picture names its references, so Venus drops the others by itself */
+        /* no new session after a jump, unlike H.264: every picture names its references, so Venus drops the others
+         * by itself */
         if ((w != c->W || v != c->H) && !StartSession(c, w, v))
             FAIL_FRAME("hevc frame %u: no session for %ux%u", c->Frames, w, v);
     } else {
@@ -947,7 +948,8 @@ static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
             FAIL_FRAME("h264 frame %u: parameters %d slices %u", c->Frames, c->HavePp, c->SliceCount);
         idr = (c->Raw[c->Slices[0].BSNALunitDataLocation + 3] & 31) == 5;
         slack = 15;
-        /* a non-IDR picture that marks no reference after a reference picture (as after a seek in an open-GOP file): the program
+        /* a non-IDR picture that marks no reference after a reference picture (as after a seek in an open-GOP file):
+           the program
      keeps no references any more, Venus would still, so start a new session */
         if ((w != c->W || v != c->H ||
              (!c->Fresh && !idr && c->PrevRef && a->num_ref_frames && !a->UsedForReferenceFlags)) &&
@@ -1111,8 +1113,8 @@ HOOK_SET_VIEWS(HookGeometryViews, 2, DGs)
 
 HOOK_SET_VIEWS(HookHullViews, 3, DHs)
 HOOK_SET_VIEWS(HookDomainViews, 4, DDs)
-    HOOK_SET_VIEWS(HookComputeViews, 5, DCs) static void CollectCopyTarget(DEV *d, D3D10DDI_HDEVICE h,
-                                                                           D3D10DDI_HRESOURCE r)
+
+HOOK_SET_VIEWS(HookComputeViews, 5, DCs) static void CollectCopyTarget(DEV *d, D3D10DDI_HDEVICE h, D3D10DDI_HRESOURCE r)
 {
     if (r.pDrvPrivate)
         CollectBeforeUse(d, h, r.pDrvPrivate, WCopy);
@@ -1239,7 +1241,8 @@ static const struct {
               {DCreateSrv, (void *)HookCreateView},
               {DDestroySrv, (void *)HookDestroyView}};
 
-/* a driver may put other functions into the table while it runs; then we would miss a use: collect at once from now on */
+/* a driver may put other functions into the table while it runs; then we would miss a use: collect at once from now
+ * on */
 static BOOL HooksIntact(DEV *d)
 {
     UINT i;

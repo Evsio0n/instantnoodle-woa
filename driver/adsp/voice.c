@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_mic.c). Modified 2026-12-23 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_mic.c). Modified 2026-12-23 to 2026-12-24; see NOTICE.md
+ * and LICENSE-APSL-2.0.txt. */
 /*
  * A call's sound (order of the commands as Android's dsp/q6voice.c and dsp/voice_mhi.c).
  * The modem's voice and the DSP's exchange their packets by themselves: over the modem's MHI channels the DSP drives
@@ -45,7 +46,8 @@ static VOID VoiceWait(ULONG ms)
     }
 }
 
-/* One command and its result; the DSP says "accepted" first (0x100be), which is passed over. `handle': the session made. */
+/* One command and its result; the DSP says "accepted" first (0x100be), which is passed over. `handle': the session
+ * made. */
 static BOOLEAN VoiceCmd(PCSTR what, UCHAR svc, USHORT port, ULONG opcode, const VOID *payload, ULONG plen,
                         USHORT *handle)
 {
@@ -80,7 +82,8 @@ static BOOLEAN VoiceCmd(PCSTR what, UCHAR svc, USHORT port, ULONG opcode, const 
     return FALSE;
 }
 
-/* a parameter of the vocproc, in the command: no memory handle, no address, the size, the module, the parameter, its data */
+/* a parameter of the vocproc, in the command: no memory handle, no address, the size, the module, the parameter, its
+ * data */
 static BOOLEAN VoiceParam(PCSTR what, ULONG param, const VOID *data, USHORT size)
 {
 #pragma pack(push, 1)
@@ -214,7 +217,8 @@ static BOOLEAN VoiceStart(ULONG of)
     PubStatus = 0;
     VoiceStatus = 0;
     /* the earpiece, or hands-free when asked and possible (before the first set-up of the amplifiers it is not known:
-       VoiceStep() then switches once they are); the port, the stream and the amplifier kept up as if Windows were playing */
+       VoiceStep() then switches once they are); the port, the stream and the amplifier kept up as if Windows were
+       playing */
     MicCapStop();
     MicForCall = TRUE;
     if (!RingCallStart(route))
@@ -306,7 +310,8 @@ static BOOLEAN VoiceStart(ULONG of)
     return TRUE;
 }
 
-/* The other route in the middle of a call: the amplifiers go down, get the fields and come up; the DSP's sessions stay. */
+/* The other route in the middle of a call: the amplifiers go down, get the fields and come up; the DSP's sessions
+ * stay. */
 static VOID VoiceRoute(ULONG want)
 {
     VoiceRouteAsked = want;

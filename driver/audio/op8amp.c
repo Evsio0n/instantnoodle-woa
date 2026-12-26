@@ -336,7 +336,8 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     WriteReg(Tlmm, PinCfgOff(PIN_SCL), 1u << 2 | 3);
     stage = 4;
 
-    /* each amplifier: reset pulse (high 5 ms, low 5 ms, as tfa98xx_ext_reset), then revision (0x03) and status (0x10) */
+    /* each amplifier: reset pulse (high 5 ms, low 5 ms, as tfa98xx_ext_reset), then revision (0x03) and status
+     * (0x10) */
     static const struct {
         UCHAR addr;
         BOOLEAN north;

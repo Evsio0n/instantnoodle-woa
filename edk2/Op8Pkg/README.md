@@ -97,7 +97,7 @@ INF Platforms/OnePlus/Op8Pkg/Drivers/Op8El2Dxe/Op8El2Dxe.inf
 
 | 部分 | 做法 |
 | --- | --- |
-| Wi-Fi（PCIe0，segment 0） | [`Pcie0Hold.c`](Library/Op8WifiLink/Pcie0Hold.c)。板级启动管理程序在 `OpenRadioVotes()` 之后调用 `Op8HoldPcie0ForWindows()`，寄存器页须先映射好。失败时全部撤回，Windows 照常启动，只是没有 Wi-Fi |
+| Wi-Fi（PCIe0，segment 0） | [`Pcie0Hold.c`](Library/Op8WifiLink/Pcie0Hold.c)。板级启动管理程序在 `OpenRadioVotes()` 之后调用 `Op8HoldPcie0ForWindows()`（声明见 [`Pcie0Hold.h`](Library/Op8WifiLink/Pcie0Hold.h) 和 [`RadioSupply.h`](Library/Op8WifiLink/RadioSupply.h)），寄存器页须先映射好。失败时全部撤回，Windows 照常启动，只是没有 Wi-Fi |
 | 数据机（PCIe2，segment 2） | [`Op8ModemDxe`](Drivers/Op8ModemDxe/Op8ModemDxe.c)，独立的 DXE 驱动。它等 OEM Table ID 为 `OP8PCIE0` 的 Wi-Fi SSDT 装好才动手，因为两条连接共用供电投票。它还会清掉 Wi-Fi 根端口的热插拔标志，Windows 就不再把 Wi-Fi 列为可拔出的设备 |
 | DMA | `Op8ModemDxe` 检查数据机还不能发起 DMA；路由由 `Op8El2Dxe` 在 ExitBootServices 时建立（`QHEE_EL2_HOST_STREAMS`） |
 

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-24;
+ * see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * One polled GLINK reader handles apr_audio_svc and IPCRTR. SMEM item
  * 478 holds the descriptor, 479 our TX FIFO and 480 the ADSP's TX FIFO.

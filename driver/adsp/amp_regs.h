@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_speaker.c, instantnoodle_i2c.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+/* Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_speaker.c, instantnoodle_i2c.c). Modified
+ * 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /* amp_regs.h -- registers and constants of amp.c */
 #pragma once
 
@@ -98,8 +99,9 @@
 /* Routes: the amplifier at 0x34 drives the earpiece. Android's "handset" path is that chip alone with the container's
    profile "receiver", against both chips with "speaker" for everything else. The two profiles set the same few bit
    fields to opposite values (the boost converter off and another gain for the earpiece); they are written with the chip
-   in powerdown, as NXP's driver changes a profile. The fields of both are remembered at the set-up; AmpStart() writes the
-   wanted ones while both chips are down, and leaves 0x35 down for the earpiece. A write that fails holds both in reset.
+   in powerdown, as NXP's driver changes a profile. The fields of both are remembered at the set-up; AmpStart()
+   writes the wanted ones while both chips are down, and leaves 0x35 down for the earpiece. A write that fails holds
+   both in reset.
    Hands-free is a call on both speakers: a call's sound does not pass the guard (the DSP mixes it in after it), so both
    chips get the earpiece profile's fields; 0x35 only those its own "speaker" profile also sets, which put it back. */
 #define FIELDS_CHIP1   2u /* (a slot of RouteFields: 0x35's own "speaker" profile) */

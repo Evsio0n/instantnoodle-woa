@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* op8dp.c -- driver entry, registry, log. Service values: Tell 1 = the display driver hears of the display (0: the display
-   is only read); written by the driver: Err, DpActive, Hpd, Aux (dp_hw.h dp_aux_result), Lanes, Rate, EdidGood, Width, Height. */
+/* op8dp.c -- driver entry, registry, log. Service values: Tell 1 = the display driver hears of the display (0: the
+   display is only read); written by the driver: Err, DpActive, Hpd, Aux (dp_hw.h dp_aux_result), Lanes, Rate,
+   EdidGood, Width, Height. */
 #include "op8dp.h"
 #include "keeper.h"
 

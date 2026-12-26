@@ -130,9 +130,9 @@ struct mdm_phone {
 };
 
 /* who is at the other end of each call, for the dialer's list of calls and
-   its page of a ringing call. A request of its own, so that a program that reads the state alone does not get it. It lasts
-   as long as the call and is never said in the log. how: 0 the number may be shown, 1 the caller withheld it, 2 the
-   network has none. */
+   its page of a ringing call. A request of its own, so that a program that reads the state alone does not get it. It
+   lasts as long as the call and is never said in the log. how: 0 the number may be shown, 1 the caller withheld it,
+   2 the network has none. */
 #define MDM_PARTY_DIGITS 81u
 
 struct mdm_parties {
@@ -288,7 +288,8 @@ struct mdm_platform {
     void (*phone_tell)(void *ctx, const struct mdm_phone *phone);
     void (*party_tell)(void *ctx, const struct mdm_parties *parties); /* NULL: the numbers are not looked at */
     /* ussd_take: what a program asked of USSD, once (MDM_USSD_SEND, _ANSWER, _CANCEL; its text and length; the
-       taker wipes it); 0: nothing. ussd_tell: how it stands, with the network's text for that program. NULL: neither. */
+       taker wipes it); 0: nothing. ussd_tell: how it stands, with the network's text for that program. NULL:
+       neither. */
     uint32_t (*ussd_take)(void *ctx, char *text, uint32_t size, uint32_t *length);
     void (*ussd_tell)(void *ctx, const struct mdm_ussd *u);
     /* the slot chosen at an earlier time (0 none), and one
@@ -299,7 +300,8 @@ struct mdm_platform {
        only. NULL, or true when it cannot be read: off means off. */
     bool (*airplane)(void *ctx);
     /* loc_want: how often Windows wants to know where the phone is, in ms, 0
-       not at all; loc_tell: a report with a place; utc_ms: the time now, 0 when Windows' clock is not set. NULL: no GPS. */
+       not at all; loc_tell: a report with a place; utc_ms: the time now, 0 when Windows' clock is not set. NULL: no
+       GPS. */
     uint32_t (*loc_want)(void *ctx);
     void (*loc_tell)(void *ctx, const struct mdm_fix *f);
     uint64_t (*utc_ms)(void *ctx);
@@ -320,8 +322,8 @@ struct mdm_platform {
     void (*diag_keep)(void *ctx, const struct mdm_diag_record *r);
     /* The audio DSP's own road to the modem (mdm_sat.c). sat_open: the DSP's channel to this side is open; sat_take:
        its next message, 0 when there is none; sat_give: a message for it, 0 or an errno; sat_call: whether a call wants
-       its sound now (0 none, else the call's subscription, 1 or 2), `speaker` on the loudspeakers and not the earpiece, and which run of the modem this is (0: the
-       modem is not up). All NULL: there is no such road. */
+       its sound now (0 none, else the call's subscription, 1 or 2), `speaker` on the loudspeakers and not the
+       earpiece, and which run of the modem this is (0: the modem is not up). All NULL: there is no such road. */
     bool (*sat_open)(void *ctx);
     uint32_t (*sat_take)(void *ctx, uint8_t *message, uint32_t size);
     int (*sat_give)(void *ctx, const uint8_t *message, uint32_t length);

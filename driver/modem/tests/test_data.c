@@ -81,7 +81,8 @@ int main(void)
     k = mdm_qmap_frame(f, sizeof(f), 1, q, 1500);
     CHECK(k == 1504 && f[2] == 0x05 && f[3] == 0xdc);
 
-    /* sending: only while the session is up; on channel 100; counted with its bytes; a send error is counted as dropped */
+    /* sending: only while the session is up; on channel 100; counted with its bytes; a send error is counted as
+     * dropped */
     d.mhi = (struct hk_mhi *)&d;
     CHECK(mdm_data_send(&d, q, n) == EINVAL && nsent == 0 && d.dropped_out == 1);
     d.up = true;

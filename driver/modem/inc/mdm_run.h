@@ -84,7 +84,8 @@ struct mdm_result {
 };
 
 /*
- * The whole start, then service (EFS saves, QRTR) until p->stopping(); after `watch_s` seconds of that the stage is HELD.
+ * The whole start, then service (EFS saves, QRTR) until p->stopping(); after `watch_s` seconds of that the stage is
+ * HELD.
  * Returns after hk_mhi_power_down(): the caller still turns bus mastering off before it frees the memory.
  */
 void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk_mhi_ops *ops, void *mhi_ctx,

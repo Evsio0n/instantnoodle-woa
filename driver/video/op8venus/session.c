@@ -199,7 +199,8 @@ static ULONG ReleaseInternal(CTX *c, ULONG which)
     return s;
 }
 
-/* output_buffer_count (hfi_plat_bufs_v6.c:1157-1180): how many pictures of each kind (OUTPUT and OUTPUT2) the decoder gets. */
+/* output_buffer_count (hfi_plat_bufs_v6.c:1157-1180): how many pictures of each kind (OUTPUT and OUTPUT2) the
+ * decoder gets. */
 static ULONG Pictures(ULONG codec)
 {
     return codec == HFI_VIDEO_CODEC_H264   ? V6_H264_OUTPUT_MIN_COUNT
@@ -364,7 +365,8 @@ static BOOLEAN ServeWait(CTX *c)
     return TRUE;
 }
 
-/* Output buffer k -> the caller's NV12. The device is not coherent: the lines the CPU may have fetched meanwhile go first. */
+/* Output buffer k -> the caller's NV12. The device is not coherent: the lines the CPU may have fetched meanwhile go
+ * first. */
 static void CopyPicture(CTX *c, ULONG k, SRV_REQ *q)
 {
     VD4_RESULT *r = c->r;
@@ -668,9 +670,10 @@ void Session(CTX *c)
     inited = TRUE;
     r->Flags2 |= F2_SESSION;
 
-    /* FRAME_SIZE(INPUT) uses the coded dimensions (iris_hfi_gen1_command.c:789-813), VIDEOCORES_USAGE core 1 (pm_helpers.c:774-832 decide_core legacy,
-       iris :815-822), CONCEAL_COLOR (vdec.c:716-723, default 0x8000800010 vdec_ctrls.c:179-180 packed by
-       hfi_cmds.c:1242-1251), WORK_ROUTE = num_vpp_pipes 4 (vdec.c:730-743, core.c:1047, hfi_cmds.c 6xx packer) */
+    /* FRAME_SIZE(INPUT) uses the coded dimensions (iris_hfi_gen1_command.c:789-813), VIDEOCORES_USAGE core 1
+       (pm_helpers.c:774-832 decide_core legacy, iris :815-822), CONCEAL_COLOR (vdec.c:716-723, default 0x8000800010
+       vdec_ctrls.c:179-180 packed by hfi_cmds.c:1242-1251), WORK_ROUTE = num_vpp_pipes 4 (vdec.c:730-743,
+       core.c:1047, hfi_cmds.c 6xx packer) */
     k = StepBegin(c, VD4_STEP_CONFIG_INPUT, FALSE);
     e = 0;
     a[0] = HFI_BUFFER_INPUT;
@@ -682,7 +685,8 @@ void Session(CTX *c)
     a[0] = 0x808010u;   /* 8-bit: Y 0x10, Cb 0x80, Cr 0x80 */
     a[1] = 0x08020010u; /* 10-bit packed as by vdec_set_properties */
     e |= SetProperty(c, HFI_PROPERTY_PARAM_VDEC_CONCEAL_COLOR, a, 2);
-    /* DXVA hands over pictures in decode order and shows them itself, so the firmware must not reorder (vdec_set_properties, vdec.c:701-708) */
+    /* DXVA hands over pictures in decode order and shows them itself, so the firmware must not reorder
+     * (vdec_set_properties, vdec.c:701-708) */
     if (c->codec != HFI_VIDEO_CODEC_VP9) {
         a[0] = HFI_OUTPUT_ORDER_DECODE;
         e |= SetProperty(c, HFI_PROPERTY_PARAM_VDEC_OUTPUT_ORDER, a, 1);

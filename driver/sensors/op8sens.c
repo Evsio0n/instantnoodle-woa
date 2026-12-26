@@ -71,7 +71,8 @@ static VOID EvtSetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
             s->f.power = f.power;
             s->f.interval = f.interval;
             s->f.sens = f.sens;
-            /* Windows waits for a report after it starts a sensor. Proximity reports only changes, so repeat the latest sample. */
+            /* Windows waits for a report after it starts a sensor. Proximity reports only changes, so repeat the
+             * latest sample. */
             if (s->haveData)
                 s->dirty = TRUE;
         }

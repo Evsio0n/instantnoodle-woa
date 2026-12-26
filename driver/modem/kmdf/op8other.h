@@ -5,8 +5,8 @@
  */
 #pragma once
 
-/* In DriverEntry; and the event the modem's thread sleeps on: the driver's, as the second interface may outlive the modem's
-   device. */
+/* In DriverEntry; and the event the modem's thread sleeps on: the driver's, as the second interface may outlive the
+   modem's device. */
 void Op8OtherInit(void);
 PKEVENT Op8OtherWake(void);
 

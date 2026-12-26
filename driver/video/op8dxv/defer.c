@@ -75,7 +75,8 @@ int q_init(QUEUE *q, int threaded, int (*run)(void *, PIC *), void *ctx)
     return q->Threaded;
 }
 
-/* a slot to fill: free, or finished with nobody left who wants it. NULL = none of those yet: collect q_oldest() first */
+/* a slot to fill: free, or finished with nobody left who wants it. NULL = none of those yet: collect q_oldest()
+ * first */
 PIC *q_get(QUEUE *q)
 {
     PIC *p = NULL;

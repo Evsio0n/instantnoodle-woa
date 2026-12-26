@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* volbus.c -- see volbus.h. The arbiter (v5) is used as in Linux' spmi-pmic-arb.c, the pins as in pinctrl-spmi-gpio.c. */
+/* volbus.c -- see volbus.h. The arbiter (v5) is used as in Linux' spmi-pmic-arb.c, the pins as in
+ * pinctrl-spmi-gpio.c. */
 #include "volbus.h"
 #include "volbus_internal.h"
 

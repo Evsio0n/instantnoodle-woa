@@ -3,8 +3,10 @@
  * QRTR datagrams on the IPCR channels (20 out, 21 in) and QMI requests over them. Two header versions exist (version 1,
  * 32 bytes; version 2, 16 bytes); ours follow the modem's. HELLO is answered, every service looked up, RESUME_TX sent
  * when asked. Two services are hosted here and announced as soon as the modem's router speaks, at its HELLO and in
- * answer to its lookups: TFTP (4096, port 0x4002, with q->tftp set) and "IMS data" (0x302, port 0x4006, with q->dcm set).
- * Any other lookup is answered with the empty NEW_SERVER that ends an answer. Requests may leave from several client ports.
+ * answer to its lookups: TFTP (4096, port 0x4002, with q->tftp set) and "IMS data" (0x302, port 0x4006, with q->dcm
+ * set).
+ * Any other lookup is answered with the empty NEW_SERVER that ends an answer. Requests may leave from several client
+ * ports.
  */
 #include "mdm.h"
 #include "mdm_qrtr.h"
@@ -379,8 +381,8 @@ bool mdm_key_allowed(char key) { return (key >= '0' && key <= '9') || key == '*'
 
 bool mdm_dial_allowed(const char *number, uint32_t length)
 {
-    /* TS 22.101's list, Hong Kong's 992, China's 120 and 122, Singapore's 995. The modem knows its card's and its network's
-       own as well: a call it calls an emergency one is ended at once (calls_guard in mdm_run.c). */
+    /* TS 22.101's list, Hong Kong's 992, China's 120 and 122, Singapore's 995. The modem knows its card's and its
+       network's own as well: a call it calls an emergency one is ended at once (calls_guard in mdm_run.c). */
     static const char *const emergency[] = {"112", "911", "000", "08",  "110", "118",
                                             "119", "999", "992", "120", "122", "995"};
     uint32_t from = 0, digits = 0;
@@ -425,13 +427,15 @@ bool mdm_ussd_answer_allowed(const char *text, uint32_t length)
 
 /* Requests this side may send; everything else is refused here.
  * DMS (2): manufacturer, model, revision, operating mode get/set, Get IDs (0x25: the device's number).
- * UIM (11): Get Card Status (0x2f: card and application states); Change Provisioning Session (0x38: the card's USIM made
- *     the subscription, with the application identifier Get Card Status gave); Read Transparent (0x20) of the files named below.
+ * UIM (11): Get Card Status (0x2f: card and application states); Change Provisioning Session (0x38: the card's USIM
+ * made
+ *     the subscription, with the application identifier Get Card Status gave); Read Transparent (0x20) of the files
+ *     named below.
  * NAS (3): Get Signal Strength (0x20), Get Serving System (0x24), Get Home Network (0x25), Get System Info (0x4d).
  * WDA (0x1a): Set Data Format (0x20).
  * WDS (1): Bind Mux Data Port (0xa2), Set Client IP Family (0x4d), Start and Stop Network Interface (0x20, 0x21), Get
- *     Current Settings (0x2d), Get Default Settings (0x2c: the default profile's access point), Get Packet Service Status
- *     (0x22), Get Channel Rates (0x23). The "ims" network is started with the same ones, from the second client.
+ *     Current Settings (0x2d), Get Default Settings (0x2c: the default profile's access point), Get Packet Service
+ *     Status (0x22), Get Channel Rates (0x23). The "ims" network is started with the same ones, from the second client.
  * Voice (9): Get All Call Info (0x2f), Answer (0x22), End (0x21), and the ones named below.
  * IMSA (0x21): registration and services (0x20, 0x21), Bind (0x33: the subscription its answers are about).
  * The numbers, names and addresses they return go to Windows and are never logged (mdm_run.c).
@@ -479,8 +483,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
     if (service == 2 && message == 0x0054)
         return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && (tlvs[3] == 1 || tlvs[3] == 2) &&
                !(tlvs[4] | tlvs[5] | tlvs[6]);
-    /* how many subscriptions the modem has room for (DMS 0x20), each one's radio preference (NAS 0x49), read only; told of the
-       dual standby settings (NAS 0x03, only 0x14 and 0x15): none of them is ever set from here */
+    /* how many subscriptions the modem has room for (DMS 0x20), each one's radio preference (NAS 0x49), read only;
+       told of the dual standby settings (NAS 0x03, only 0x14 and 0x15): none of them is ever set from here */
     if ((service == 2 && message == 0x0020) || (service == 3 && message == 0x0049))
         return n == 0;
     if (service == 3 && message == 0x0003)
@@ -511,8 +515,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
                (message == 0x004f && n == 0); /* the signal of each radio kind, for 5G */
     if (service == 0x1a)
         return message == 0x0020;
-    /* the calls listed, a call answered, a call ended; told of call events (0x03); a call dialled (0x20), only with a number
-       mdm_dial_allowed() lets through and no other TLV: no emergency number passes. */
+    /* the calls listed, a call answered, a call ended; told of call events (0x03); a call dialled (0x20), only with
+       a number mdm_dial_allowed() lets through and no other TLV: no emergency number passes. */
     if (service == 9 && message == 0x0020) {
         uint32_t size = n >= 3 ? (uint32_t)(tlvs[1] | tlvs[2] << 8) : 0;
         return n >= 3 && tlvs[0] == 0x01 && 3 + size == n && mdm_dial_allowed((const char *)tlvs + 3, size);
@@ -524,7 +528,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
     if (service == 9 && message == 0x002a)
         return n == 4 && tlvs[0] == 0x01 && tlvs[1] == 1 && tlvs[2] == 0;
     /* two calls at once (Manage Calls): 1 the held or waiting one ended, 2 the
-       talking one ended and the other taken, 3 the talking one held and the other taken; no other value, no other TLV */
+       talking one ended and the other taken, 3 the talking one held and the other taken; no other value, no other
+       TLV */
     if (service == 9 && message == 0x0031)
         return n == 4 && tlvs[0] == 0x01 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] >= 1 && tlvs[3] <= 3;
     /* a code sent to the network (0x43), an answer to its question (0x3b), both ASCII (1) and
@@ -622,8 +627,9 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
     if (service == 0x21)
         return message == 0x0020 || message == 0x0021 || message == 0x0033;
     /* the reverse links' two requests, only while a program carries the modem's packets
-       (q->carry): the link is ready or given back (0x90: one byte, 1 it works or 0 it does not, as this phone's Android fills
-       it, and the number the modem gave its request), and the tunnel's keys read for that program (0x8f, nothing with it). */
+       (q->carry): the link is ready or given back (0x90: one byte, 1 it works or 0 it does not, as this phone's
+       Android fills it, and the number the modem gave its request), and the tunnel's keys read for that program
+       (0x8f, nothing with it). */
     if (service == 1 && message == 0x0090)
         return q_carry && n == 11 && tlvs[0] == 0x01 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1 &&
                tlvs[4] == 0x02 && tlvs[5] == 4 && tlvs[6] == 0;

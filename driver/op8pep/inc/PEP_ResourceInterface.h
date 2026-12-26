@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* PEP_ResourceInterface.h -- the interface qcsmmu registers its resources through (PEP_ResourceInterface.c, Acpi_SmmuResources.c) */
+/* PEP_ResourceInterface.h -- the interface qcsmmu registers its resources through (PEP_ResourceInterface.c,
+ * Acpi_SmmuResources.c) */
 #pragma once
 #include "op8pep.h"
 

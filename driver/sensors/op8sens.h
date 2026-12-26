@@ -45,7 +45,8 @@ typedef struct {
     SHORT x, y, z;
 } GYRO_INPUT; /* 9 */
 
-/* The flag is Human Presence (0x04B1). Windows takes "detected" from that usage. It does not read Out Of Range (0x04B3). */
+/* The flag is Human Presence (0x04B1). Windows takes "detected" from that usage. It does not read Out Of Range
+ * (0x04B3). */
 typedef struct {
     UCHAR id, state, event;
     UCHAR present;

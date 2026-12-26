@@ -155,7 +155,8 @@ static ULONG ReadRegs(UCHAR reg, UCHAR *out, ULONG count)
     return e ? e : Message(TRUE, out, NULL, count, FALSE);
 }
 
-/* ---- stage 2: the AW8697 itself (XNU hk_haptic.c configure_aw8697/load_waveforms/a7_start/a7_stop; OnePlus aw8697.c) */
+/* ---- stage 2: the AW8697 itself (XNU hk_haptic.c configure_aw8697/load_waveforms/a7_start/a7_stop; OnePlus
+ * aw8697.c) */
 static ULONG WriteRegs(UCHAR reg, const UCHAR *v, ULONG n)
 {
     UCHAR buf[1 + 64];

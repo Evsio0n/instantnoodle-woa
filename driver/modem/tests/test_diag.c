@@ -244,7 +244,8 @@ int main(void)
         CHECK(yes != 0xffffffffu && only != 0xffffffffu && yes >= 0xf92e4000u && only >= 0xf92e4000u);
         for (uint32_t i = 1; i < mdm_trace_allow_count(); i++)
             CHECK(mdm_trace_allow_at(i - 1) < mdm_trace_allow_at(i));
-        /* five records and a word that begins none: allowed with two numbers; heard with one; of others; time only; allowed with 12 */
+        /* five records and a word that begins none: allowed with two numbers; heard with one; of others; time only;
+         * allowed with 12 */
         uint64_t t = 0x0001000002000ull * 19200u;
 #define WORD0(n, kind) ((n) | (kind) << 4 | (uint32_t)(t >> 32) << 16)
         w[k++] = WORD0(5, 1);

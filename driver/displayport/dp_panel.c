@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* dp_panel.c -- keeps the phone's own panel in step. When an external display starts, Qualcomm's Windows driver writes that
-   display's lines and refresh rate into the tear check of the panel's output (INTF_1) and leaves them there:
+/* dp_panel.c -- keeps the phone's own panel in step. When an external display starts, Qualcomm's Windows driver
+   writes that display's lines and refresh rate into the tear check of the panel's output (INTF_1) and leaves them
+   there:
    with a 4K display, 2160 lines at 60 Hz in place of 2400 at 90. The panel then shows dark bands. */
 #include "dp_hw.h"
 

@@ -43,7 +43,8 @@ struct dp_phy_kept {
     bool valid;
 }; /* as found, for dp_phy_to_usb */
 
-/* 0: every clock and power domain the PHY, the DP block and the USB controller need is on; else a bit for each that is not.
+/* 0: every clock and power domain the PHY, the DP block and the USB controller need is on; else a bit for each that
+   is not.
    Nothing of them may be touched before (a register without its clock stops the phone). */
 uint32_t dp_clocks_missing(const struct dp_io *io);
 /* The PHY to DP on all four lanes, plug flipped or not; the USB controller goes on from its own clock (USB 2 only).
@@ -51,14 +52,15 @@ uint32_t dp_clocks_missing(const struct dp_io *io);
 bool dp_phy_to_dp(const struct dp_io *io, struct dp_phy_kept *kept, bool flipped);
 /* What the main link does now, for the log: bit 0 on, bits 7:4 lanes, bits 24:16 the pattern or picture sent. */
 uint32_t dp_link_now(const struct dp_io *io);
-/* What the display driver wants of the DP block's pixel part but writes to another chip's address (0xae90a00; here it is 0xae91000):
-   one or two pixels a clock as the display processor sends them (kernel: widebus), and no forced DTO ack while a picture runs
-   (kernel: config_dto). With the ack left on, every other frame is black.
+/* What the display driver wants of the DP block's pixel part but writes to another chip's address (0xae90a00; here
+   it is 0xae91000):
+   one or two pixels a clock as the display processor sends them (kernel: widebus), and no forced DTO ack while a
+   picture runs (kernel: config_dto). With the ack left on, every other frame is black.
    Pixel clock not running: nothing is touched. true: something had to be changed. */
 bool dp_match_output(const struct dp_io *io);
 
-/* The phone's panel keeps its own tear check while an external display runs (dp_panel.c). keep: false when the values read
-   are not a panel's own. restore: how many had been changed. */
+/* The phone's panel keeps its own tear check while an external display runs (dp_panel.c). keep: false when the
+   values read are not a panel's own. restore: how many had been changed. */
 enum { DP_PANEL_WORDS = 6 };
 
 struct dp_panel_kept {
@@ -68,7 +70,8 @@ struct dp_panel_kept {
 
 bool dp_panel_keep(const struct dp_io *io, struct dp_panel_kept *kept);
 uint32_t dp_panel_restore(const struct dp_io *io, const struct dp_panel_kept *kept);
-/* Back to USB3 mode. The USB3 half of the PHY needs its start-up table again before SuperSpeed works (not done here). */
+/* Back to USB3 mode. The USB3 half of the PHY needs its start-up table again before SuperSpeed works (not done
+ * here). */
 void dp_phy_to_usb(const struct dp_io *io, const struct dp_phy_kept *kept);
 
 /* ---- dp_aux.c ---- */
@@ -76,7 +79,8 @@ enum dp_aux_result { DP_AUX_OK, DP_AUX_SILENT, DP_AUX_TIMEOUT, DP_AUX_NACK, DP_A
 
 /* The AUX part of the PHY and of the controller on. No interrupt is enabled: the display driver owns the line. */
 void dp_aux_start(const struct dp_io *io);
-/* For a look between the display driver's own transfers: its AUX interrupts off (gives back what was on), and on again. */
+/* For a look between the display driver's own transfers: its AUX interrupts off (gives back what was on), and on
+ * again. */
 uint32_t dp_aux_hold(const struct dp_io *io);
 void dp_aux_release(const struct dp_io *io, uint32_t held);
 /* up to 16 bytes of the display's DPCD */

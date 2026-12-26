@@ -36,8 +36,8 @@ static inline int ivf_next(const IVF *s, uint32_t *pos, const uint8_t **frame, u
     return 1;
 }
 
-/* 0 = ok; 1 short, 2 not IVF v0, 3 not VP9, 4 size outside 128..4096 x 128..2304 (v6 VP9 minimum, 4K buffers) or odd, 5 no frames or
-   trailing bytes */
+/* 0 = ok; 1 short, 2 not IVF v0, 3 not VP9, 4 size outside 128..4096 x 128..2304 (v6 VP9 minimum, 4K buffers) or
+   odd, 5 no frames or trailing bytes */
 static inline int ivf_open(IVF *s, const uint8_t *data, uint32_t bytes)
 {
     s->data = data;
@@ -60,8 +60,9 @@ static inline int ivf_open(IVF *s, const uint8_t *data, uint32_t bytes)
     return s->frames && pos == bytes ? 0 : 5;
 }
 
-/* Hash of the visible NV12 picture, row by row (luma rows, then interleaved chroma rows), 8 bytes at a time. Not cryptographic: it
-   only has to notice any wrong byte. Each step is a bijection of h for a fixed word, so one different word always changes the result. */
+/* Hash of the visible NV12 picture, row by row (luma rows, then interleaved chroma rows), 8 bytes at a time. Not
+   cryptographic: it only has to notice any wrong byte. Each step is a bijection of h for a fixed word, so one
+   different word always changes the result. */
 #define PIC_HASH_SEED 0x6F70387664360001ull
 
 static inline uint64_t pic_hash_row(uint64_t h, const uint8_t *row, uint32_t bytes)
@@ -757,7 +758,8 @@ static void Save(const char *path, const void *p, size_t n)
     }
 }
 
-/* Each case runs the driver's session code against the simulated firmware; not every case reaches SrvNext and SrvDone. */
+/* Each case runs the driver's session code against the simulated firmware; not every case reaches SrvNext and
+ * SrvDone. */
 enum {
     SRV_NORMAL,
     SRV_READONLY,

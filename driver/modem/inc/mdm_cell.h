@@ -80,7 +80,8 @@ struct mdm_cell {
 /* Digits of a card file in swapped BCD up to the filler (the card's number, EF 2FE2); their count, 0 when `size` is
    too small. */
 uint32_t mdm_bcd_text(const uint8_t *d, uint32_t n, char *out, uint32_t size);
-/* The subscriber's number out of EF 6F07 (a length byte, then swapped BCD after a parity half); 0 when it is not one. */
+/* The subscriber's number out of EF 6F07 (a length byte, then swapped BCD after a parity half); 0 when it is not
+ * one. */
 uint32_t mdm_imsi_text(const uint8_t *d, uint32_t n, char *out, uint32_t size);
 /* `n` bytes copied as text when all are digits; else 0. */
 uint32_t mdm_digits_text(const uint8_t *d, uint32_t n, char *out, uint32_t size);

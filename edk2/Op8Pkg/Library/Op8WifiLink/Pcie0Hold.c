@@ -1,31 +1,35 @@
 /* SPDX-License-Identifier: MIT */
-/* Pcie0Hold.c -- PCIe0 and the QCA6390 Wi-Fi chip brought up and handed to Windows (pci.sys through ACPI PCI0 and MCFG).
+/* Pcie0Hold.c -- PCIe0 and the QCA6390 Wi-Fi chip brought up and handed to Windows (pci.sys through ACPI PCI0 and
+   MCFG).
 
-   Op8HoldPcie0ForWindows (bs, st) is called by the board's boot manager after Bluetooth's hand-off and after OpenRadioVotes
-   (RadioSupply.c); the register pages must be mapped. Steps:
+   Op8HoldPcie0ForWindows (bs, st) is called by the board's boot manager after Bluetooth's hand-off and after
+   OpenRadioVotes (RadioSupply.c); the register pages must be mapped. Steps:
      - rails through the firmware's RPMh protocol: smpa6 950, smpf2 950, smpa5 1900, smpc8 1350, ldoc5 1800, ldoa9 1200,
        ldoa5 880 mV; WLAN_EN (gpio20) high;
-     - GCC PCIe0 power domain, clocks (aux 19.2 MHz, refgen 100 MHz), resets, PARF as root complex, the PHY sequence of the
+     - GCC PCIe0 power domain, clocks (aux 19.2 MHz, refgen 100 MHz), resets, PARF as root complex, the PHY sequence
+     of the
        board's qcom,pcie@1c00000, PERST (gpio79) released, link trained at 5 GT/s x1;
      - root port class code 0x0604 and bus numbers 0/1/1 (as Linux dw_pcie_setup_rc);
-     - iATU outbound region 0: configuration type 0 in CFG-shift mode over 0x60100000..0x601fffff (bus 1 = ECAM), region 1:
+     - iATU outbound region 0: configuration type 0 in CFG-shift mode over 0x60100000..0x601fffff (bus 1 = ECAM),
+     region 1:
        memory 0x60300000..0x63ffffff identity-mapped (the PCI0 _CRS window).
-   Then the SSDT with \_SB.PCI0 and, unless the platform already has one, an MCFG with segment 0 at 0x60000000, buses 0..1,
-   are installed. On any failure everything is unwound and no table is installed; Windows then boots without Wi-Fi. Nothing
-   touches MSI, BARs or the endpoint's command register.
+   Then the SSDT with \_SB.PCI0 and, unless the platform already has one, an MCFG with segment 0 at 0x60000000, buses
+   0..1, are installed. On any failure everything is unwound and no table is installed; Windows then boots without
+   Wi-Fi. Nothing touches MSI, BARs or the endpoint's command register.
 
-   DMA. The apps SMMU (0x15000000) runs with SCR0.USFCFG = 1, so an unmatched stream faults. Pcie0Stream() gives PCIe0 the
-   stream group of the board's device tree: the PARF BDF-to-SID table as Linux qcom_pcie_config_sid_1_9_0 for iommu-map
-   <0 0x1c00>, <0x100 0x1c01>, and one SMR 0x1c00 mask 0x7f in a free slot from the top, routed bypass. When the S2CR does not
-   keep a bypass type (the firmware behaviour Linux qcom_smmu_cfg_probe detects as bypass_quirk), a context bank emulates
-   bypass as Linux does: CBAR type S1-translate/S2-bypass, SCTLR.M = 0. The bank must be below 64: qcsmmu8250 keeps a table of
-   64 banks. Its INF assigns banks 2 and 9..0x38 and the firmware uses 0..5, so the highest bank in 57..63 with CBAR at reset
-   and no SMR routed to it is taken. Op8Pcie0Publish() writes the result to a debug marker.
+   DMA. The apps SMMU (0x15000000) runs with SCR0.USFCFG = 1, so an unmatched stream faults. Pcie0Stream() gives
+   PCIe0 the stream group of the board's device tree: the PARF BDF-to-SID table as Linux qcom_pcie_config_sid_1_9_0
+   for iommu-map <0 0x1c00>, <0x100 0x1c01>, and one SMR 0x1c00 mask 0x7f in a free slot from the top, routed bypass.
+   When the S2CR does not keep a bypass type (the firmware behaviour Linux qcom_smmu_cfg_probe detects as
+   bypass_quirk), a context bank emulates bypass as Linux does: CBAR type S1-translate/S2-bypass, SCTLR.M = 0. The
+   bank must be below 64: qcsmmu8250 keeps a table of 64 banks. Its INF assigns banks 2 and 9..0x38 and the firmware
+   uses 0..5, so the highest bank in 57..63 with CBAR at reset and no SMR routed to it is taken. Op8Pcie0Publish()
+   writes the result to a debug marker.
 
-   Coherency. ACPI says _CCA 1, so Windows skips cache maintenance, but a bank with SCTLR = 0 passes the PCIe master's own,
-   non-coherent attributes through: the chip then reads stale memory and drops frames. The bank's bypass attributes
-   therefore force Normal write-back, inner shareable: SCTLR MTCFG (bit 20) with MemAttr 0xF (bits 19:16) and SHCFG inner
-   shareable (2 << 22); M stays 0. */
+   Coherency. ACPI says _CCA 1, so Windows skips cache maintenance, but a bank with SCTLR = 0 passes the PCIe
+   master's own, non-coherent attributes through: the chip then reads stale memory and drops frames. The bank's
+   bypass attributes therefore force Normal write-back, inner shareable: SCTLR MTCFG (bit 20) with MemAttr 0xF (bits
+   19:16) and SHCFG inner shareable (2 << 22); M stays 0. */
 #include <Uefi.h>
 #include <Protocol/AcpiTable.h>
 #include <stdbool.h>
@@ -315,7 +319,8 @@ static void Pcie0Stream(void) {
   report[8] = 2;
   /* stream matching (IDR0.SMS), 15-bit SMRs (SCR0.EXIDENABLE clear), a plausible group/bank count */
   UINT32 groups = idr0 & 0xff, banks = idr1 & 0xff;
-  /* QHEE shows 87 groups at EL1; the hardware reports 150 at EL2 (IDR0 0x7c017e96). The SMR and S2CR arrays are 256 words
+  /* QHEE shows 87 groups at EL1; the hardware reports 150 at EL2 (IDR0 0x7c017e96). The SMR and S2CR arrays are 256
+     words
 	   each, so any 8-bit count fits. */
   if (idr0 == 0xffffffffu || !(idr0 & 1u << 27) || (scr0 & 1u << 3) || !groups || !banks)
     return;
@@ -341,7 +346,8 @@ static void Pcie0Stream(void) {
     return;
   UINTN s2cr = SMMU_PHYS + SMMU_S2CR + 4 * (UINTN)slot, smr = SMMU_PHYS + SMMU_SMR + 4 * (UINTN)slot;
   UINT32 mode = 1;
-  /* At EL1 QHEE traps this write and does not keep a bypass S2CR, so the context bank below is used. At EL2 nothing traps
+  /* At EL1 QHEE traps this write and does not keep a bypass S2CR, so the context bank below is used. At EL2 nothing
+     traps
 	   it: the bypass type would be kept, with the master's own non-coherent attributes, and qcsmmu8250 would import an SMR
 	   whose S2CR names bank 0xff into its table of 64 banks. So at EL2 bypass is not tried and the stream goes to the same
 	   bank, with the same coherent attributes. */
@@ -354,7 +360,8 @@ static void Pcie0Stream(void) {
     UINTN page = (idr1 & 1u << 31) ? 0x10000 : 0x1000;
     UINT32 cb = 0;
     for (UINT32 c = (banks < 64 ? banks : 64) - 1; c >= 57 && !cb; c--) {
-      /* QHEE shows an unused bank's CBAR as 0; the hardware at EL2 holds 0x00020000 there (S1 translate, S2 fault, VMID 0),
+      /* QHEE shows an unused bank's CBAR as 0; the hardware at EL2 holds 0x00020000 there (S1 translate, S2 fault,
+         VMID 0),
 			   so at EL2 that value counts as unused too. */
       UINT32 cbar = ReadReg(SMMU_PHYS + page + 4 * c);
       if (cbar != 0 && !(current_el == 8 && cbar == 0x00020000u)) /* GR1 CBAR not at reset */
@@ -372,8 +379,10 @@ static void Pcie0Stream(void) {
       return;
     }
     WriteReg(cbregs, 2u << 22 | 1u << 20 | 0xfu << 16); /* SCTLR: M 0, bypass attributes Normal WB, inner shareable */
-    /* GR1 CBAR: S1 translate, S2 bypass. At EL2 this is the hardware's own stage-2 bypass, whose attributes come from CBAR
-		   (QHEE supplied them at EL1). MemAttr 0 there would be Device-nGnRnE, the strongest type, and wins when combined with
+    /* GR1 CBAR: S1 translate, S2 bypass. At EL2 this is the hardware's own stage-2 bypass, whose attributes come
+       from CBAR
+		   (QHEE supplied them at EL1). MemAttr 0 there would be Device-nGnRnE, the strongest type, and wins when combined
+       with
 		   the SCTLR attributes above; so, as Linux arm_smmu_write_context_bank does for every stage-1 bank, the weakest types
 		   are given (BPSHCFG non-shareable, MemAttr write-back) and the SCTLR attributes decide. */
     WriteReg(SMMU_PHYS + page + 4 * cb, current_el == 8 ? (1u << 16 | 0xfu << 12 | 3u << 8) : 1u << 16);

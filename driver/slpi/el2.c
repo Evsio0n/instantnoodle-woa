@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and ../adsp/LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
+ * NOTICE.md and ../adsp/LICENSE-APSL-2.0.txt. */
 /* After successful PAS authentication, release the SSC only on firmware-owned EL2.
  * Follow QHEE ssc_bring_up (0x800512B4), including restore_sec_cfg before CORE_START.
  * Require a boot address, firmware stream routes and the APSS watchdog before writing.
@@ -442,7 +443,8 @@ BOOLEAN El2Start(VOID)
     __asm__ volatile("dsb sy" ::: "memory");
     El2Done(23); /* S23 */
     {
-        /* S24: TZ restore_sec_cfg(device 0x1C = SSC, spare 0): x0 0x42000C02, x1 0x2 (two value arguments), x2 0x1C, x3 0 */
+        /* S24: TZ restore_sec_cfg(device 0x1C = SSC, spare 0): x0 0x42000C02, x1 0x2 (two value arguments), x2 0x1C,
+         * x3 0 */
         LogPrint("[%6lu ms] el2 S24 SCM restore_sec_cfg(0x1c, 0): calling (x0 0x42000c02 x1 0x2 x2 0x1c x3 0)\n",
                  ElapsedMs());
         LogSync();

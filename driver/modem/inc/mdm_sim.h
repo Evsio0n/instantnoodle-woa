@@ -35,8 +35,8 @@ uint32_t mdm_sim_slot(uint32_t index);
 
 /* The next UIM Change Provisioning Session (0x38), its TLVs in out (*n bytes) and the slot it is about. with two
    cards the first usable USIM is the primary subscription and the other slot's the secondary, both in standby; one that
-   stands is left alone. `one`: only the card in use is a subscription, the other is given back first. A card that waits for
-   its PIN is not usable: none is ever sent from here. */
+   stands is left alone. `one`: only the card in use is a subscription, the other is given back first. A card that
+   waits for its PIN is not usable: none is ever sent from here. */
 enum { MDM_SIM_NOTHING, MDM_SIM_TAKE_FIRST, MDM_SIM_TAKE_SECOND, MDM_SIM_GIVE_FIRST, MDM_SIM_GIVE_SECOND };
 
 uint32_t mdm_sim_next(const struct mdm_sim *s, bool one, uint32_t *slot, uint8_t *out, uint32_t size, uint32_t *n);

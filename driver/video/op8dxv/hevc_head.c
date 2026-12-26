@@ -274,8 +274,8 @@ static void hevc_weights(HEVC_READ *r, uint32_t n) /* one list of pred_weight_ta
     }
 }
 
-/* 7.3.6.1 slice_segment_header(). curr: NumPicTotalCurr, the pictures this one may refer to. The header must end in the alignment bits: that also
-   shows that everything before was read right. */
+/* 7.3.6.1 slice_segment_header(). curr: NumPicTotalCurr, the pictures this one may refer to. The header must end in
+   the alignment bits: that also shows that everything before was read right. */
 static int hevc_slice(const DXVA_PicParams_HEVC *p, uint32_t curr, const uint8_t *nal, uint32_t bytes, HEVC_SLICE *s)
 {
     HEVC_READ r;
@@ -455,8 +455,8 @@ static int hevc_refs(const DXVA_PicParams_HEVC *p, HEVC_RPS *s)
         s->Pic[a][k].Poc = poc;
         s->Pic[a][k].Used = used >> i & 1;
     }
-    /* Long-term: the pictures of RefPicSetLtCurr must stay in their order, and the upper part of the picture order count is coded as a distance that
-       only grows along the list (7-52). So the kept ones go where they fit. */
+    /* Long-term: the pictures of RefPicSetLtCurr must stay in their order, and the upper part of the picture order
+       count is coded as a distance that only grows along the list (7-52). So the kept ones go where they fit. */
     for (uint32_t i = 0; i < 9; ++i) {
         const uint8_t k = i < 8 ? p->RefPicSetLtCurr[i] : 0xFF;
         const int32_t stop = k != 0xFF ? (p->PicOrderCntValList[k] & -size) : INT32_MIN;

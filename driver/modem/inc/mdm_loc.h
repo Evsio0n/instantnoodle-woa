@@ -63,7 +63,8 @@ uint32_t mdm_loc_tenths(uint32_t bits);
 bool mdm_loc_report(struct mdm_fix *f, const uint8_t *b, uint32_t n);
 /* The satellites' TLVs into *s; false: the list has another shape. */
 bool mdm_loc_sky(struct mdm_sky *s, const uint8_t *b, uint32_t n);
-/* The requests this driver sends, into t (its size returned): the time (ms since 1970), what to hear of, start, stop. */
+/* The requests this driver sends, into t (its size returned): the time (ms since 1970), what to hear of, start,
+ * stop. */
 uint32_t mdm_loc_time(uint8_t t[24], uint64_t utc_ms);
 uint32_t mdm_loc_events(uint8_t t[24], bool on);
 uint32_t mdm_loc_start(uint8_t t[32], uint32_t interval_ms);

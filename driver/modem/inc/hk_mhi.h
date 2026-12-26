@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: APSL-2.0 */
 /* From github.com/dekefake/hackios-op8pro @ e5631cd, bsd/dev/hk_mhi.h, with the additions of mhi_host.c. */
 /*
- * (A kernel-side copy of wifi/lx/src/mhi_host.h of the Wi-Fi work, names renamed hk_mhi_*, for the OnePlus 8 Pro's modem (bsd/dev/instantnoodle_modem.c): the
- * Wi-Fi's host and this one are separate objects. Differences: more channels, and config.no_bhie, for a device whose secondary boot loader (SBL) does not
- * take a whole image through BHIe but runs the Sahara protocol on a channel pair of its own.)
+ * (A kernel-side copy of wifi/lx/src/mhi_host.h of the Wi-Fi work, names renamed hk_mhi_*, for the OnePlus 8 Pro's
+ * modem (bsd/dev/instantnoodle_modem.c): the Wi-Fi's host and this one are separate objects. Differences: more
+ * channels, and config.no_bhie, for a device whose secondary boot loader (SBL) does not take a whole image through
+ * BHIe but runs the Sahara protocol on a channel pair of its own.)
  *
  * An MHI host: what speaks Qualcomm's "Modem Host Interface" to a PCIe device -- here the
  * QCA6390 -- over its first memory window: its boot (the secondary boot loader through BHI, the
@@ -176,7 +177,8 @@ void hk_mhi_channel_state(struct hk_mhi *host, uint32_t number, uint32_t *contex
 void hk_mhi_power_down(struct hk_mhi *host);
 /* An interrupt: vector v of the host's (its BHI vector is 0); or nothing came, and everything is looked at (-1). */
 void hk_mhi_interrupt(struct hk_mhi *host, int vector);
-/* The event rings only, which are in the host's memory: no register is read, so a resting device and its link are left alone. */
+/* The event rings only, which are in the host's memory: no register is read, so a resting device and its link are
+ * left alone. */
 void hk_mhi_poll(struct hk_mhi *host);
 /* The state the device says it is in now (one register read). */
 uint32_t hk_mhi_device_state(struct hk_mhi *host);

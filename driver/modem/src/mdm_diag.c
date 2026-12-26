@@ -19,11 +19,11 @@
  *
  * The trace stream, under the same rule: the modem's IMS, registration and data systems write short messages into trace
  * buffers. The request: 0x4b, subsystem 68, command 0x9001, then words: how many follow, the action, its own.
- * A packet is 0x9d, its kind in the low five bits of byte 1: 5 = one record right after the first 4 bytes (what the modem
- * sends by itself), 13 = the two clocks, else a whole block: 8 bytes before the data (its length in bytes 4..5).
- * Records of 32-bit words: word 0 has the length in words (bits 0..3), the kind (4..7, 1 = a message) and the high 16 bits
- * of a 19.2 MHz clock; word 1 its low 32; word 2 the message's number; then its numbers. The first list allows a message's
- * numbers, the second its number alone; the rest is counted.
+ * A packet is 0x9d, its kind in the low five bits of byte 1: 5 = one record right after the first 4 bytes (what the
+ * modem sends by itself), 13 = the two clocks, else a whole block: 8 bytes before the data (its length in bytes 4..5).
+ * Records of 32-bit words: word 0 has the length in words (bits 0..3), the kind (4..7, 1 = a message) and the high
+ * 16 bits of a 19.2 MHz clock; word 1 its low 32; word 2 the message's number; then its numbers. The first list
+ * allows a message's numbers, the second its number alone; the rest is counted.
  */
 #include "mdm.h"
 #include "mdm_diag.h"

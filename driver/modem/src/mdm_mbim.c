@@ -95,7 +95,8 @@ static void info_text(struct info *o, uint32_t at, const char *text)
     o->n += padded;
 }
 
-/* A network's name for Windows' page, and " Wifi Call" behind it while the card's calls go over Wi-Fi. MBIM's names have 20 characters: the name gives way. */
+/* A network's name for Windows' page, and " Wifi Call" behind it while the card's calls go over Wi-Fi. MBIM's names
+ * have 20 characters: the name gives way. */
 static void info_name(struct info *o, uint32_t at, const char *name, bool wifi)
 {
     static const char words[] = " Wifi Call";
@@ -1105,7 +1106,8 @@ uint32_t mdm_mbim_in(struct mdm_mbim *m, const uint8_t *f, uint32_t n, uint8_t *
         m->have = 0;
         return short_message(out, size, FUNCTION_ERROR, tid, ERR_MAX_TRANSFER);
     }
-    /* (whole in one: read where it is, so that a question answered while a command waits leaves that command's text alone) */
+    /* (whole in one: read where it is, so that a question answered while a command waits leaves that command's text
+     * alone) */
     if (total == 1)
         return n < 48 ? (m->errors++, short_message(out, size, FUNCTION_ERROR, tid, ERR_LENGTH))
                       : handle_command(m, f, n, out, size);

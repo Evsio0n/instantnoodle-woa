@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-18;
+ * see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * Configure the tertiary MI2S speaker pins and request a 3.072 MHz
  * bit clock and 48 kHz stereo port over APR. The microphone uses the
