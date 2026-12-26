@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# Layout of the C and C++ files in drivers/ and experimental/: clang-format -i FILE. The tables in .clang-format-ignore keep their own.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 120
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortEnumsOnASingleLine: true
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+AlignEscapedNewlines: Left
+BreakStringLiterals: false
+IndentCaseLabels: false
+IndentGotoLabels: false
+MaxEmptyLinesToKeep: 1
+ReflowComments: Never
+SeparateDefinitionBlocks: Always
+SortIncludes: Never
+SpaceAfterCStyleCast: false

@@ -24,7 +24,7 @@ not documented here.
 | GPU | Adreno 650 的 D3D11.1 离屏绘制与 64×64 像素回读通过 |
 | 音频 DSP（ADSP） | 在 EL2 下启动并与 Windows 驱动完成握手；扬声器播放零错误、零欠载 |
 | 传感器 DSP（SLPI） | 在 EL2 下启动，传感器会话建立；加速度与环境光有数据，屏幕随手机自动旋转（机主确认） |
-| 亮度 | 滑杆 0–100 单调变亮（GPU0 `BLCP`，见 [edk2/gpu](../edk2/gpu/README.md#brightness-gpu0blcp)；EL1 同样适用） |
+| 亮度 | 滑杆 0–100 单调变亮（GPU0 `BLCP`，见 [firmware/acpi/gpu](../firmware/acpi/gpu/README.md#brightness-gpu0blcp)；EL1 同样适用） |
 | 设备管理器 | 与同机 EL1 系统相比没有新增问题设备 |
 | Hyper-V / VBS | 见 [hyperv.md](hyperv.md) |
 
@@ -47,6 +47,6 @@ not documented here.
 - **写入分区**：2026-12-11 之前只在 RAM 启动（`fastboot boot`）验证。之后先做两轮 RAM 启动（一轮是同配置加测试看门狗的镜像，一轮是完全相同的镜像；各约 10 分钟，Hyper-V 开启，不挂调试器），再只写入开发机的 `boot_a`；写入后的首次正常开机仍在 EL2，Hyper-V 运行、两个 DSP 正常，槽位标记为启动成功。
 - **版本相依**：结果对应本机的 `TZ.XF.5.8-00274`；其他固件版本需重新验证。
 - **长期稳定性未验证**：没有做长时间开机、休眠/恢复或崩溃恢复的测试；日用使用从 2026-12-11 开始。
-- **2026-12-17 起在 EL2 下可用**：USB 主机、外接显示、蜂窝与定位，路由由固件建立（[Op8Pkg](../edk2/Op8Pkg/README.md) 的 `QHEE_EL2_HOST_STREAMS`），结果见[硬件状态](hardware.md)。
+- **2026-12-17 起在 EL2 下可用**：USB 主机、外接显示、蜂窝与定位，路由由固件建立（[Op8Pkg](../firmware/Op8Pkg/README.md) 的 `QHEE_EL2_HOST_STREAMS`），结果见[硬件状态](hardware.md)。
 - **尚未在 EL2 下验证**：CDSP。GPU 在 EL2 下使用驱动的非安全模式回退（受保护内容播放不可用）。
 - **不是可发布的固件**：本仓库不包含完整的平台 DSC/FDF 集成与板级启动封装。

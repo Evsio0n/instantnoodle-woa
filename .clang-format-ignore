@@ -1,0 +1,4 @@
+# tables taken over as they are, one row per entry
+drivers/sensors/op8slpi/src/core/registry_keys.h
+drivers/sensors/op8slpi/src/core/oem130_words.h
+drivers/sensors/op8slpi/src/core/config_manifest.h

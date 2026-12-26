@@ -1,0 +1,7 @@
+Op8Pkg/Include/Library/Sy771HandoffLib.h
+Op8Pkg/Library/Sy771HandoffLib/**
+Op8Pkg/Include/**
+Op8Pkg/Drivers/Op8El2Dxe/**
+Op8Pkg/Library/Op8Lib/**
+Op8Pkg/Library/Op8SecLib/**
+Op8Pkg/Library/Op8SecHookLib/**

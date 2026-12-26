@@ -1,6 +1,0 @@
-InstantnoodlePkg/**
-Op8Pkg/Include/**
-Op8Pkg/Drivers/Op8El2Dxe/**
-Op8Pkg/Library/Op8Lib/**
-Op8Pkg/Library/Op8SecLib/**
-Op8Pkg/Library/Op8SecHookLib/**

@@ -17,4 +17,4 @@ __pycache__/
 *.wim
 *.dmp
 *.log
-/acpi/battery/PowerTable.h
+/firmware/acpi/battery/PowerTable.h

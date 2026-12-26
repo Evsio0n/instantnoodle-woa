@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The device of Windows' second cellular interface (driver/modem/kmdf/op8other.c says why it is not the modem's child): a software
+// The device of Windows' second cellular interface (drivers/modem/op8mdm/src/windows/other.c says why it is not the modem's child): a software
 // device below the root, for which Windows loads op8mdm. It is there while this service runs. Made when the driver says that the
 // other card is ready, and only with HKLM\SOFTWARE\Op8\WifiCalling, Second = 1 (always) or 2 (this once: 0 is on the disk before
 // the device is made, so that a start after a crash is without it). SecondResult: 0 the device works, else Windows' error, or
