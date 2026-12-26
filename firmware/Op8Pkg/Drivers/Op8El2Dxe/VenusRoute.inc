@@ -1,71 +1,56 @@
 /** @file
-  VenusRoute.inc -- the video firmware's own APPS SMMU stream route at EL2 (QHEE_EL2_VENUS_FW).
-  Included at the end of StreamRoutes.c (it uses that file's helpers: QheeRead32, QheeTmpMap,
-  QheeTmpUnmapAll, QheeDeviceAttrIndex, QheeSmmuClean, from Gpu.c / Smmu.c).
+  VenusRoute.inc: the video firmware's own APPS SMMU route at EL2 (QHEE_EL2_VENUS_FW).  Included at
+  the end of StreamRoutes.c, whose SMMU helpers it uses.  The Windows half is
+  drivers/platform/op8pil/src/venus_el2.c.
 
-  Written 2026-12-15; the Windows half is drivers/platform/op8pil/src/venus_el2.c.
+  Why.  The video firmware runs at device address 0 and reaches its carveout through the SMMU.
+  Under QHEE the hypervisor sets that up when the firmware is started: it maps the carveout at
+  device address 0, writes the video wrapper's firmware windows and releases the core's reset.  At
+  EL2 nobody does, the firmware never comes up, and Windows has no hardware video decoding.
+  TrustZone still authenticates the firmware (PAS 9) at EL2; that step is never skipped or changed.
+  Linux does the same work without a hypervisor (drivers/media/platform/qcom/venus/firmware.c,
+  venus_boot_no_tz).
 
-  Why.  At EL2 qcdxkm8250 starts the video core at every boot (VED ETW trace):
-  PIL load and TZ PAS auth_and_reset(9) both succeed, then 210 ms after HFI_CTRL_INIT qcdx logs
-  "FATAL:Firmware getting out of reset failed in VedHfiReset" and gives the core up for the whole boot, so
-  D3D11 exposes one decoder profile instead of 8-11 and Chromium falls back to FFmpeg (D3DStatus 8).
-  TrustZone's PAS 9 descriptor has no bring-up hook (TZ only
-  authenticates PAS 1, 9, 12, 13, 14, 18 ...).  Under the Qualcomm hypervisor (QHEE 5.8-00274, the phone's
-  hyp_a) the trapped auth_and_reset then runs QHEE's PAS 9 object (0x80095D78): video_mem_assign 0x8004F848
-  maps every loadable firmware segment into VMID 14's stage 2 at its ELF p_paddr (0-based) -> carveout
-  address, and video_bring_up 0x8004FD40 writes the video wrapper's firmware / CPA / non-pixel windows
-  starting at 0 and releases the core's reset (0x0AAC1000 = 0).  So the firmware runs at device address 0
-  and reaches its carveout through the SMMU.  QHEE's recorded table (QheeEl2SmmuPrepare, SMMUE0) has two
-  entries in the video SID block: SMR 113 0x84002102 (SID 0x2102 mask 0x400) on QHEE's bank 83 and SMR 112
-  0x84002122 on bank 82.  The phone's device tree names every other video stream (qcom,vidc@aa00000:
-  venus_ns 0x2100, venus_sec_bitstream 0x2101/0x404, venus_sec_pixel 0x2103, venus_sec_non_pixel 0x2104,
-  all with mask 0x400) and the CVP block from 0x2120 (cvp_hlos 0x2120, 0x2123, 0x2124), so 0x2102 is the
-  video firmware's own stream and 0x2122 the CVP firmware's.  QheeEl2SmmuHandoff drops both at EBS, and
-  at EL2 an unmatched stream faults (sCR0.USFCFG set; read on the phone: sCR0 0x00200402).
-  Linux at EL2 without a hypervisor does the same for the video firmware (drivers/media/platform/qcom/
-  venus/firmware.c venus_boot_no_tz: iommu_map(VENUS_FW_START_ADDR 0 -> mem_phys, size, READ | WRITE |
-  PRIV), then venus_reset_cpu writes the same windows and releases the reset).
+  Which stream.  QHEE's recorded table (QheeEl2SmmuPrepare) has two entries in the video block:
+  0x84002102 (SID 0x2102, mask 0x400) and 0x84002122.  The phone's device tree names every other
+  video stream (qcom,vidc@aa00000: 0x2100, 0x2101, 0x2103, 0x2104) and the CVP block from 0x2120,
+  so 0x2102 is the video firmware's and 0x2122 the CVP firmware's.  The handoff drops both, and an
+  unmatched stream faults.
 
-  What this file does (EL2 only), the SMMU half of QHEE's video bring-up; the wrapper writes and the
-  reset release stay in Windows (op8pil, after TZ's auth_and_reset returned 0; TZ
-  authentication is never skipped or changed):
-    QheeEl2VenusPrepare (driver entry): two 4 KB pages of EfiReservedMemoryType below 64 GB (TCR2.PASIZE
-      36 bits), a level-2 table and a level-3 table of an AArch64 4 KB-granule stage-1 translation:
-      device addresses [0, VIDEO size) -> [OP8_LAYOUT_VIDEO_BASE, OP8_LAYOUT_VIDEO_END) (the board DT's
-      pil_video_mem, 0x8E800000..0x8ED00000, the carveout op8pil loads PAS 9 into), 2 MB
-      blocks where possible, 4 KB pages for the rest.  Descriptor attributes as Linux io-pgtable-arm gives
-      READ | WRITE | PRIV without IOMMU_CACHE: AttrIndx 0 (MAIR0 attr0 0x44, Normal non-cacheable), SH
-      outer shareable, AP 00 (read/write, privileged), AF, nG, executable.  Everything else in the 1 GB
-      input range is invalid (translation fault).  Tables cleaned to the point of coherency (the walk is
-      non-cacheable: TCR IRGN0 / ORGN0 0).
-    QheeEl2VenusRoute (EbsLast, right after QheeEl2StreamRoutes, before QHE2 is published):
-      1. the candidate: QHEE's recorded entries whose whole match set, ignoring the TBU alias bit 0x400,
-         lies in the video block 0x2100..0x211F, with S2CR TYPE translate.  Exactly one is expected
-         (0x84002102); anything else refuses the step.
-      2. it must not overlap any valid SMR (sCR0.SMCFCFG: two matches are a conflict fault).
-      3. a bank from 61 down to 57 that is unused (GR1 CBAR 0x00020000 at EL2) and named by no valid S2CR
-         (StreamRoutes.c's test; its DSP bank takes 61 first), below qcsmmu8250's 64.
-      4. an SMR slot: the highest invalid one from min(NUMSMRG, 128) - 2 down to 64 (StreamRoutes.c's
-         rule; qcsmmu8250 imports only SMRs below 128).
-      5. the bank: SCTLR 0 while it is written; GR1 CBA2R VA64; GR1 CBAR 0x0001F000 (stage 1 translate /
-         stage 2 bypass, VMID 0, as UEFI's bank 4 and StreamRoutes.c); ACTLR 0; TCR2 0x00038011 (PASIZE 36
-         bits, 16-bit ASID, SEP 7); TTBR0 = level-2 table | ASID (0xF000 | bank) << 48; TTBR1 0; TCR
-         T0SZ 34 (walk starts at level 2), EPD1, TG0 4 KB, TG1 4 KB; MAIR0 0x44, MAIR1 0; TLBIVMID 0 and
-         sync (bounded); FSR / FAR / FSYNR cleared; SCTLR last = M | CFRE (context faults abort the
-         master and are recorded; CFIE 0, so no interrupt nobody in Windows owns).
-      6. S2CR = TYPE translate | PRIVCFG privileged (bits 25:24 = 3: the firmware's accesses are
-         privileged, matching AP 00) | bank, then the SMR (QHEE's value) last; the slot joins the EBS
-         record's kept bitmap and count, as StreamRoutes.c does, so QHE2 lists it.
-         2026-12-16: the first version wrote 2 here, which is UNPRIVILEGED (SMMUv2 S2CR.PRIVCFG:
-         0 default, 1 DIPAN, 2 unprivileged, 3 privileged; Linux arm-smmu.h enum arm_smmu_s2cr_privcfg), so with
-         AP 00 every firmware access was a permission fault: op8pil t5 read bank 60 FSR 0x408 (PF), FAR 0x4,
-         FSYNR0 0x2 (level 2, read) 5 s after the release, and the system hung.
-    Record: the 'DSPS' record's last six words (StreamRoutes.c leaves 122..127 unwritten):
-      [122] 'VEN1'  [123] decision [7:0] | candidates [15:8] | SCTLR readback [31:16]
-      [124] slot [23:16] | bank [15:8] | TLB sync done [0]  [125] level-2 table PA low  [126] SMR readback  [127] S2CR readback
-      decisions: 0 entered; 1 no tables (prepare failed or EL1); 2 no QHEE table; 3 SMMU ID registers
-      refused; 4 not exactly one candidate; 5 the candidate overlaps a valid SMR; 6 no free bank; 7 GR1 or
-      bank page not mapped; 8 no free slot; 9 routed; 10 SMR did not read back valid.
+  This file does the SMMU half; op8pil writes the wrapper windows and releases the reset, after TZ
+  accepted the firmware.
+
+  QheeEl2VenusPrepare (entry point, EL2): two 4 KB pages of EfiReservedMemoryType below 64 GB
+  (TCR2.PASIZE is 36 bits), a level-2 and a level-3 table of an AArch64 stage-1 translation with 4
+  KB granule: device addresses [0, video size) -> [OP8_LAYOUT_VIDEO_BASE, OP8_LAYOUT_VIDEO_END),
+  the carveout op8pil loads PAS 9 into, in 2 MB blocks where possible and 4 KB pages for the rest.
+  Attributes as Linux io-pgtable-arm gives them for READ | WRITE | PRIV without IOMMU_CACHE:
+  AttrIndx 0 (Normal non-cacheable), outer shareable, AP 00 (read and write, privileged), AF, nG,
+  executable.  Everything else in the 1 GB input range is invalid.  The tables are cleaned to the
+  point of coherency, because the walk is non-cacheable (TCR IRGN0 / ORGN0 0).
+
+  QheeEl2VenusRoute (EbsLast, right after QheeEl2StreamRoutes):
+    1. The candidate: QHEE's recorded entries whose whole match set, without the TBU alias bit 0x400, lies in
+       0x2100..0x211F and whose S2CR is TYPE translate.  Exactly one is expected; anything else refuses the step.
+    2. It must not overlap a valid SMR (sCR0.SMCFCFG: two matches are a conflict fault).
+    3. A bank from 61 down to 57 that is unused (GR1 CBAR 0x00020000 at EL2) and named by no valid S2CR.
+    4. An SMR slot: the highest invalid one from min(NUMSMRG, 128) - 2 down to 64 (StreamRoutes.c says why).
+    5. The bank: SCTLR 0 while it is written; GR1 CBA2R VA64; GR1 CBAR 0x0001F000 (stage 1 translate / stage 2
+       bypass, VMID 0); ACTLR 0; TCR2 0x00038011 (PASIZE 36 bits, 16-bit ASID, SEP 7); TTBR0 = level-2 table |
+       ASID (0xF000 | bank) << 48; TTBR1 0; TCR T0SZ 34 (the walk starts at level 2), EPD1, TG0 4 KB, TG1 4 KB;
+       MAIR0 0x44, MAIR1 0; TLBIVMID 0 and a bounded sync; FSR / FAR / FSYNR cleared; SCTLR last = M | CFRE (a
+       fault aborts the master and is recorded; CFIE 0, because nobody in Windows owns the interrupt).
+    6. S2CR = TYPE translate | PRIVCFG 3 | bank, then the SMR (QHEE's value) last.  PRIVCFG 3 is "privileged"
+       (Linux arm-smmu.h, enum arm_smmu_s2cr_privcfg); with 2, "unprivileged", every access is a permission
+       fault because of AP 00.  The slot joins the ExitBootServices record's kept bitmap and count.
+
+  Record: the last six words of 'DSPS' (StreamRoutes.c):
+    [122] 'VEN1'  [123] decision [7:0] | candidates [15:8] | SCTLR read back [31:16]
+    [124] slot [23:16] | bank [15:8] | TLB sync done [0]  [125] level-2 table address low
+    [126] SMR read back  [127] S2CR read back
+    decisions: 0 entered; 1 no tables (prepare failed or EL1); 2 no QHEE table; 3 SMMU ID registers refused;
+    4 not exactly one candidate; 5 the candidate overlaps a valid SMR; 6 no free bank; 7 GR1 or bank page not
+    mapped; 8 no free slot; 9 routed; 10 the SMR did not read back valid.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/

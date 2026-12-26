@@ -1,12 +1,9 @@
 /** @file
-  Op8SecHookLib, the part DXE users of ArmMmuLib link too: the progress word
-  and the raw records (see Op8SecHookLib.inf for why this file stands alone).
+  Op8SecHookLib, the part DXE users of ArmMmuLib link too: the progress word and the raw records
+  (see Op8SecHookLib.inf for why this file stands alone).
 
-  Moved here 2026-12-11 (開發記錄) from:
-    SecPlatformHookTrace   Sec.c QheeTrace, MemoryInitPei.c QTRACE,
-                           ArmMmuLibCore.c QMMUTRACE (the same three stores)
-    SecPlatformHookRecord  the plain stores in MemoryInitPei.c
-                           ValidateMemoryMap and in ArmMmuLibCore.c
+    SecPlatformHookTrace   the progress word of Sec.c, MemoryInitPei.c and ArmMmuLibCore.c
+    SecPlatformHookRecord  values from MemoryInitPei.c ValidateMemoryMap and from ArmMmuLibCore.c
                            ArmConfigureMmu / UpdateRegionMappingRecursive
 
   SPDX-License-Identifier: BSD-2-Clause-Patent

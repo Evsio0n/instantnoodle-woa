@@ -47,11 +47,8 @@
 #endif
 
 //
-// Constants for THIS hyp image (OnePlus 8 / SM8250, TZ.XF.5.8-00274, dumped
-// 2026-12-08, sha256 fbc289eea4105131...).  Derived with
-// work/qhee-el2/tools/hyp_qhee_extract.py and the IDA dump in
-// work/qhee-el2/out/op8-274-full.  They differ by -0x1000 from the
-// 5.8.1-00061 image; do not reuse them for another hyp build.
+// Constants for this hypervisor image only (OnePlus 8 / SM8250, TZ.XF.5.8-00274, sha256
+// fbc289eea4105131...).  The 5.8.1-00061 image differs; do not reuse them for another one.
 //
 #define QHEE_SYSCALL_PAGE    0x80094000ULL   // page holding the 45-entry dispatch table
 #define QHEE_ENTRY_ADDR      (QHEE_SYSCALL_PAGE + 0x250ULL)  // id 0x02000601 entry
@@ -60,11 +57,9 @@
 #define QHEE_FAULT_SLOT      (QHEE_SYSCALL_PAGE + 0xA80ULL)  // any address in the page
 
 //
-// Fixed DRAM addresses for the MP blob and its DTB.  These must be ordinary
-// HLOS RAM (the AC core resolves the blob's PA through the HLOS stage-2) and
-// reachable with the MMU off.  0xB2C00000 is above every carved-out region in
-// MemoryMapLib.c and is the address the DXE probe's AllocatePages consistently
-// returned, so it is known to work with the notify call.
+// Fixed DRAM addresses for the MP blob and its DTB.  These must be ordinary HLOS RAM (the
+// hypervisor resolves the blob's address through the HLOS stage 2) and reachable with the MMU off.
+// 0xB2C00000 is above every carved-out region in MemoryMapLib.c.
 //
 #define QHEE_MP_BLOB         0xB2C00000ULL
 #define QHEE_MP_DTB          0xB2C01000ULL
@@ -429,11 +424,11 @@ QheeBuildBlob (
 }
 
 /**
-  Copies the stage-1 payload into QHEE's syscall slot, patches its two literals
-  and points the 0x02000601 handler at it.
+  Copies the stage-1 payload into QHEE's syscall slot, patches its literals and points the
+  0x02000601 handler at it.
 
-  The payload slot is inside the page the paired STP just unprotected, so this
-  is only reachable after mem-protect + STP.
+  The payload slot is inside the page the paired STP just unprotected, so this is only reachable
+  after mem-protect + STP.
 **/
 STATIC
 VOID
@@ -457,10 +452,8 @@ QheeInstallPayload (
   }
 
   //
-  // Patch the three literals the assembly loads.  They are the last 24 bytes
-  // of the blob, in this order: {stack top, stage-2 address, progress word
-  // address}.  (Patching past the end of the blob is what made the payload
-  // store to address 0 and crash.)
+  // Patch the three literals the assembly loads.  They are the last 24 bytes of the blob, in this
+  // order: {stack top, stage-2 address, progress word address}.
   //
   Index = Size - 24;
   QheeW64 (QHEE_PAYLOAD_SLOT + Index, (UINT64)(UINTN)_ModuleEntryPoint);   // v98: own EL2 page tables
@@ -476,13 +469,13 @@ QheeInstallPayload (
 }
 
 /**
-  Stage 2 (v93 path): entered at EL2 with QHEE's page tables still live and the
-  block covering this code patched executable.  Resets the EL2 state QHEE left
-  behind, then re-enters the firmware entry point.
+  Stage 2: entered at EL2 with QHEE's page tables still live and the block covering this code
+  patched executable.  Resets the EL2 state QHEE left behind, then re-enters the firmware entry
+  point.
 
-  HCR_EL2 becomes RW only: no stage-2, no trap routing, no TGE.  SCTLR_EL2 keeps
-  its RES1 bits and drops WXN.  Everything here runs with the MMU ON, so only
-  registers and the code's own page are touched.
+  HCR_EL2 becomes RW only: no stage-2, no trap routing, no TGE.  SCTLR_EL2 keeps its RES1 bits and
+  drops WXN.  Everything here runs with the MMU ON, so only registers and the code's own page are
+  touched.
 **/
 VOID
 QheeEl2Setup (
@@ -534,15 +527,12 @@ QheeEl2Setup (
 **/
 
 /**
-  Probes the PSCI MEM_PROTECT situation from EL1, while QHEE is still running and
-  HCR_EL2.TSC makes every SMC trap to it.
+  Probes PSCI MEM_PROTECT from EL1, while QHEE is still running and HCR_EL2.TSC makes every SMC
+  trap to it.  Compared with the same calls at EL2 (Op8El2Dxe PsciProbe.c) this shows whether an
+  answer is TZ's own or comes from QHEE's PSCI layer.
 
-  hvaa64 sends these same calls from EL2 and gets NOT_SUPPORTED for MEM_PROTECT.
-  This tells us whether the answer is TZ's own limitation or a consequence of the
-  EL2 takeover removing QHEE's PSCI layer.
-
-  Records to 0xC0001BE0 and then lets the APSS watchdog bite so the record can be
-  read from a 900E dump.
+  Records to 0xC0001BE0 and then lets the APSS watchdog bite, so that the record can be read from a
+  900E dump.
 **/
 VOID
 QheeEl1PsciProbe (
@@ -572,7 +562,7 @@ QheeEl1PsciProbe (
   QheeSmc (0x8400000AULL, 0xC4000014ULL, 0, 0, 0);         // FEATURES(MEM_PROTECT_CHECK_RANGE)
   Rec[3] = (UINT32)mQheeResult[0];
 
-  QheeSmc (0x84000013ULL, 1, 0, 0, 0);                     // MEM_PROTECT(1)   as hvaa64 sends it
+  QheeSmc (0x84000013ULL, 1, 0, 0, 0);                     // MEM_PROTECT(1), as Windows' hypervisor sends it
   Rec[4] = (UINT32)mQheeResult[0];
 
   QheeSmc (0x84000013ULL, 0, 0, 0, 0);                     // MEM_PROTECT(0)   leave nothing asked for
@@ -657,8 +647,8 @@ QheeEl2Handoff (
   QheeFlush (QHEE_SYSCALL_PAGE, 0x1000);
   QheeMark (7);
 
-  // Step 6: dispatch at EL2.  On success this does not return: stage 1 turns
-  // EL2 off-ish and stage 2 re-enters the firmware at EL2.
+  // Step 6: dispatch at EL2.  On success this does not return: stage 1 runs at EL2 and stage 2
+  // re-enters the firmware there.
   QheeSmc (HYP_TRIGGER_SMC, 1, 1, 0, 0);
   QheeMark (13);  // trigger returned: QHEE did not take the payload
 

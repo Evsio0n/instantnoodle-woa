@@ -68,7 +68,7 @@ INF Platforms/OnePlus/Op8Pkg/Drivers/Op8El2Dxe/Op8El2Dxe.inf
 
 | 开关 | 作用 |
 | --- | --- |
-| `QHEE_EL2_PSCI_PROBE` | SEC 阶段的 EL1 PSCI 探针，结果写入记录并等看门狗咬 |
+| `QHEE_EL2_PSCI_PROBE` | EBS 时向 TZ 发送 PSCI 查询并记录回答（仅测试） |
 | `QHEE_EL2_USB_PROBE` | EBS 前后的 USB30/PHY 状态与核心软复位测试 |
 | `QHEE_EL2_USB_SID0_ROUTE` | EBS 最后重建 USB（SID 0）的 SMMU 路由，供 USB 核心调试使用 |
 | `QHEE_EL2_DSP_STREAMS` | 由 `Op8DtStreams.h` 重建 OS 端 stream 路由（音频、FastRPC） |

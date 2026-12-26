@@ -1,21 +1,7 @@
 /** @file
   Pon.c: PM8150 PON SOFT_RB_SPARE = bootloader at ExitBootServices
-  (QHEE_EL2_PON_BOOTLOADER, 'PONB'), and the SPMI/PON helpers it and
-  QheeEl2ArmDload (Dload.c) use.
-
-  Moved verbatim from Mu_Basecore MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
-  (開發記錄, 重構計畫, 2026-12-11) with its
-  comments, which follow unchanged (they still say "Dispatcher.c",
-  "CoreDispatcher", "DxeMain.c" and "stays 0 here; build-desktop.py ... sets
-  it in its staged copy" where they did).  What the move changed:
-    - The QHEE_EL2_* default that stood here ("#ifndef ... #define ... 0")
-      is in Op8El2Config.h; build-desktop.py gives the switch to the
-      staged Op8El2Dxe compile (build-op8el2.sh -D), no longer to
-      Dispatcher.c.  The #error checks kept their place and text.
-    - QheeEl2PonBootloader is called from Op8El2Dxe.c's EbsLast callback in
-      its old place in the chain.  It and QheeSpinUs, QheePonReg,
-      QheePonChannel (Dload.c uses them) are no longer STATIC.  The record
-      address uses OP8_REC_PONB_BASE (same value).
+  (QHEE_EL2_PON_BOOTLOADER, 'PONB'), and the SPMI/PON helpers that Dload.c uses
+  too.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -27,34 +13,17 @@
 #include <Op8Records.h>
 #include "Op8El2Internal.h"
 
+// Make the next reset stop in fastboot instead of booting the installed system:
+// write PM8150 PON SOFT_RB_SPARE (SID 0, 0x88F) [7:1] = 2 "bootloader" (value 4,
+// mask 0xfe).  Useful when testing: a failed EL2 boot then waits in fastboot.
 //
-// el2k6 (2026-12-10, RAM test only): read the Hyper-V state after its reset.
-// el2k..el2k5 showed download mode cannot catch that reset: hvaa64 calls PSCI
-// SYSTEM_RESET itself from EL2 (its reset routine, RVA 0x229AD8), and TZ
-// treats that as a clean reboot.  But PS_HOLD is a warm reset, so DRAM keeps
-// its contents, and hvaa64's KeRaiseSystemError (RVA 0x206AF0) leaves the
-// code and four parameters in its .data (image + 0xBB060..0xBB088).  So:
-// at ExitBootServices write PM8150 PON SOFT_RB_SPARE (SID 0, 0x88F) [7:1] = 2
-// "bootloader" (value 4, mask 0xfe, as the firmware's ReturnFastboot and
-// op8pon Mode 9), so the reset stops in stock fastboot instead of booting the
-// daily system over that memory; el2-run.py then RAM-boots the v205 residue
-// reader (forces a 900E from SEC at once) and reads DRAM over Sahara.
-// QHEE_EL2_PON_BOOTLOADER stays 0 here; build-desktop.py --el2-pon-bootloader
-// (RAM variants only) sets it in its staged copy.  Record at 0xC0001BF8: u32
-// 'PONB', u8 register before, u8 value written, u8 result (1 written and
-// read back, 0x80 no apps channel, 0x81 read failed, 0x82 write failed).
+// It does not keep memory for later reading.  TZ's PSCI SYSTEM_RESET cycles the
+// power rails whatever PS_HOLD reset type is set (PON_REASON1 reads hard reset),
+// and nothing written before the reset is intact afterwards.
 //
-// Result (啟動工具 #2115 and #2116, el2k6-pm, 開發記錄): the write works
-// (before 0x00, written 0x04, result 1) and the Hyper-V reset does stop in
-// stock fastboot, 43 s after the RAM boot.  But the first line above is wrong:
-// DRAM does not keep its contents.  PMIC_PON reads PON_REASON1 = hard reset,
-// POFF_REASON1 = PS_HOLD: TZ's PSCI SYSTEM_RESET power-cycles the rails, the
-// PS_HOLD type this code saw as warm is not what TZ uses.  In 8 GiB read back
-// nothing written before the reset was intact (this record's own tag lost
-// bits).  That is also why el2k..el2k5 lost the download-mode cookie.  So this
-// flag only serves to stop a failed EL2 boot in fastboot; it reads no state.
-//
-// (the QHEE_EL2_PON_BOOTLOADER default is in Op8El2Config.h)
+// Record at 0xC0001BF8: u32 'PONB', u8 register before, u8 value written, u8
+// result (1 written and read back, 0x80 no apps channel, 0x81 read failed, 0x82
+// write failed).
 
  #if QHEE_EL2_ARM_DLOAD || QHEE_EL2_PON_BOOTLOADER
 VOID
@@ -99,7 +68,7 @@ QheeSpmiDone (
   return FALSE;
 }
 
-// PM8150 SID 0 PON register: read, or write and read back (ReturnFastboot.c pon_reg)
+// PM8150 SID 0 PON register: read, or write and read back
 BOOLEAN
 QheePonReg (
   IN     INT32    Ch,
@@ -134,7 +103,7 @@ QheePonReg (
   return TRUE;
 }
 
-// the apps-owned arbiter channel of PM8150 PON (SID 0 peripheral 8), -1 if none
+// The arbiter channel of PM8150 PON (SID 0 peripheral 8) that the apps processor owns, -1 if none
 INT32
 QheePonChannel (
   VOID

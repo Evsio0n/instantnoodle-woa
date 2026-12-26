@@ -1,14 +1,10 @@
 ## @file
 #  Op8SecHookLib: the OnePlus 8 SecPlatformHookLib instance
-#  (SiliciumPkg/Include/Library/SecPlatformHookLib.h; 重構計畫,
-#  開發記錄, 2026-12-11).
+#  (SiliciumPkg/Include/Library/SecPlatformHookLib.h).
 #
-#  The SEC progress words, marker rows, record clear, previous-boot copy, the
-#  probe watchdog, the DXE heap invalidate, the EL2 vector table and the
-#  exception records that used to be written straight from SiliciumPkg Sec.c,
-#  ArchSec.c and Exception.S, MemoryInitPeiLib, QcomPkg PlatformPeiLib,
-#  EmbeddedPkg PrePiLib and UefiCpuPkg ArmMmuLib.  Addresses come from
-#  Include/Op8Records.h.
+#  It has the SEC progress words, marker rows, record clear, previous-boot
+#  copy, probe watchdog, DXE heap invalidate, EL2 vector table and exception
+#  records.  Addresses come from Include/Op8Records.h.
 #
 #  Why three source files: ArmMmuLib calls SecPlatformHookTrace and
 #  SecPlatformHookRecord, and ArmMmuLib is also linked into DXE drivers

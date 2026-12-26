@@ -1,6 +1,6 @@
 /** @file
-  Op8Lib: SMC, EL check, fixed DRAM record writes, range zeroing for the
-  OnePlus 8 EL2 code (重構計畫, 2026-12-11).  See Include/Library/Op8Lib.h.
+  Op8Lib: SMC, EL check, fixed DRAM record writes, range zeroing for the OnePlus 8 EL2 code.  See
+  Include/Library/Op8Lib.h.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/

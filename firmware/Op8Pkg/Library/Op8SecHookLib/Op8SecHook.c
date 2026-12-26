@@ -1,13 +1,8 @@
 /** @file
-  Op8SecHookLib, the SEC-only part: what SiliciumPkg Sec.c and ArchSec.c,
-  QcomPkg PlatformPei.c and EmbeddedPkg PrePiLib.c did for the OnePlus 8 EL2
-  takeover, moved here unchanged (2026-12-11, 開發記錄,
-  重構計畫).  Each hook names the place it came from; the code
-  and its comments are as they were there, with the literal addresses
-  replaced by their Include/Op8Records.h names.
-
-  The markers themselves (QheeMarkAuto, QheeMarkStageRow, QheeForceDump) are
-  in the OnePlus 8 PlatformSecLib (QheeEl2.c), which the SEC module links.
+  Op8SecHookLib, the part only SEC uses: the OnePlus 8 side of the hooks in SiliciumPkg
+  Include/Library/SecPlatformHookLib.h.  Each hook names its caller.  The addresses are in
+  Include/Op8Records.h; the markers themselves (QheeMarkAuto, QheeMarkStageRow, QheeForceDump) are
+  in the OnePlus 8 PlatformSecLib (Op8SecLib QheeEl2.c), which the SEC module links.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -20,9 +15,7 @@
 #include "Op8SecHookInternal.h"
 
 //
-// Moved from Sec.c (with the four prototypes below):
-//
-// On-screen / DRAM progress markers exported by PlatformSecLib.
+// On-screen and DRAM progress markers, exported by PlatformSecLib.
 //
 VOID
 QheeMarkStage (
@@ -46,7 +39,7 @@ QheeForceDump (
   );
 
 //
-// AArch64/Op8SecEl2Vectors.S (moved from SiliciumPkg Exception.S).
+// AArch64/Op8SecEl2Vectors.S
 //
 extern CONST UINT8 SecEl2VectorTable[];
 
@@ -60,24 +53,22 @@ SecPlatformHookEntry (
   )
 {
   //
-  // Taken-over-boot marker: proves the firmware entry point was reached after
-  // the EL1 -> EL2 handoff (probe/qheeprobe images only).  Ordinary DRAM.
+  // Taken-over-boot marker: proves that the firmware entry point was reached after the EL1 -> EL2
+  // handoff (probe builds only).  Ordinary DRAM.
   //
   *(volatile UINT64 *)(UINTN)OP8_WORD_SEC_ENTRY = OP8_WORD_SEC_ENTRY_VALUE;
 
   //
-  // Boot-epoch marker.  DRAM survives a reset, so every progress word can be
-  // stale from a previous boot.  This word is written first thing on entry; if
-  // it reads back as the magic, the other markers are from THIS boot.
+  // Boot-epoch marker.  DRAM survives a reset, so every progress word can be stale from a previous
+  // boot. This word is written first thing on entry; if it reads back as the magic, the other
+  // markers are from this boot.
   //
-  //
-  // v204: before the clear below, keep the PREVIOUS boot's DXE dispatch record
-  // (0xC0000700: ordinal, name, watchdog readback; 0xC0000900: DxeMain row 6).
-  // A silent hang leaves the hung driver there, and this boot's 900E dump
-  // (TRACE.BIN covers 0xC0000000-0xC0002000) then carries it at 0xC0001E00 /
-  // 0xC0001F00, with the previous epoch word at 0xC0001DF0 and 0xC0B1E5 at
-  // 0xC0001DF8.  First (EL1) pass only: the EL2 pass would copy this boot's
-  // own zeros.  MMU and D-cache are off here, so these are plain DRAM accesses.
+  // Before the clear below, keep the previous boot's DXE record (0xC0000700: ordinal, name,
+  // watchdog read back; 0xC0000900: DxeMain row 6).  A silent hang leaves the hung driver there,
+  // and this boot's 900E dump then carries it at 0xC0001E00 / 0xC0001F00, with the previous epoch
+  // word at 0xC0001DF0 and 0xC0B1E5 at 0xC0001DF8.  First (EL1) pass only: the EL2 pass would copy
+  // this boot's own zeros.  The MMU and the data cache are off here, so these are plain DRAM
+  // accesses.
   //
   {
     UINT64  PrevEl;
@@ -96,18 +87,16 @@ SecPlatformHookEntry (
       __asm__ volatile ("dsb sy" ::: "memory");
     } else if (FALSE && (PrevEl == 0x8)) {
       //
-      // v205 residue reader: on the EL2 pass dump at once (proven EL2 path),
-      // so the 900E carries the copy made on the EL1 pass.  This image never
-      // reaches DXE.  v206: disabled with FALSE; drop the FALSE to rebuild the
-      // reader (it was qhee-v205-residue-reader.img).
+      // Residue reader for tests: dump at once on the EL2 pass, so that the 900E carries the copy
+      // made on the EL1 pass.  Off (FALSE), because a boot with it never reaches DXE.
       //
       QheeForceDump (0xECULL);
     }
   }
 
   //
-  // Clear every record area first.  DRAM survives a reset, and stale values from
-  // a previous boot repeatedly produced misleading conclusions.
+  // Clear every record area first.  DRAM survives a reset, and stale values from a previous boot
+  // look like results of this one.
   //
   {
     UINTN  Clr;
@@ -169,8 +158,7 @@ SecPlatformHookExceptionVectors (
 }
 
 /**
-  Sec.c SecMain, the block after QheeTrace (0x10) (now SecPlatformHookTrace)
-  and before PlatformInitialize.
+  Sec.c SecMain, after its first progress word and before PlatformInitialize.
 **/
 VOID
 EFIAPI
@@ -239,11 +227,8 @@ SecPlatformHookCheckpoint (
 
     case SEC_HOOK_GROUP_PLATFORM_PEIM:
       //
-      // Moved from QcomPkg PlatformPei.c:
-      //
-      // Progress marker exported by the SEC module (PlatformSecLib).  Row 4 is the
-      // PlatformPeim row: 0 = entry, 1 = BuildFvHob, 2 = GetXblHobAddresses,
-      // 3 = BuildXblHobs.
+      // QcomPkg PlatformPei.c, PlatformPeim: 0 = entry, 1 = BuildFvHob, 2 = GetXblHobAddresses, 3 =
+      // BuildXblHobs.
       //
 #if QHEE_PROBE_MARKS
       QheeMarkStageRow (4, Step);
@@ -252,9 +237,7 @@ SecPlatformHookCheckpoint (
 
     case SEC_HOOK_GROUP_DXE_LOAD:
       //
-      // Moved from EmbeddedPkg PrePiLib.c:
-      //
-      // Progress markers exported by the SEC module: row 5 tracks DXE Core loading.
+      // EmbeddedPkg PrePiLib.c: row 5 tracks DXE Core loading.
       //
 #if QHEE_PROBE_MARKS
       QheeMarkStageRow (5, Step);

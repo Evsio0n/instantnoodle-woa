@@ -1,11 +1,9 @@
 /** @file
-  Op8Hob.h: GUID HOB for SEC -> DXE data (重構計畫, 2026-12-11).
+  Op8Hob.h: GUID HOB for SEC -> DXE data.
 
-  Defined only: nothing builds or reads this HOB yet.  The plan's Op8SecLib
-  constructor (step 7, RAM wipe phase 2) will build it before DxeCore loads;
-  Op8El2Dxe will read it with GetFirstGuidHob (&gOp8HobGuid).  The HOB only
-  carries data between SEC and DXE; after-the-fact records stay at the fixed
-  addresses in Op8Records.h (a 900E read has no HOB list to look in).
+  Defined only: nothing builds or reads this HOB yet.  It is meant for data that SEC finds out and
+  Op8El2Dxe needs.  Records that are read after a crash stay at the fixed addresses in
+  Op8Records.h, because a 900E read has no HOB list to look in.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/

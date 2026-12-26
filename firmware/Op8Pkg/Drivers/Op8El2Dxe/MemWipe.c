@@ -1,83 +1,55 @@
 /** @file
-  MemWipe.c: the RAM wipe that goes with SIP SCM 6/8 (重構計畫,
-  step 6; 開發記錄, 2026-12-11).
+  MemWipe.c: the RAM wipe that goes with SIP SCM 6/8 ('WIPE').
 
-  Why.  SCM 6/8 (MemProtect.c) turns on TZ's PSCI MEM_PROTECT, which stock
-  Hyper-V (hvaa64) needs (開發記錄).  MEM_PROTECT is a
-  promise to the OS: once it called MEM_PROTECT(1), TZ keeps PMIC 0x6009
-  bit 7 set until a clean PSCI SYSTEM_RESET / SYSTEM_OFF, and if a boot finds
-  the bit still set, the last OS did not end cleanly and its memory may
-  still be in DRAM; the firmware must clear that memory before anything else
-  can read it.  SCM 6/8 reports the bit in x1 (TZ analysis, 12-11).  This is
-  the edk2 TCG MOR pattern (SecurityPkg Tcg/MemoryOverwriteControl/TcgMor.c:
-  DXE only reads and confirms the request, the platform does the clearing):
-  the request is x1 == 1, the clearing is this file.  So the handshake
-  (QHEE_EL2_MEMPROTECT_SCM) always includes this check; enabling
-  MEM_PROTECT without honouring it would break the promise.
-  QHEE_EL2_MEMWIPE_FORCE (test only) wipes whatever x1 says, to measure the
-  wipe itself.
+  Why.  SCM 6/8 (MemProtect.c) turns on TZ's PSCI MEM_PROTECT, which Windows'
+  hypervisor needs.  MEM_PROTECT is a promise to the OS: once it called
+  MEM_PROTECT(1), TZ keeps PMIC 0x6009 bit 7 set until a clean PSCI SYSTEM_RESET
+  or SYSTEM_OFF.  If a boot finds the bit still set, the last OS did not end
+  cleanly and its memory may still be in DRAM, and the firmware must clear it
+  before anything else can read it.  SCM 6/8 reports the bit in x1; x1 == 1 asks
+  for the wipe.  Turning MEM_PROTECT on without honouring this would break the
+  promise, so QHEE_EL2_MEMPROTECT_SCM always includes it.
+  QHEE_EL2_MEMWIPE_FORCE (test only) wipes whatever x1 says.
 
-  When.  Op8El2Dxe.c calls it from its DriverDone callback when
-  RamManagerDxe returns, right after SCM 6/8, at EL2 only, once.
-  RamManagerDxe adds the rest of DRAM (outside the DXE heap region of
-  MemoryMapLib.c) to the memory map, so this is the first moment all free
-  RAM is EfiConventionalMemory.  Not covered: pages DXE allocated before this
-  point (APRIORI drivers' data, from the DXE heap region); the plan's phase 2
-  (an Op8SecLib wipe of the PHIT free range before DxeCore loads) is for that.
+  When.  From DriverDone when RamManagerDxe returns, right after SCM 6/8, at EL2
+  only and once.  RamManagerDxe adds the rest of DRAM to the memory map, so this
+  is the first moment all free RAM is EfiConventionalMemory.  Not covered: pages
+  DXE allocated before this point (the data of the APRIORI drivers).
 
   What.  Every EfiConventionalMemory descriptor of GetMemoryMap, zeroed with
-  Op8ZeroRange (DC ZVA when the MMU and caches are on, STP otherwise).  Free
-  memory has no owner, and DxeCore gives a page out zeroed or not as it
-  likes, so zeroing it changes nothing for a correct driver.  Never anything
-  else: BS/RT code and data, ACPI, reserved, MMIO stay as they are.  The whole
-  walk runs at TPL_NOTIFY: no event notification can allocate or free pages
-  while the map is in use (timer interrupts still run; their handlers do not
-  allocate).  Before zeroing a 2 MiB chunk its first page is translated with
-  AT S1E2W: if that does not give Normal memory (unmapped, or Device, where
-  DC ZVA faults) the chunk is left and counted ([27..28]) instead of taking
-  an abort with no watchdog armed yet.
+  Op8ZeroRange (DC ZVA when the MMU and caches are on, STP otherwise).  Never
+  anything else: BS/RT code and data, ACPI, reserved and MMIO stay as they are.
+  The whole walk runs at TPL_NOTIFY, so no event notification can allocate or
+  free pages while the map is in use.  Before a 2 MiB chunk is zeroed its first
+  page is translated with AT S1E2W: if that does not give Normal memory
+  (unmapped, or Device, where DC ZVA faults), the chunk is left and counted
+  ([27..28]), because an abort here would have no watchdog behind it.
 
-  Safety exclusions (Op8Records.h, sorted by base): parts of a free
-  descriptor that overlap one are skipped and counted ([15..17]).  None of
-  them is EfiConventionalMemory today, so the count should be 0; the list is
-  there for the day the memory map or RamManagerDxe changes:
+  Safety exclusions (Op8Records.h, sorted by base): parts of a free descriptor
+  that overlap one are skipped and counted ([15..17]).  None of them is
+  EfiConventionalMemory in the present memory map, so the count should be 0:
     OP8_HYP             QHEE's own memory
     OP8_TZ_PIL          TZ apps and PIL carve-outs (with the EL2 PIL NVS tail)
-    OP8_FB              "Display Reserved": the boot framebuffer the display
-                        engine is still scanning out
-    OP8_FW_REGION       FV, ABOOT FV, the UEFI FD (running code), SEC heap,
-                        MMU page tables, UEFI stack, log buffer, info block
+    OP8_FB              the boot framebuffer, which the display engine is still
+                        scanning out
+    OP8_FW_REGION       FV, ABOOT FV, the UEFI FD (running code), SEC heap, MMU
+                        page tables, UEFI stack, log buffer, info block
     OP8_RAMBOOT_KERNEL  where ABL put the RAM boot image's kernel
-    OP8_QHEE_HANDOFF    the QHEE MP blob, DTB and payload progress page: the
-                        SEC handoff result words read after the fact
-    OP8_TRACE           the EL2 trace area: every after-the-fact record,
-                        'MPSC' and this 'WIPE' included
-    OP8_RAMESP          the compressed RAM ESP (EspCodec.c expands it in BDS;
-                        zeroing it would stop the RAM boot)
+    OP8_QHEE_HANDOFF    the QHEE MP blob, DTB and payload progress page
+    OP8_TRACE           the EL2 trace area: every record, 'MPSC' and this 'WIPE'
+                        included
+    OP8_RAMESP          the compressed RAM ESP, which BDS still has to expand
 
-  Cache clean (2026-12-11).  DC ZVA and STP write the zeros
-  into the data cache, not into DRAM.  While the 7 GiB stream through a few
-  MiB of cache most lines are evicted (written back) on the way, but the
-  last ones zeroed can still be dirty in L1/L2/L3 when the wipe returns.
-  The point of the wipe is that the old contents are gone from DRAM even if
-  the system resets right after it (watchdog bite, PMIC reset, 900E read):
-  a reset drops dirty lines, and DRAM would still hold the old data there.
-  So after the last Op8ZeroRange every zeroed chunk is cleaned to the point
-  of coherency with CacheMaintenanceLib WriteBackDataCacheRange (DC CVAC
-  per line, DSB per chunk).  Not WriteBackDataCache(): in this tree's
-  ArmCacheMaintenanceLib the whole-cache (set/way) operations are
-  ASSERT (FALSE) stubs (edk2 dropped set/way maintenance on ARM; it is not
-  guaranteed to reach system caches), so it would compile to nothing in
-  RELEASE.  The clean walks exactly the chunks the zeroing pass zeroed
-  (same exclusions, same Normal-memory check); its ticks and bytes go to
-  'WIPE' [32..35].
+  Cache clean.  DC ZVA and STP write the zeros into the data cache.  The last
+  lines can still be dirty when the wipe returns, and a reset right after it
+  would drop them and leave the old contents in DRAM.  So every zeroed chunk is
+  then cleaned to the point of coherency with WriteBackDataCacheRange (DC CVAC
+  per line, DSB per chunk).  Not WriteBackDataCache(): the whole-cache operations
+  of this tree's ArmCacheMaintenanceLib are ASSERT (FALSE) stubs.
 
-  Observability.  'WIPE' record at OP8_REC_WIPE_BASE (layout in
-  Op8Records.h): decision, SCM x0/x1, descriptors, bytes zeroed / skipped /
-  left, CNTPCT ticks and CNTFRQ, and one 4 KiB page per 64 MiB of zeroed
-  memory sampled before and after (non-zero pages counted), the cache
-  clean's ticks and bytes.  Written and cleaned like the other records, so
-  a watchdog bite / 900E read finds it.
+  The 'WIPE' record (layout in Op8Records.h) has the decision, SCM x0/x1, the
+  bytes zeroed, skipped and left, the times, and one 4 KiB page per 64 MiB of
+  zeroed memory sampled before and after.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -483,13 +455,9 @@ Op8El2MemWipe (
   Op8RecordPut (WIPE_REC, 2, 5);
 
   //
-  // Pass 3: write the zeros back to DRAM.  The last lines
-  // zeroed can still be dirty in the data cache; a reset right after this
-  // (bite, PMIC reset) would drop them and leave the old contents in DRAM.
-  // CacheMaintenanceLib by VA (DC CVAC to the point of coherency) over the
-  // same chunks; WriteBackDataCache() is an ASSERT (FALSE) stub on ARM in
-  // this tree (no set/way), see the file header.  Progress stays 5 until it
-  // is done; [32..33] ticks, [34..35] bytes (should equal [13..14]).
+  // Pass 3: write the zeros back to DRAM, over the same chunks (see the file
+  // header).  Progress stays 5 until it is done; [32..33] ticks, [34..35] bytes
+  // (should equal [13..14]).
   //
   Start = Op8WipeCntpct ();
   Op8WipeWalk (Map, MapSize, DescSize, WIPE_PASS_CLEAN, &Stats);

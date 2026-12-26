@@ -1,8 +1,8 @@
 diff --git a/EmbeddedPkg/Library/PrePiLib/PrePiLib.c b/EmbeddedPkg/Library/PrePiLib/PrePiLib.c
-index f50efc7..0e5ff65 100644
+index f50efc7..0ac578d 100644
 --- a/EmbeddedPkg/Library/PrePiLib/PrePiLib.c
 +++ b/EmbeddedPkg/Library/PrePiLib/PrePiLib.c
-@@ -7,6 +7,15 @@
+@@ -7,6 +7,13 @@
  **/
  
  #include <PrePi.h>
@@ -11,14 +11,12 @@ index f50efc7..0e5ff65 100644
 +//
 +// DXE Core loading checkpoints (SecPlatformHookCheckpoint, group
 +// SEC_HOOK_GROUP_DXE_LOAD; Silicium SecPlatformHookLib, default instance
-+// does nothing).  The OnePlus 8 marker calls and their probe switch that were
-+// here moved to its instance (Op8Pkg Op8SecHookLib, 2026-12-11), comments
-+// included.
++// does nothing).
 +//
  
  //
  // Hack to work in NT32
-@@ -131,12 +140,16 @@ LoadDxeCoreFromFfsFile (
+@@ -131,12 +138,16 @@ LoadDxeCoreFromFfsFile (
    VOID                  *Hob;
    EFI_FV_FILE_INFO      FvFileInfo;
  
@@ -35,7 +33,7 @@ index f50efc7..0e5ff65 100644
    // For NT32 Debug  Status = SecWinNtPeiLoadFile (PeCoffImage, &ImageAddress, &ImageSize, &EntryPoint);
    ASSERT_EFI_ERROR (Status);
  
-@@ -150,10 +163,13 @@ LoadDxeCoreFromFfsFile (
+@@ -150,10 +161,13 @@ LoadDxeCoreFromFfsFile (
  
    DEBUG ((DEBUG_INFO | DEBUG_LOAD, "Loading DxeCore at 0x%10p EntryPoint=0x%10p\n", (VOID *)(UINTN)ImageAddress, (VOID *)(UINTN)EntryPoint));
  
@@ -49,7 +47,7 @@ index f50efc7..0e5ff65 100644
      ((DXE_CORE_ENTRY_POINT)(UINTN)EntryPoint)(Hob);
    } else {
      //
-@@ -174,6 +190,7 @@ LoadDxeCoreFromFfsFile (
+@@ -174,6 +188,7 @@ LoadDxeCoreFromFfsFile (
      //
      UpdateStackHob ((EFI_PHYSICAL_ADDRESS)(UINTN)BaseOfStack, StackSize);
  
@@ -58,7 +56,7 @@ index f50efc7..0e5ff65 100644
        (SWITCH_STACK_ENTRY_POINT)(UINTN)EntryPoint,
        Hob,
 diff --git a/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf b/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
-index 090bfe8..91f47b6 100644
+index 090bfe8..11b7581 100644
 --- a/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
 +++ b/EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
 @@ -35,6 +35,7 @@
@@ -78,28 +76,27 @@ index 090bfe8..91f47b6 100644
  [Guids]
    gEfiMemoryTypeInformationGuid
 diff --git a/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c b/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
-index 7d81c58..89431e9 100644
+index 7d81c58..9ad60c7 100644
 --- a/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
 +++ b/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c
-@@ -30,6 +30,17 @@
+@@ -30,6 +30,16 @@
  #include <Library/DebugLib.h>
  #include <Library/HobLib.h>
  #include "ArmMmuLibInternal.h"
 +#include <Library/SecPlatformHookLib.h>
 +
 +//
-+// Progress word and records for after-the-fact reads (Silicium
++// Progress word and records for a read after a crash (Silicium
 +// SecPlatformHookLib; the default instance does nothing).  This library also
 +// runs in DXE drivers (ArmCpuDxe, RamManagerDxe), so the instance must work
-+// there too.  The OnePlus 8 stores and their probe switch that were here moved
-+// to its instance (Op8Pkg Op8SecHookLib, 2026-12-11), comments included.
++// there too.
 +//
 +#define QMMUTRACE(v)  SecPlatformHookTrace ((UINT64)(v))
 +
  
  STATIC  ARM_REPLACE_LIVE_TRANSLATION_ENTRY  mReplaceLiveEntryFunc = ArmReplaceLiveTranslationEntry;
  
-@@ -323,6 +334,13 @@ UpdateRegionMappingRecursive (
+@@ -323,6 +333,13 @@ UpdateRegionMappingRecursive (
  
    for ( ; RegionStart < RegionEnd; RegionStart = BlockEnd) {
      BlockEnd = MIN (RegionEnd, (RegionStart | BlockMask) + 1);
@@ -113,7 +110,7 @@ index 7d81c58..89431e9 100644
      Entry    = &PageTable[(RegionStart >> (64 - BlockShift)) & (TT_ENTRY_COUNT - 1)];
  
      //
-@@ -724,6 +742,7 @@ ArmConfigureMmu (
+@@ -724,6 +741,7 @@ ArmConfigureMmu (
    UINTN       RootTableEntryCount;
    UINT64      TCR;
    EFI_STATUS  Status;
@@ -121,7 +118,7 @@ index 7d81c58..89431e9 100644
  
    ASSERT (ArmReadCurrentEL () < AARCH64_EL3);
    if (ArmReadCurrentEL () == AARCH64_EL3) {
-@@ -827,9 +846,13 @@ ArmConfigureMmu (
+@@ -827,9 +845,13 @@ ArmConfigureMmu (
           TCR_RGN_OUTER_WRITE_BACK_ALLOC |
           TCR_RGN_INNER_WRITE_BACK_ALLOC;
  
@@ -135,7 +132,7 @@ index 7d81c58..89431e9 100644
    // Allocate pages for translation table
    TranslationTable = AllocatePages (1);
    if (TranslationTable == NULL) {
-@@ -857,7 +880,14 @@ ArmConfigureMmu (
+@@ -857,7 +879,14 @@ ArmConfigureMmu (
  
    ZeroMem (TranslationTable, RootTableEntryCount * sizeof (UINT64));
  
@@ -150,7 +147,7 @@ index 7d81c58..89431e9 100644
      Status = FillTranslationTable (TranslationTable, MemoryTable, ArmLpa2Enabled ());
      if (EFI_ERROR (Status)) {
        goto FreeTranslationTable;
-@@ -889,13 +919,17 @@ ArmConfigureMmu (
+@@ -889,13 +918,17 @@ ArmConfigureMmu (
      ArmSetTTBR0 (TranslationTable);
    }
  
@@ -169,7 +166,7 @@ index 7d81c58..89431e9 100644
  
    return EFI_SUCCESS;
 diff --git a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
-index ab32d45..3ed2c63 100644
+index ab32d45..8e6eb4d 100644
 --- a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
 +++ b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
 @@ -24,12 +24,14 @@
@@ -188,7 +185,7 @@ index ab32d45..3ed2c63 100644
  [Guids]
    gArmMmuReplaceLiveTranslationEntryFuncGuid
 diff --git a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf
-index ae7dbe9..15d3c76 100644
+index ae7dbe9..3dc8157 100644
 --- a/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf
 +++ b/UefiCpuPkg/Library/ArmMmuLib/ArmMmuPeiLib.inf
 @@ -25,12 +25,14 @@

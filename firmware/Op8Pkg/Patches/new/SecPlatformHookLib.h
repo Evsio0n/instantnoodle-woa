@@ -4,13 +4,10 @@
   in (SiliciumPkg MemoryInitPeiLib, QcomPkg PlatformPeiLib, EmbeddedPkg
   PrePiLib, UefiCpuPkg ArmMmuLib).
 
-  Why this class exists (2026-12-11): the OnePlus 8
-  EL1 -> EL2 takeover needs progress words, marker rows and exception records
-  in fixed DRAM during SEC, read after the fact from a 900E dump.  Those used
-  to be written straight from Sec.c and the libraries above (QheeMark*,
-  QheeTrace, QTRACE, raw stores), which tied generic code to one phone and
-  to a symbol only Kona's PlatformSecLib exported.  The generic code now
-  calls these hooks; what they do is the platform's business.
+  Why this class exists: the OnePlus 8 EL1 -> EL2 takeover needs progress
+  words, marker rows and exception records in fixed DRAM during SEC, read
+  after a crash from a 900E dump.  Generic code must not depend on one phone,
+  so it calls these hooks; what they do is the platform's business.
 
   Where this header lives and why: SiliciumPkg owns SecMain and every caller
   of these hooks, so the class is declared here, next to PlatformSecLib.h,

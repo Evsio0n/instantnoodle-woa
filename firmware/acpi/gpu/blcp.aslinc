@@ -17,7 +17,7 @@
 // 0x7FF at 0xFFFF; never 0 and never above 0x7FF. The panel's DBV-to-luminance curve is already about gamma 2,
 // so the mapping stays linear.
 //
-// Verified on the development IN2010 (2026-12-11): packets 39 51 04 07 at 50 % and 39 51 04 1B at 51 % read from
+// Checked on an IN2010: packets 39 51 04 07 at 50 % and 39 51 04 1B at 51 % read from
 // the display driver's DSI command buffer, no 15 51 packet left; the slider is monotonic by eye.
 Method (BLCP, 2, Serialized)
 {
