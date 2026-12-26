@@ -10,7 +10,7 @@ Windows 11 ARM64 board support for the OnePlus 8 **IN2010** (instantnoodle, Snap
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hardware-status-dark.png">
-  <img alt="OnePlus 8 Windows ARM64 各层硬件状态，2026-12-24" src="docs/images/hardware-status-light.png">
+  <img alt="OnePlus 8 Windows ARM64 各层硬件状态，2026-12-26" src="docs/images/hardware-status-light.png">
 </picture>
 
 [查看各功能的真机验证范围与待办](docs/hardware.md) · 图的源文件：[docs/hardware-status.html](docs/hardware-status.html)

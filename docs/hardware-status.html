@@ -98,7 +98,7 @@
     <div>
       <div class="eyebrow">OnePlus 8 · IN2010 · SM8250 · Windows 11 ARM64</div>
       <h1>Hardware status by layer</h1>
-      <div class="when">Development phone, 2026-12-24 · daily image on <code>boot_a</code>: firmware at EL2, Windows under Hyper-V</div>
+      <div class="when">Development phone, 2026-12-26 · daily image on <code>boot_a</code>: firmware at EL2, Windows under Hyper-V</div>
     </div>
     <div class="legend" aria-label="Legend">
       <span><i style="background:var(--pass)"></i>Pass</span>
@@ -114,13 +114,13 @@
       <div class="rail"><b>Features</b><small>EL0/EL1 · what you use</small></div>
       <div class="tiles">
         <div class="t pass"><b>Audio</b><em>Pass</em><span>Both speakers + main mic; plays at EL2</span></div>
-        <div class="t pass"><b>Brightness</b><em>Pass</em><span>Slider 0–100 (GPU0 BLCP); auto-brightness follows the light</span></div>
+        <div class="t pass"><b>Brightness</b><em>Pass</em><span>Slider 0–100 (GPU0 BLCP); auto-brightness works, not yet smooth</span></div>
         <div class="t pass"><b>Video decode</b><em>Pass</em><span>H.264, HEVC and VP9 to 4K, 8-bit, on our own Venus driver</span></div>
         <div class="t pass new"><b>DisplayPort</b><em>Pass</em><span>4K60 through a USB-C to HDMI adapter; no HDMI sound yet</span></div>
-        <div class="t part"><b>Type-C PD</b><em>Partial</em><span>Powers adapters (5 V); no higher-voltage charging</span></div>
-        <div class="t part"><b>Sleep S0/S4</b><em>Partial</em><span>S0 resumes, no deep sleep; S4 does not resume</span></div>
+        <div class="t part"><b>Type-C PD</b><em>Partial</em><span>Powers adapters (5 V); battery charging stops after 2 minutes</span></div>
+        <div class="t part"><b>Sleep S0/S4</b><em>Partial</em><span>S0 resumes; deep sleep in a trial image only; S4 does not resume</span></div>
         <div class="t pass new"><b>Calls + SMS</b><em>Pass</em><span>VoLTE and Wi-Fi calling, two SIMs; no emergency calls</span></div>
-        <div class="t unv"><b>Camera</b><em>Unverified</em><span>CAMSS + CCI</span></div>
+        <div class="t part"><b>Camera</b><em>Partial</em><span>All four in a trial image, not in the daily one</span></div>
       </div>
     </div>
 
@@ -147,7 +147,7 @@
         <div class="t pass"><b>PMIC / USB</b><em>Pass</em><span>SPMI, URS, xHCI</span></div>
         <div class="t pass"><b>PCIe0</b><em>Pass</em><span>Wi-Fi link</span></div>
         <div class="t pass"><b>DSP</b><em>Pass</em><span>ADSP + SLPI started at EL2</span></div>
-        <div class="t part"><b>UART / I²C</b><em>Partial</em><span>Haptics + amps on GENI; NFC TBD</span></div>
+        <div class="t part"><b>UART / I²C / SPI</b><em>Partial</em><span>Haptics + amps; fingerprint in development; no NFC yet</span></div>
         <div class="t pass new"><b>PCIe2 · SDX55M</b><em>Pass</em><span>Modem started by op8mdm</span></div>
       </div>
     </div>
