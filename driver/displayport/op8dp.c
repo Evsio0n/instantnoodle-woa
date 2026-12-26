@@ -11,7 +11,10 @@ static BOOLEAN Fresh = TRUE;
 
 ULONG NowMs(VOID) { return (ULONG)(KeQueryInterruptTime() / 10000); }
 
-VOID SaveValue(PCWSTR name, ULONG value) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &value, sizeof(value)); }
+VOID SaveValue(PCWSTR name, ULONG value)
+{
+    RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &value, sizeof(value));
+}
 
 ULONG ReadValue(PCWSTR name, ULONG otherwise)
 {
@@ -27,7 +30,6 @@ ULONG ReadValue(PCWSTR name, ULONG otherwise)
     RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, Key.Buffer, q, NULL, NULL);
     return value;
 }
-
 
 VOID LogPrint(PCSTR format, ...)
 {
@@ -49,9 +51,10 @@ VOID LogFlush(VOID)
         return;
     RtlInitUnicodeString(&name, L"\\??\\C:\\op8\\op8dp.log");
     InitializeObjectAttributes(&oa, &name, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
-    if (NT_SUCCESS(ZwCreateFile(&h, FILE_APPEND_DATA | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
-                                Fresh ? FILE_OVERWRITE_IF : FILE_OPEN_IF,
-                                FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH, NULL, 0))) {
+    if (NT_SUCCESS(ZwCreateFile(&h, FILE_APPEND_DATA | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL,
+                                FILE_SHARE_READ, Fresh ? FILE_OVERWRITE_IF : FILE_OPEN_IF,
+                                FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_WRITE_THROUGH, NULL,
+                                0))) {
         ZwWriteFile(h, NULL, NULL, NULL, &io, Log, (ULONG)At, NULL, NULL);
         ZwClose(h);
         Fresh = FALSE;
@@ -65,7 +68,9 @@ volatile UCHAR *MapRegisters(ULONGLONG physical, SIZE_T bytes)
     a.QuadPart = (LONGLONG)physical;
     return MmMapIoSpaceEx(a, bytes, PAGE_READWRITE | PAGE_NOCACHE);
 }
+
 ULONG ReadReg(volatile UCHAR *base, ULONG offset) { return READ_REGISTER_ULONG((volatile ULONG *)(base + offset)); }
+
 VOID WriteReg(volatile UCHAR *base, ULONG offset, ULONG value)
 {
     WRITE_REGISTER_ULONG((volatile ULONG *)(base + offset), value);

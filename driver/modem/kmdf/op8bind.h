@@ -14,10 +14,11 @@ typedef struct {
     ULONG Size;
     PCWSTR ClassName;
     ULONG Major, Minor, Build;
-    PVOID FunctionTable;       /* filled by the class extension */
+    PVOID FunctionTable; /* filled by the class extension */
     ULONG FunctionTableCount;
-    PVOID ClassBindInfo;       /* where the class extension stores its globals for this driver */
+    PVOID ClassBindInfo; /* where the class extension stores its globals for this driver */
     PVOID ClientBindClass, ClientUnbindClass, ClassModule;
 } OP8_CLASS_BIND;
+
 C_ASSERT(sizeof(OP8_CLASS_BIND) == 0x50);
 #pragma section(".kmdfclassbind$b", read, write)

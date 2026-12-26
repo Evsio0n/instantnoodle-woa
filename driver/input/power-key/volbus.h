@@ -11,13 +11,13 @@
 typedef struct {
     volatile UCHAR *page[VOLUME_KEYS]; /* this processor's own channel of the SPMI arbiter */
     BOOLEAN armed[VOLUME_KEYS];
-    ULONG faults;                      /* keys switched off because the power chip did not answer */
-    FAST_MUTEX busy;                   /* one transfer at a time on a channel */
+    ULONG faults;    /* keys switched off because the power chip did not answer */
+    FAST_MUTEX busy; /* one transfer at a time on a channel */
 } VOLUME_BUS;
 
-NTSTATUS VolumeBusOpen(VOLUME_BUS *b);      /* finds the channels, checks that both pins are inputs; changes nothing */
+NTSTATUS VolumeBusOpen(VOLUME_BUS *b); /* finds the channels, checks that both pins are inputs; changes nothing */
 VOID VolumeBusClose(VOLUME_BUS *b);
-BOOLEAN VolumeBusArm(VOLUME_BUS *b);        /* an interrupt at every press and release */
+BOOLEAN VolumeBusArm(VOLUME_BUS *b); /* an interrupt at every press and release */
 VOID VolumeBusDisarm(VOLUME_BUS *b);
-BOOLEAN VolumeBusInterrupt(VOLUME_BUS *b);  /* TRUE: one of the keys caused it, and it is cleared */
-UCHAR VolumeBusPressed(VOLUME_BUS *b);      /* key mask; a key that cannot be read counts as released */
+BOOLEAN VolumeBusInterrupt(VOLUME_BUS *b); /* TRUE: one of the keys caused it, and it is cleared */
+UCHAR VolumeBusPressed(VOLUME_BUS *b);     /* key mask; a key that cannot be read counts as released */

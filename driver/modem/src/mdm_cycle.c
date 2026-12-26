@@ -2,50 +2,50 @@
 /* see mdm_cycle.h */
 #include "mdm_cycle.h"
 
-#define ROOT_ID          0x010b17cbu
-#define END_ID           0x030617cbu
-#define ATTEMPTS         3u
+#define ROOT_ID  0x010b17cbu
+#define END_ID   0x030617cbu
+#define ATTEMPTS 3u
 
 /* PCI configuration space */
-#define COMMAND          0x04u
-#define BUS_MASTER       (1u << 2)
-#define CAPS             0x34u
-#define CAP_PM           0x01u
-#define CAP_MSI          0x05u
-#define CAP_EXPRESS      0x10u
-#define CAP_MSIX         0x11u
-#define EXT_AER          0x01u
-#define EXT_LTR          0x18u
-#define EXT_L1SS         0x1eu
-#define LNKCTL           0x10u
-#define LINK_ACTIVE      (1u << 29)
+#define COMMAND     0x04u
+#define BUS_MASTER  (1u << 2)
+#define CAPS        0x34u
+#define CAP_PM      0x01u
+#define CAP_MSI     0x05u
+#define CAP_EXPRESS 0x10u
+#define CAP_MSIX    0x11u
+#define EXT_AER     0x01u
+#define EXT_LTR     0x18u
+#define EXT_L1SS    0x1eu
+#define LNKCTL      0x10u
+#define LINK_ACTIVE (1u << 29)
 
 /* the port's own registers (Synopsys core, Qualcomm's ELBI at 0xf20) */
-#define PORT_ACK         0x70cu
-#define PORT_WIDTH       0x710u
-#define PORT_GEN2        0x80cu
-#define PORT_GEN3        0x890u
-#define PORT_MISC        0x8bcu   /* bit 0: the read-only registers can be written */
-#define PORT_AUX_FREQ    0xb40u
-#define PORT_PRESETS     0x154u
-#define ELBI_CTRL        0xf24u
-#define PME_TURN_OFF     (1u << 4)
-#define ELBI_STATUS      0xf28u
-#define PHY_LINK_UP      (1u << 10)
+#define PORT_ACK      0x70cu
+#define PORT_WIDTH    0x710u
+#define PORT_GEN2     0x80cu
+#define PORT_GEN3     0x890u
+#define PORT_MISC     0x8bcu /* bit 0: the read-only registers can be written */
+#define PORT_AUX_FREQ 0xb40u
+#define PORT_PRESETS  0x154u
+#define ELBI_CTRL     0xf24u
+#define PME_TURN_OFF  (1u << 4)
+#define ELBI_STATUS   0xf28u
+#define PHY_LINK_UP   (1u << 10)
 
 /* PARF, the PHY, the resets, PERST (GPIO 85) */
-#define PARF_PM_STATUS   0x024u
-#define L23_READY        (1u << 5)
-#define PARF_PHY_CTRL    0x040u
-#define PARF_LTSSM       0x1b0u
-#define LTSSM_ON         (1u << 8)
-#define SID_WORDS        256u
-#define PHY_STATUS       0xa14u
-#define PHY_NOT_READY    (1u << 6)
-#define PHY_POWER        0xa40u
-#define PIN_OUT          0x004u
-#define PIN_HIGH         2u
-#define IATU_ENABLE_AT   0x04u
+#define PARF_PM_STATUS 0x024u
+#define L23_READY      (1u << 5)
+#define PARF_PHY_CTRL  0x040u
+#define PARF_LTSSM     0x1b0u
+#define LTSSM_ON       (1u << 8)
+#define SID_WORDS      256u
+#define PHY_STATUS     0xa14u
+#define PHY_NOT_READY  (1u << 6)
+#define PHY_POWER      0xa40u
+#define PIN_OUT        0x004u
+#define PIN_HIGH       2u
+#define IATU_ENABLE_AT 0x04u
 
 static const uint16_t phy[][2] = {
 #include "mdm_phy.inc"
@@ -54,15 +54,27 @@ static const uint16_t phy[][2] = {
 static const uint16_t parf_words[] = {0x020, 0x350, 0x000, 0x174, 0x22c, 0x358, 0x1a8};
 static const uint16_t port_words[] = {PORT_WIDTH, PORT_GEN3, PORT_ACK, PORT_AUX_FREQ};
 
-struct ends { uint32_t w[0x400]; };        /* a configuration space as it was */
-static struct { struct ends root, end; uint32_t iatu[2][9], parf[7], type, sid_off, sid[SID_WORDS]; } was;
+struct ends {
+    uint32_t w[0x400];
+}; /* a configuration space as it was */
+
+static struct {
+    struct ends root, end;
+    uint32_t iatu[2][9], parf[7], type, sid_off, sid[SID_WORDS];
+} was;
 
 static const struct mdm_cycle_ops *op;
 static struct mdm_cycle *out;
 
 static uint32_t read_reg(unsigned p, uint32_t at) { return op->rd(op->ctx, p, at); }
+
 static void write_reg(unsigned p, uint32_t at, uint32_t v) { op->wr(op->ctx, p, at, v); }
-static void change_bits(unsigned p, uint32_t at, uint32_t clear, uint32_t set) { write_reg(p, at, (read_reg(p, at) & ~clear) | set); }
+
+static void change_bits(unsigned p, uint32_t at, uint32_t clear, uint32_t set)
+{
+    write_reg(p, at, (read_reg(p, at) & ~clear) | set);
+}
+
 static void sleep_us(uint32_t us) { op->sleep_us(op->ctx, us); }
 
 static uint32_t find_capability(const struct ends *e, uint32_t id)
@@ -104,15 +116,16 @@ static void restore_settings(unsigned page, const struct ends *e, uint32_t comma
 {
     uint32_t at, header = e->w[0x0c / 4] >> 16 & 0x7f;
     for (at = 0x10; at < 0x34; at += 4)
-        restore_register(page, e, at, header == 1 && at == 0x1c ? 0xffffu : 0xffffffffu); /* (a bridge's secondary status) */
+        restore_register(page, e, at,
+                         header == 1 && at == 0x1c ? 0xffffu : 0xffffffffu); /* (a bridge's secondary status) */
     restore_register(page, e, 0x0c, 0xffffu);
     restore_register(page, e, 0x3c, header == 1 ? 0xffff00ffu : 0xffu);
     if ((at = find_capability(e, CAP_EXPRESS)) != 0) {
-        restore_register(page, e, at + 0x08, 0xffff);       /* Device Control */
+        restore_register(page, e, at + 0x08, 0xffff); /* Device Control */
         restore_register(page, e, at + LNKCTL, 0xffff);
         if (header == 1) {
-            restore_register(page, e, at + 0x18, 0xffff);   /* Slot Control */
-            restore_register(page, e, at + 0x1c, 0xffff);   /* Root Control */
+            restore_register(page, e, at + 0x18, 0xffff); /* Slot Control */
+            restore_register(page, e, at + 0x1c, 0xffff); /* Root Control */
         }
         restore_register(page, e, at + 0x28, 0xffff);
         restore_register(page, e, at + 0x30, 0xffff);
@@ -175,7 +188,8 @@ static void link_off(bool first)
         uint32_t pm = find_capability(&was.end, CAP_PM);
         write_reg(MDM_CY_END, COMMAND, was.end.w[COMMAND / 4] & 0xffff & ~BUS_MASTER);
         if (pm)
-            write_reg(MDM_CY_END, pm + 4, (was.end.w[(pm + 4) / 4] & 0x7ffc) | 3); /* (bit 15 is cleared by writing it) */
+            write_reg(MDM_CY_END, pm + 4,
+                      (was.end.w[(pm + 4) / 4] & 0x7ffc) | 3); /* (bit 15 is cleared by writing it) */
         sleep_us(10000);
         write_reg(MDM_CY_ROOT, ELBI_CTRL, PME_TURN_OFF);
         for (uint32_t ms = 0; ms < 100 && !((out->l23 = read_reg(MDM_CY_PARF, PARF_PM_STATUS)) & L23_READY); ms++)
@@ -224,7 +238,7 @@ static bool link_on(void)
     change_bits(MDM_CY_ROOT, PORT_GEN3, 1, 0);
     change_bits(MDM_CY_ROOT, PORT_MISC, 0, 1);
     write_reg(MDM_CY_ROOT, PORT_PRESETS, was.root.w[PORT_PRESETS / 4]);
-    write_reg(MDM_CY_ROOT, 0x08, was.root.w[0x08 / 4]);            /* its class code: a bridge */
+    write_reg(MDM_CY_ROOT, 0x08, was.root.w[0x08 / 4]); /* its class code: a bridge */
     change_bits(MDM_CY_ROOT, PORT_MISC, 1, 0);
     {
         uint32_t express = find_capability(&was.root, CAP_EXPRESS);
@@ -270,7 +284,8 @@ static bool link_on(void)
         return false;
     }
     restore_settings(MDM_CY_END, &was.end, 0);
-    if (read_reg(MDM_CY_END, 0x10) != was.end.w[0x10 / 4] || (read_reg(MDM_CY_END, COMMAND) & 0xffff) != (was.end.w[COMMAND / 4] & 0xffff)) {
+    if (read_reg(MDM_CY_END, 0x10) != was.end.w[0x10 / 4] ||
+        (read_reg(MDM_CY_END, COMMAND) & 0xffff) != (was.end.w[COMMAND / 4] & 0xffff)) {
         out->state = MDM_CY_NOT_RESTORED;
         return false;
     }
@@ -291,8 +306,8 @@ bool mdm_link_cycle(struct mdm_cycle *c, const struct mdm_cycle_ops *ops)
     op = ops;
     out = c;
     c->state = MDM_CY_NOT_OURS;
-    if (read_reg(MDM_CY_ROOT, 0) != ROOT_ID || read_reg(MDM_CY_END, 0) != END_ID || read_reg(MDM_CY_PARF_TYPE, 0) != 4 ||
-        (read_reg(MDM_CY_PERST, PIN_OUT) & PIN_HIGH) == 0)
+    if (read_reg(MDM_CY_ROOT, 0) != ROOT_ID || read_reg(MDM_CY_END, 0) != END_ID ||
+        read_reg(MDM_CY_PARF_TYPE, 0) != 4 || (read_reg(MDM_CY_PERST, PIN_OUT) & PIN_HIGH) == 0)
         return false;
     save_settings();
     if (!find_capability(&was.root, CAP_EXPRESS))

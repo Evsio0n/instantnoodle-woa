@@ -6,17 +6,20 @@
    2 channels, written by the audio engine ahead of ReadPos; op8adsp copies one DSP period (240 frames, 5 ms) at a time
    and advances ReadPos (bytes, modulo RingBytes). */
 #pragma once
-#define OP8_AUDIO_CALLBACK  L"\\Callback\\Op8Audio"
-#define OP8_AUDIO_MAGIC     0x4f413850u   /* 'P8AO' */
+#define OP8_AUDIO_CALLBACK L"\\Callback\\Op8Audio"
+#define OP8_AUDIO_MAGIC    0x4f413850u /* 'P8AO' */
+
 enum { OP8_AUDIO_RUN = 1, OP8_AUDIO_STOP = 2, OP8_AUDIO_CAPTURE_RUN = 3, OP8_AUDIO_CAPTURE_STOP = 4 };
+
 /* capture: the same block, ReadPos is where op8adsp has written up to (48 kHz, 16-bit, 1 channel) */
 typedef struct {
     ULONG Magic, Size;
-    UCHAR *Ring; ULONG RingBytes;
-    volatile LONG State;        /* 0 stopped, 1 run asked */
-    volatile LONG Streaming;    /* op8adsp: 1 from stream start-up until it stops using the ring */
-    volatile ULONG ReadPos;     /* bytes, modulo RingBytes */
-    volatile ULONG64 ReadTotal; /* bytes since RUN */
+    UCHAR *Ring;
+    ULONG RingBytes;
+    volatile LONG State;          /* 0 stopped, 1 run asked */
+    volatile LONG Streaming;      /* op8adsp: 1 from stream start-up until it stops using the ring */
+    volatile ULONG ReadPos;       /* bytes, modulo RingBytes */
+    volatile ULONG64 ReadTotal;   /* bytes since RUN */
     volatile ULONG64 LastAdvance; /* KeQueryInterruptTime() of the last advance */
-    volatile LONG Error;        /* op8adsp: why it could not stream (0 none) */
+    volatile LONG Error;          /* op8adsp: why it could not stream (0 none) */
 } OP8_AUDIO_SHARED;

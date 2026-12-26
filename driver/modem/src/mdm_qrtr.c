@@ -8,12 +8,25 @@
  */
 #include "mdm.h"
 
-enum { QRTR_DATA = 1, QRTR_HELLO, QRTR_BYE, QRTR_NEW_SERVER, QRTR_DEL_SERVER, QRTR_DEL_CLIENT, QRTR_RESUME_TX,
-       QRTR_NEW_LOOKUP = 10 };
+enum {
+    QRTR_DATA = 1,
+    QRTR_HELLO,
+    QRTR_BYE,
+    QRTR_NEW_SERVER,
+    QRTR_DEL_SERVER,
+    QRTR_DEL_CLIENT,
+    QRTR_RESUME_TX,
+    QRTR_NEW_LOOKUP = 10
+};
 
 #define PACKET_MAX 0x2000u
 
-static uint32_t get_le32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint32_t get_le32(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
 
 void mdm_qrtr_init(struct mdm_qrtr *q, const struct mdm_platform *p, struct hk_mhi *mhi, unsigned ul)
 {
@@ -25,8 +38,8 @@ void mdm_qrtr_init(struct mdm_qrtr *q, const struct mdm_platform *p, struct hk_m
     q->client = MDM_QRTR_CLIENT;
 }
 
-static int send_packet(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t to_node, uint32_t to_port, bool confirm,
-                const void *data, uint32_t length)
+static int send_packet(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t to_node, uint32_t to_port,
+                       bool confirm, const void *data, uint32_t length)
 {
     static uint8_t packet[32 + PACKET_MAX]; /* (one sender: mdm_run's thread) */
     uint32_t padded = (length + 3) & ~3u, header;
@@ -94,7 +107,8 @@ static void announce_dcm(struct mdm_qrtr *q, uint32_t node)
     if (!q->dcm)
         return;
     for (uint32_t i = 0; i < 2; i++) {
-        uint32_t w[5] = {QRTR_NEW_SERVER, MDM_DCM_SERVICE, 1u | i << 8, MDM_QRTR_NODE, i ? MDM_DCM_PORT2 : MDM_DCM_PORT};
+        uint32_t w[5] = {QRTR_NEW_SERVER, MDM_DCM_SERVICE, 1u | i << 8, MDM_QRTR_NODE,
+                         i ? MDM_DCM_PORT2 : MDM_DCM_PORT};
         int r = send_control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, node, w);
         e = e ? e : r;
     }
@@ -176,7 +190,10 @@ static void control_packet(struct mdm_qrtr *q, uint32_t from_node, const uint8_t
         q->lookups_from_modem++;
         if (q->lookups_from_modem <= 20)
             mdm_say(q->p, "qrtr: the modem looks for service %u (%#x) instance %#x: %s%s", w[1], w[1], w[2],
-                    tftp ? "our TFTP" : dcm ? "" : "none here", dcm ? (tftp ? " and our IMS data" : "our IMS data") : "");
+                    tftp  ? "our TFTP"
+                    : dcm ? ""
+                          : "none here",
+                    dcm ? (tftp ? " and our IMS data" : "our IMS data") : "");
         if (tftp)
             announce_tftp(q, from_node);
         if (dcm)
@@ -218,11 +235,17 @@ void mdm_qrtr_packet(struct mdm_qrtr *q, const uint8_t *d, uint32_t length)
     uint32_t type, confirm, size, from_node, from_port, to_port, at;
 
     if (length >= 32 && d[0] == 1) {
-        type = get_le32(d + 4); from_node = get_le32(d + 8); from_port = get_le32(d + 12); confirm = get_le32(d + 16);
-        size = get_le32(d + 20); to_port = get_le32(d + 28);
+        type = get_le32(d + 4);
+        from_node = get_le32(d + 8);
+        from_port = get_le32(d + 12);
+        confirm = get_le32(d + 16);
+        size = get_le32(d + 20);
+        to_port = get_le32(d + 28);
         at = 32;
     } else if (length >= 16 && d[0] == 3) {
-        type = d[1]; confirm = d[2] & 1; size = get_le32(d + 4);
+        type = d[1];
+        confirm = d[2] & 1;
+        size = get_le32(d + 4);
         from_node = (uint32_t)(d[8] | d[9] << 8);
         from_port = (uint32_t)(d[10] | d[11] << 8);
         to_port = (uint32_t)(d[14] | d[15] << 8);
@@ -268,13 +291,16 @@ void mdm_qrtr_packet(struct mdm_qrtr *q, const uint8_t *d, uint32_t length)
         mdm_dcm_request(q->dcm, q->dcm2, to_port, from_node, from_port, d + at, size);
         return;
     }
-    if (type == QRTR_DATA && (to_port == MDM_QRTR_CLIENT || to_port == MDM_QRTR_IMS || to_port == MDM_QRTR_SECOND || to_port == MDM_QRTR_IMS2 ||
-                              (to_port >= MDM_QRTR_REV && to_port < MDM_QRTR_REV + MDM_REV_PORTS)) && size >= 7) {
+    if (type == QRTR_DATA &&
+        (to_port == MDM_QRTR_CLIENT || to_port == MDM_QRTR_IMS || to_port == MDM_QRTR_SECOND ||
+         to_port == MDM_QRTR_IMS2 || (to_port >= MDM_QRTR_REV && to_port < MDM_QRTR_REV + MDM_REV_PORTS)) &&
+        size >= 7) {
         const uint8_t *m = d + at;
         uint16_t txn = (uint16_t)(m[1] | m[2] << 8);
         uint32_t tl = (uint32_t)(m[5] | m[6] << 8);
         /* a response (type 2) to the request in flight, to the port it left from, from the service it went to */
-        if (m[0] == 2 && q->waiting && to_port == q->client && txn == q->txn && 7 + tl <= size && tl <= sizeof(q->reply)) {
+        if (m[0] == 2 && q->waiting && to_port == q->client && txn == q->txn && 7 + tl <= size &&
+            tl <= sizeof(q->reply)) {
             uint32_t node, port;
             if (mdm_qrtr_find(q, q->service, &node, &port) && node == from_node && port == from_port) {
                 memcpy(q->reply, m + 7, tl);
@@ -351,7 +377,8 @@ bool mdm_dial_allowed(const char *number, uint32_t length)
 {
     /* TS 22.101's list, Hong Kong's 992, China's 120 and 122, Singapore's 995. The modem knows its card's and its network's
        own as well: a call it calls an emergency one is ended at once (calls_guard in mdm_run.c). */
-    static const char *const emergency[] = {"112", "911", "000", "08", "110", "118", "119", "999", "992", "120", "122", "995"};
+    static const char *const emergency[] = {"112", "911", "000", "08",  "110", "118",
+                                            "119", "999", "992", "120", "122", "995"};
     uint32_t from = 0, digits = 0;
     if (!length || length > 20 || number[length - 1] == '#')
         return false;
@@ -438,19 +465,23 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
 {
     /* which subscription a client's requests are about (0 or 1; WDS counts from 1); it lasts
        as long as the client */
-    if ((service == 3 && message == 0x0045) || (service == 9 && message == 0x0044) || (service == 5 && message == 0x004c))
+    if ((service == 3 && message == 0x0045) || (service == 9 && message == 0x0044) ||
+        (service == 5 && message == 0x004c))
         return n == 4 && tlvs[0] == 0x01 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1;
     if (service == 1 && message == 0x00af)
-        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && (tlvs[3] == 1 || tlvs[3] == 2) && !(tlvs[4] | tlvs[5] | tlvs[6]);
+        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && (tlvs[3] == 1 || tlvs[3] == 2) &&
+               !(tlvs[4] | tlvs[5] | tlvs[6]);
     /* the same for the device's numbers (DMS 0x54, counted from 1): the second one's for the second interface */
     if (service == 2 && message == 0x0054)
-        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && (tlvs[3] == 1 || tlvs[3] == 2) && !(tlvs[4] | tlvs[5] | tlvs[6]);
+        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && (tlvs[3] == 1 || tlvs[3] == 2) &&
+               !(tlvs[4] | tlvs[5] | tlvs[6]);
     /* how many subscriptions the modem has room for (DMS 0x20), each one's radio preference (NAS 0x49), read only; told of the
        dual standby settings (NAS 0x03, only 0x14 and 0x15): none of them is ever set from here */
     if ((service == 2 && message == 0x0020) || (service == 3 && message == 0x0049))
         return n == 0;
     if (service == 3 && message == 0x0003)
-        return n == 8 && tlvs[0] == 0x14 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] == 1 && tlvs[4] == 0x15 && tlvs[5] == 1 && tlvs[6] == 0 && tlvs[7] == 1;
+        return n == 8 && tlvs[0] == 0x14 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] == 1 && tlvs[4] == 0x15 &&
+               tlvs[5] == 1 && tlvs[6] == 0 && tlvs[7] == 1;
     if (service == 2)
         return message == 0x0021 || message == 0x0022 || message == 0x0023 || message == 0x0025 || message == 0x002d ||
                message == 0x002e;
@@ -498,7 +529,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
         uint32_t size = n >= 5 ? (uint32_t)(tlvs[1] | tlvs[2] << 8) : 0;
         if (n < 5 || tlvs[0] != 0x01 || 3 + size != n || tlvs[3] != 1 || tlvs[4] + 2u != size)
             return false;
-        return message == 0x0043 ? mdm_ussd_allowed((const char *)tlvs + 5, tlvs[4]) : mdm_ussd_answer_allowed((const char *)tlvs + 5, tlvs[4]);
+        return message == 0x0043 ? mdm_ussd_allowed((const char *)tlvs + 5, tlvs[4])
+                                 : mdm_ussd_answer_allowed((const char *)tlvs + 5, tlvs[4]);
     }
     if (service == 9 && message == 0x003c)
         return n == 0;
@@ -510,8 +542,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
     /* unbound, the IMS settings answer error 70: Bind (0x98) says which subscription the read is about,
        as IMSA's 0x33 above: the primary one (0) or the second (1). It lasts as long as the client. */
     if (service == 0x12)
-        return (message == 0x0090 && n == 0) ||
-               (message == 0x0098 && n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && tlvs[3] <= 1 && !(tlvs[4] | tlvs[5] | tlvs[6]));
+        return (message == 0x0090 && n == 0) || (message == 0x0098 && n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 &&
+                                                 tlvs[2] == 0 && tlvs[3] <= 1 && !(tlvs[4] | tlvs[5] | tlvs[6]));
     /* the modem's own Wi-Fi calling, first step. DSD: the Wi-Fi link told up
        (0x20, wifi_up_allowed) or gone (0x21, nothing with it), the modem's Wi-Fi preference read (0x23). WDS, below:
        asked to be told of reverse links (0x8d, on or off). The answer to a reverse link (WDS 0x90) and the read of
@@ -527,7 +559,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
     if (service == 0x2a && message == 0x004f)
         return n == 0;
     if (service == 0x2a && message == 0x004e)
-        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && !tlvs[2] && (tlvs[3] == 1 || tlvs[3] == 2) && !tlvs[4] && !tlvs[5] && !tlvs[6];
+        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && !tlvs[2] && (tlvs[3] == 1 || tlvs[3] == 2) && !tlvs[4] &&
+               !tlvs[5] && !tlvs[6];
     if (service == 0x2a && message == 0x0025)
         return n == 4 && tlvs[0] == 0x11 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] == 1;
     if (service == 0x2a && message == 0x0034)
@@ -546,13 +579,14 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
        modem's wishes and their results (0x38, only 0x1e and 0x1f, both the same), and it can carry Wi-Fi calling's
        packets (service 0x49, 0x2b, 0x10: 0 can, 1 cannot). */
     if (service == 0x2a && message == 0x0065)
-        return n == 7 && tlvs[0] == 0x10 && tlvs[1] == 4 && tlvs[2] == 0 && tlvs[3] <= 1 && !(tlvs[4] | tlvs[5] | tlvs[6]);
+        return n == 7 && tlvs[0] == 0x10 && tlvs[1] == 4 && tlvs[2] == 0 && tlvs[3] <= 1 &&
+               !(tlvs[4] | tlvs[5] | tlvs[6]);
     /* 0x12 alone: it wants to hear the modem's questions for the Wi-Fi's quality (0x3f, 0x45). */
     if (service == 0x2a && message == 0x0038 && n == 4)
         return tlvs[0] == 0x12 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1;
     if (service == 0x2a && message == 0x0038)
-        return n == 8 && tlvs[0] == 0x1e && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1 && tlvs[4] == 0x1f && tlvs[5] == 1 &&
-               tlvs[6] == 0 && tlvs[7] == tlvs[3];
+        return n == 8 && tlvs[0] == 0x1e && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1 && tlvs[4] == 0x1f &&
+               tlvs[5] == 1 && tlvs[6] == 0 && tlvs[7] == tlvs[3];
     if (service == 0x49)
         return message == 0x002b && n == 7 && tlvs[0] == 0x10 && tlvs[1] == 4 && tlvs[2] == 0 && tlvs[3] <= 1 &&
                !(tlvs[4] | tlvs[5] | tlvs[6]);
@@ -572,11 +606,13 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
        (0x22, type 1) and one configuration's information by its id (0x28, type 1, an id of 1 to 124 bytes, a token).
        Nothing is selected, loaded, activated, deactivated or deleted. */
     if (service == 0x24 && message == 0x0022)
-        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && tlvs[3] == 1 && !(tlvs[4] | tlvs[5] | tlvs[6]);
+        return n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 && tlvs[2] == 0 && tlvs[3] == 1 &&
+               !(tlvs[4] | tlvs[5] | tlvs[6]);
     if (service == 0x24 && message == 0x0028) {
         uint32_t size = n >= 8 ? (uint32_t)(tlvs[1] | tlvs[2] << 8) : 0;
-        return n >= 8 && tlvs[0] == 0x01 && tlvs[3] == 1 && !(tlvs[4] | tlvs[5] | tlvs[6]) && tlvs[7] >= 1 && tlvs[7] <= 124 &&
-               size == 5u + tlvs[7] && n == 3 + size + 7 && tlvs[3 + size] == 0x10 && tlvs[4 + size] == 4 && tlvs[5 + size] == 0;
+        return n >= 8 && tlvs[0] == 0x01 && tlvs[3] == 1 && !(tlvs[4] | tlvs[5] | tlvs[6]) && tlvs[7] >= 1 &&
+               tlvs[7] <= 124 && size == 5u + tlvs[7] && n == 3 + size + 7 && tlvs[3 + size] == 0x10 &&
+               tlvs[4 + size] == 4 && tlvs[5 + size] == 0;
     }
     /* IMS: its registration and its services' state, read only, and the subscription they are read for */
     if (service == 0x21)
@@ -585,8 +621,8 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
        (q->carry): the link is ready or given back (0x90: one byte, 1 it works or 0 it does not, as this phone's Android fills
        it, and the number the modem gave its request), and the tunnel's keys read for that program (0x8f, nothing with it). */
     if (service == 1 && message == 0x0090)
-        return q_carry && n == 11 && tlvs[0] == 0x01 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1 && tlvs[4] == 0x02 &&
-               tlvs[5] == 4 && tlvs[6] == 0;
+        return q_carry && n == 11 && tlvs[0] == 0x01 && tlvs[1] == 1 && tlvs[2] == 0 && tlvs[3] <= 1 &&
+               tlvs[4] == 0x02 && tlvs[5] == 4 && tlvs[6] == 0;
     if (service == 1 && message == 0x008f)
         return q_carry && n == 0;
     if (service == 1)

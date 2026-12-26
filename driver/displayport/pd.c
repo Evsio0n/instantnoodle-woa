@@ -2,31 +2,41 @@
 /* pd.c -- USB Power Delivery 2.0 on the PM8150B PD PHY (peripheral 0x217; Linux qcom_pmic_typec_pdphy.c), the phone as
    source and data host. Its interrupts are polled, never forwarded. */
 #include "op8dp.h"
-#define MSG_CONFIG      0x40u   /* bit 3 data host, bit 2 source, bits 1:0 revision (1 = 2.0) */
-#define TX_SIZE         0x42u
-#define TX_CONTROL      0x44u   /* bits 6:5 retries, 4:2 frame type, 0 send */
-#define EN_CONTROL      0x46u
-#define RX_SIZE         0x48u
-#define RX_ACK          0x4bu
-#define FILTER          0x4cu   /* bit 0 SOP, bit 5 hard reset */
-#define TX_HEADER       0x60u
-#define TX_DATA         0x62u
-#define RX_BUFFER       0x80u
-#define INT_TYPE        0x11u
-#define INT_HIGH        0x12u
-#define INT_LOW         0x13u
-#define INT_CLEAR       0x14u
-#define INT_SET         0x15u
-#define INT_OFF         0x16u
-#define INT_LATCHED     0x18u   /* 1 hard reset seen, 2 sent, 3 received, 4 failed, 5 and 6 thrown away */
-#define ROLES           0x0cu
+#define MSG_CONFIG  0x40u /* bit 3 data host, bit 2 source, bits 1:0 revision (1 = 2.0) */
+#define TX_SIZE     0x42u
+#define TX_CONTROL  0x44u /* bits 6:5 retries, 4:2 frame type, 0 send */
+#define EN_CONTROL  0x46u
+#define RX_SIZE     0x48u
+#define RX_ACK      0x4bu
+#define FILTER      0x4cu /* bit 0 SOP, bit 5 hard reset */
+#define TX_HEADER   0x60u
+#define TX_DATA     0x62u
+#define RX_BUFFER   0x80u
+#define INT_TYPE    0x11u
+#define INT_HIGH    0x12u
+#define INT_LOW     0x13u
+#define INT_CLEAR   0x14u
+#define INT_SET     0x15u
+#define INT_OFF     0x16u
+#define INT_LATCHED 0x18u /* 1 hard reset seen, 2 sent, 3 received, 4 failed, 5 and 6 thrown away */
+#define ROLES       0x0cu
 
 static LONG Pd = -1;
 static UCHAR TxId;
 static BOOLEAN Reset;
 
-BOOLEAN PdFind(VOID) { Pd = SpmiChannel(0x217, TRUE); return Pd >= 0; }
-BOOLEAN PdWasReset(VOID) { BOOLEAN r = Reset; Reset = FALSE; return r; }
+BOOLEAN PdFind(VOID)
+{
+    Pd = SpmiChannel(0x217, TRUE);
+    return Pd >= 0;
+}
+
+BOOLEAN PdWasReset(VOID)
+{
+    BOOLEAN r = Reset;
+    Reset = FALSE;
+    return r;
+}
 
 static VOID LogMessage(PCSTR what, USHORT header, const ULONG *objects)
 {
@@ -36,6 +46,7 @@ static VOID LogMessage(PCSTR what, USHORT header, const ULONG *objects)
         LogPrint(" %08lx", objects[k]);
     LogPrint("\n");
 }
+
 VOID PdStart(VOID)
 {
     TxId = 0;
@@ -53,6 +64,7 @@ VOID PdStart(VOID)
     SpmiWrite(Pd, INT_CLEAR, 0x7f);
     SpmiWrite(Pd, RX_ACK, 0);
 }
+
 VOID PdStop(VOID)
 {
     SpmiWrite(Pd, TX_CONTROL, 0);
@@ -64,6 +76,7 @@ VOID PdStop(VOID)
     SpmiWrite(Pd, INT_HIGH, 0);
     SpmiWrite(Pd, INT_LOW, 0);
 }
+
 BOOLEAN PdSend(USHORT type, ULONG count, const ULONG *objects)
 {
     USHORT header = (USHORT)(type | 0x20 | 1u << 6 | 0x100 | (TxId & 7) << 9 | (count & 7) << 12);
@@ -88,6 +101,7 @@ BOOLEAN PdSend(USHORT type, ULONG count, const ULONG *objects)
         TxId = (TxId + 1) & 7;
     return (st & 4) != 0;
 }
+
 BOOLEAN PdReceive(USHORT *header, ULONG objects[7])
 {
     UCHAR st = 0, size = 0, b[30] = {0};
@@ -113,6 +127,7 @@ BOOLEAN PdReceive(USHORT *header, ULONG objects[7])
     LogMessage("got", *header, objects);
     return TRUE;
 }
+
 BOOLEAN PdWait(ULONG ms, USHORT *header, ULONG objects[7])
 {
     ULONG t = NowMs();
@@ -123,6 +138,7 @@ BOOLEAN PdWait(ULONG ms, USHORT *header, ULONG objects[7])
     }
     return FALSE;
 }
+
 /* a structured vendor message and its answer; TRUE: acknowledged */
 BOOLEAN PdVdm(ULONG svid, ULONG command, ULONG position, const ULONG *extra, ULONG reply[7], ULONG *count)
 {

@@ -29,7 +29,7 @@ typedef struct _OP8_RPMH_ENTRY {
 #define OP8_RAIL_LEVELS 16
 typedef struct _OP8_RAIL_TABLE {
     ULONG Addr;
-    ULONG Count;                    /* corners, including corner 0 = off */
+    ULONG Count;                   /* corners, including corner 0 = off */
     USHORT Level[OP8_RAIL_LEVELS]; /* voltage level of each corner, rising */
 } OP8_RAIL_TABLE;
 

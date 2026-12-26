@@ -25,8 +25,18 @@
  */
 #include "mdm.h"
 
-static uint32_t get_le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static void put_le32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static uint32_t get_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void put_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
 
 void mdm_dcm_init(struct mdm_dcm *d, const struct mdm_platform *p, struct mdm_qrtr *q, uint32_t instance)
 {
@@ -116,9 +126,11 @@ void mdm_dcm_packet(struct mdm_dcm *d, uint32_t node, uint32_t port, const uint8
         d->activations++;
         d->activate = true; /* (a network still to be ended is ended first) */
         if (d->activations <= 8)
-            mdm_say(d->p, "dcm: the modem's IMS asks for its network (%u so far): an access point name of %u letters, "
-                          "type %u, technology %u, IPv%u, profile %u; card %u, mark %u, service %u",
-                    d->activations, name, type, technology, d->family == 1 ? 6 : 4, d->profile & 0xffff, mark[0], mark[1], d->from == MDM_DCM_PORT2);
+            mdm_say(d->p,
+                    "dcm: the modem's IMS asks for its network (%u so far): an access point name of %u letters, "
+                    "type %u, technology %u, IPv%u, profile %u; card %u, mark %u, service %u",
+                    d->activations, name, type, technology, d->family == 1 ? 6 : 4, d->profile & 0xffff, mark[0],
+                    mark[1], d->from == MDM_DCM_PORT2);
     } else if (message == 0x0021) {
         const uint8_t more[4] = {0x10, 0x01, 0x00, d->pdp};
         memcpy(r + n, more, sizeof(more));
@@ -127,8 +139,7 @@ void mdm_dcm_packet(struct mdm_dcm *d, uint32_t node, uint32_t port, const uint8
         d->activate = d->address = false;
         d->deactivations++;
         if (d->deactivations <= 8)
-            mdm_say(d->p, "dcm: the modem's IMS gives its network up (%u so far)",
-                    d->deactivations);
+            mdm_say(d->p, "dcm: the modem's IMS gives its network up (%u so far)", d->deactivations);
     } else if (message == 0x0022) {
         d->address = true;
     }
@@ -136,11 +147,12 @@ void mdm_dcm_packet(struct mdm_dcm *d, uint32_t node, uint32_t port, const uint8
     r[6] = 0;
     e = mdm_qrtr_send_data(d->q, d->from, node, port, r, n);
     if (d->said++ < 40)
-        mdm_say(d->p, "dcm: request %#06x of %u bytes from node %u port %#x answered with %u bytes: %d", message, 7 + tl,
-                node, port, n, e);
+        mdm_say(d->p, "dcm: request %#06x of %u bytes from node %u port %#x answered with %u bytes: %d", message,
+                7 + tl, node, port, n, e);
 }
 
-void mdm_dcm_request(struct mdm_dcm *first, struct mdm_dcm *second, uint32_t to, uint32_t node, uint32_t port, const uint8_t *m, uint32_t size)
+void mdm_dcm_request(struct mdm_dcm *first, struct mdm_dcm *second, uint32_t to, uint32_t node, uint32_t port,
+                     const uint8_t *m, uint32_t size)
 {
     struct mdm_dcm *d = first;
     uint32_t tl, l = 0;

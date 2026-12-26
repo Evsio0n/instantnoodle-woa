@@ -10,7 +10,7 @@ VOID MicCapStop(VOID);
 
 /* For a call (voice.c): the path without a recording. The endpoint's recording waits while MicForCall is set. */
 extern BOOLEAN MicForCall;
-ULONG MicUp(ULONG *st);   /* 10: up; else the step that failed */
+ULONG MicUp(ULONG *st); /* 10: up; else the step that failed */
 VOID MicDown(VOID);
 BOOLEAN DmicUnmute(VOID);
 BOOLEAN DmicSettled(VOID);

@@ -24,11 +24,31 @@
 #define SAT_BAD        0x11u
 
 static uint16_t get_le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
-static uint32_t get_le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+static uint32_t get_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
 static uint64_t get_le64(const uint8_t *p) { return (uint64_t)get_le32(p) | (uint64_t)get_le32(p + 4) << 32; }
-static void put_le16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-static void put_le32(uint8_t *p, uint32_t v) { put_le16(p, v); put_le16(p + 2, v >> 16); }
-static void put_le64(uint8_t *p, uint64_t v) { put_le32(p, (uint32_t)v); put_le32(p + 4, (uint32_t)(v >> 32)); }
+
+static void put_le16(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void put_le32(uint8_t *p, uint32_t v)
+{
+    put_le16(p, v);
+    put_le16(p + 2, v >> 16);
+}
+
+static void put_le64(uint8_t *p, uint64_t v)
+{
+    put_le32(p, (uint32_t)v);
+    put_le32(p + 4, (uint32_t)(v >> 32));
+}
 
 void mdm_sat_init(struct mdm_sat *s, const struct mdm_platform *p, struct hk_mhi *mhi)
 {
@@ -90,7 +110,8 @@ uint32_t mdm_sat_gone(struct mdm_sat *s, uint8_t *out, uint32_t size)
 uint32_t mdm_sat_message(struct mdm_sat *s, const uint8_t *m, uint32_t n, uint8_t *out, uint32_t size)
 {
     uint32_t payload, id;
-    if (n < MDM_SAT_HEADER || n != MDM_SAT_HEADER + (payload = get_le16(m + 10)) || get_le16(m) != 1 || payload % 16 || n > size) {
+    if (n < MDM_SAT_HEADER || n != MDM_SAT_HEADER + (payload = get_le16(m + 10)) || get_le16(m) != 1 || payload % 16 ||
+        n > size) {
         s->bad++;
         mdm_say(s->p, "sat: a message that is none (%u bytes)", n);
         return 0;
@@ -110,7 +131,8 @@ uint32_t mdm_sat_message(struct mdm_sat *s, const uint8_t *m, uint32_t n, uint8_
         bool event = (word & 1) != 0;
         switch (type) {
         case 0x65: /* memory for the modem to reach: inside the window, the address is its own */
-            if (bytes && pointer >= s->p->dma_start && pointer + bytes - 1 <= s->p->dma_stop && pointer + bytes > pointer) {
+            if (bytes && pointer >= s->p->dma_start && pointer + bytes - 1 <= s->p->dma_stop &&
+                pointer + bytes > pointer) {
                 answer = pointer;
                 code = SAT_DONE;
                 s->maps++;
@@ -140,8 +162,8 @@ uint32_t mdm_sat_message(struct mdm_sat *s, const uint8_t *m, uint32_t n, uint8_
             s->refused++;
         /* (addresses of the DSP's own memory: sizes and outcomes are said, the addresses' top halves only) */
         if (s->said++ < 40)
-            mdm_say(s->p, "sat: the DSP asks %#x: %u bytes at %#x......, id %u%s: %s", type, bytes, (uint32_t)(pointer >> 24),
-                    number, event ? " (event)" : "", code == SAT_DONE ? "done" : "REFUSED");
+            mdm_say(s->p, "sat: the DSP asks %#x: %u bytes at %#x......, id %u%s: %s", type, bytes,
+                    (uint32_t)(pointer >> 24), number, event ? " (event)" : "", code == SAT_DONE ? "done" : "REFUSED");
         put_le64(e, answer);
         put_le32(e + 8, code << 24);
         put_le32(e + 12, 0x21u << 16);

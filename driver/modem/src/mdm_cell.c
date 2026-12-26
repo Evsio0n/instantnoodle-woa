@@ -98,7 +98,8 @@ uint32_t mdm_spn_text(const uint8_t *spn, uint32_t n, char *out, uint32_t size)
         return 0;
     for (uint32_t i = 1; i < n && spn[i] != 0xff; i++) {
         uint8_t c = spn[i];
-        bool same = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= ' ' && c <= '?' && c != '$');
+        bool same = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    (c >= ' ' && c <= '?' && c != '$');
         if (!same || k + 1 >= size) {
             out[0] = 0;
             return 0;
@@ -123,11 +124,16 @@ uint32_t mdm_rssi_code(int32_t dbm)
 uint32_t mdm_data_class(uint32_t radio)
 {
     switch (radio) {
-    case 4: return MDM_CLASS_GPRS; /* GSM */
-    case 5: return MDM_CLASS_UMTS;
-    case 8: return MDM_CLASS_LTE;
-    case 12: return MDM_CLASS_SA;  /* 5G NR; with LTE as its anchor the serving radio is LTE (8) */
-    default: return 0;
+    case 4:
+        return MDM_CLASS_GPRS; /* GSM */
+    case 5:
+        return MDM_CLASS_UMTS;
+    case 8:
+        return MDM_CLASS_LTE;
+    case 12:
+        return MDM_CLASS_SA; /* 5G NR; with LTE as its anchor the serving radio is LTE (8) */
+    default:
+        return 0;
     }
 }
 
@@ -138,5 +144,8 @@ uint32_t mdm_rsrp_code(int32_t dbm)
 
 uint32_t mdm_snr_code(int32_t tenths)
 {
-    return tenths == -32768 ? MDM_SNR_UNKNOWN : tenths < -230 ? 0 : tenths >= 400 ? 127 : (uint32_t)(tenths + 230) / 5 + 1;
+    return tenths == -32768 ? MDM_SNR_UNKNOWN
+           : tenths < -230  ? 0
+           : tenths >= 400  ? 127
+                            : (uint32_t)(tenths + 230) / 5 + 1;
 }

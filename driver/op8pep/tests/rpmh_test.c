@@ -179,11 +179,13 @@ static void testDb(void)
     CHECK(Op8CmdDbRail(db, DB_BYTES, "mmcx.lvl", &t) && t.Addr == 0x30080 && t.Count == 6 && t.Level[5] == 384);
     CHECK(Op8RailCorner(&t, 64) == 1 && Op8RailCorner(&t, 65) == 2 && Op8RailCorner(&t, 384) == 5);
     CHECK(Op8RailCorner(&t, 385) == OP8_CORNER_NONE);
-    CHECK(Op8CmdDbFind(db, DB_BYTES, "ldoa18", OP8_RPMH_VRM, &e) && e.Addr == 0x41c00 && e.AuxBytes == 4 && e.Aux[0] == 1);
+    CHECK(Op8CmdDbFind(db, DB_BYTES, "ldoa18", OP8_RPMH_VRM, &e) && e.Addr == 0x41c00 && e.AuxBytes == 4 &&
+          e.Aux[0] == 1);
     CHECK(Op8CmdDbFind(db, DB_BYTES, "smpa4", OP8_RPMH_VRM, &e) && e.Addr == 0x40000);
     CHECK(!Op8CmdDbFind(db, DB_BYTES, "twice", OP8_RPMH_VRM, &e));
     CHECK(!Op8CmdDbFind(db, DB_BYTES, "ldoa18", OP8_RPMH_ARC, &e));
-    CHECK(!Op8CmdDbFind(db, DB_BYTES, "ldoa1", OP8_RPMH_VRM, &e) && !Op8CmdDbFind(db, DB_BYTES, "mmcx.lvl2", OP8_RPMH_ARC, &e));
+    CHECK(!Op8CmdDbFind(db, DB_BYTES, "ldoa1", OP8_RPMH_VRM, &e) &&
+          !Op8CmdDbFind(db, DB_BYTES, "mmcx.lvl2", OP8_RPMH_ARC, &e));
     CHECK(!Op8CmdDbFind(db, DB_BYTES, "wrong", OP8_RPMH_ARC, &e));
     CHECK(!Op8CmdDbRail(db, DB_BYTES, "falls", &t) && !Op8CmdDbRail(db, DB_BYTES, "gap", &t) &&
           !Op8CmdDbRail(db, DB_BYTES, "start", &t));
@@ -242,7 +244,8 @@ static void testRsc(void)
     int i, w;
     simNew(&s, &r);
     CHECK(Op8RscInit(&r) == OP8_RSC_OK && r.Tcs == 8 && r.Commands == 16 && !s.writes);
-    CHECK(Op8RscSend(&r, two, 2) == OP8_RSC_OK && s.sends == 2 && s.sentAddr[0] == 0x30080 && s.sent[0] == 4 && s.sent[1] == 1);
+    CHECK(Op8RscSend(&r, two, 2) == OP8_RSC_OK && s.sends == 2 && s.sentAddr[0] == 0x30080 && s.sent[0] == 4 &&
+          s.sent[1] == 1);
     CHECK(r.LastUs >= 120 && r.LastUs <= 140 && !r.Broken && !s.foreign);
     CHECK(!s.reg[(TCS0 + 0x1c) / 4] && !s.reg[(TCS0 + 0x14) / 4] && !s.irqLatch);
     /* The second transfer must not take the first one's completion for its own. */

@@ -14,84 +14,93 @@
 
 int venus_queue_initialize(VENUS_HFI_QUEUES *queues, volatile void *memory, size_t bytes)
 {
-    if (!queues || !memory || ((uintptr_t)memory & 7) || bytes != VenusArenaBytes) return 0;
+    if (!queues || !memory || ((uintptr_t)memory & 7) || bytes != VenusArenaBytes)
+        return 0;
     volatile uint32_t *words = memory;
-    for (size_t i=0; i<bytes/sizeof(*words); ++i) words[i]=0;
-    volatile VENUS_QUEUE_TABLE *table=memory;
-    table->Bytes=sizeof(*table);
-    table->HeaderOffset=offsetof(VENUS_QUEUE_TABLE,Header);
-    static const char ownerName[]="op8vd4";
-    for (size_t i=0; i<sizeof(ownerName); ++i) table->Name[i]=ownerName[i];
+    for (size_t i = 0; i < bytes / sizeof(*words); ++i)
+        words[i] = 0;
+    volatile VENUS_QUEUE_TABLE *table = memory;
+    table->Bytes = sizeof(*table);
+    table->HeaderOffset = offsetof(VENUS_QUEUE_TABLE, Header);
+    static const char ownerName[] = "op8vd4";
+    for (size_t i = 0; i < sizeof(ownerName); ++i)
+        table->Name[i] = ownerName[i];
     /* No host pointer is shared. Keep the optional trace page zero and all
        device addresses unpublished until the device owns its translations. */
-    words[VenusSfrOffset/4]=VenusSfrBytes;
-    table->HeaderBytes=sizeof(VENUS_QUEUE_HEADER);
-    table->Queues=table->ActiveQueues=VenusRingCount;
-    for (unsigned i=0;i<VenusRingCount;++i) {
-        volatile VENUS_QUEUE_HEADER *q=&table->Header[i];
-        q->Active=1;                                   /* venus_set_qhdr_defaults, hfi_venus.c:764-770 */
-        q->Type=VenusQueueTypeDefault | i;             /* :765, 823-827 */
-        q->Words=VenusRingWords;                       /* :766 */
-        q->RxWatermark=q->TxWatermark=1;
-        q->RxRequested=i!=2;                           /* :770, dbg queue 0 at :843 */
-        queues->Ring[i]=words+VenusRingOffset/sizeof(*words)+i*VenusRingWords;
+    words[VenusSfrOffset / 4] = VenusSfrBytes;
+    table->HeaderBytes = sizeof(VENUS_QUEUE_HEADER);
+    table->Queues = table->ActiveQueues = VenusRingCount;
+    for (unsigned i = 0; i < VenusRingCount; ++i) {
+        volatile VENUS_QUEUE_HEADER *q = &table->Header[i];
+        q->Active = 1;                       /* venus_set_qhdr_defaults, hfi_venus.c:764-770 */
+        q->Type = VenusQueueTypeDefault | i; /* :765, 823-827 */
+        q->Words = VenusRingWords;           /* :766 */
+        q->RxWatermark = q->TxWatermark = 1;
+        q->RxRequested = i != 2; /* :770, dbg queue 0 at :843 */
+        queues->Ring[i] = words + VenusRingOffset / sizeof(*words) + i * VenusRingWords;
     }
     queue_fence();
-    queues->Table=table;
+    queues->Table = table;
     return 1;
 }
 
 int venus_queue_stage_rings(VENUS_HFI_QUEUES *queues, uint64_t logical)
 {
-    if (!queues || !queues->Table || logical<0x25800000ULL ||
-        logical>0xe0000000ULL-VenusArenaBytes || (logical&4095u)) return 0;
-    volatile VENUS_QUEUE_TABLE *table=queues->Table;
-    if (table->Bytes!=VenusRingOffset || table->HeaderBytes!=sizeof(VENUS_QUEUE_HEADER) ||
-        table->Queues!=VenusRingCount || table->ActiveQueues!=VenusRingCount) return 0;
-    for (unsigned i=0;i<VenusRingCount;i++) {
-        volatile VENUS_QUEUE_HEADER *q=&table->Header[i];
-        size_t offset=VenusRingOffset+i*VenusRingBytes;
-        if (queues->Ring[i]!=(volatile uint32_t *)((volatile uint8_t *)table+offset) ||
-            q->Active!=1 || q->Words!=VenusRingWords || q->Read || q->Write || q->DeviceStart)
+    if (!queues || !queues->Table || logical < 0x25800000ULL || logical > 0xe0000000ULL - VenusArenaBytes ||
+        (logical & 4095u))
+        return 0;
+    volatile VENUS_QUEUE_TABLE *table = queues->Table;
+    if (table->Bytes != VenusRingOffset || table->HeaderBytes != sizeof(VENUS_QUEUE_HEADER) ||
+        table->Queues != VenusRingCount || table->ActiveQueues != VenusRingCount)
+        return 0;
+    for (unsigned i = 0; i < VenusRingCount; i++) {
+        volatile VENUS_QUEUE_HEADER *q = &table->Header[i];
+        size_t offset = VenusRingOffset + i * VenusRingBytes;
+        if (queues->Ring[i] != (volatile uint32_t *)((volatile uint8_t *)table + offset) || q->Active != 1 ||
+            q->Words != VenusRingWords || q->Read || q->Write || q->DeviceStart)
             return 0;
     }
-    for (unsigned i=0;i<VenusRingCount;i++)
-        table->Header[i].DeviceStart=(uint32_t)(logical+VenusRingOffset+i*VenusRingBytes);
+    for (unsigned i = 0; i < VenusRingCount; i++)
+        table->Header[i].DeviceStart = (uint32_t)(logical + VenusRingOffset + i * VenusRingBytes);
     queue_fence();
     return 1;
 }
 
 /* venus_write_queue (hfi_venus.c:162-237) + venus_iface_cmdq_write_nolock (:391-428). */
-enum venus_queue_result venus_queue_send(VENUS_HFI_QUEUES *queues,const uint32_t *packet,
-                                         size_t bytes,int sync,int *notify)
+enum venus_queue_result venus_queue_send(VENUS_HFI_QUEUES *queues, const uint32_t *packet, size_t bytes, int sync,
+                                         int *notify)
 {
-    if (!notify) return VenusQueueInvalid;
-    *notify=0;
-    if (!queues || !queues->Table || !queues->Ring[0] || !packet || bytes<8 || (bytes & 3) ||
-        bytes>VenusPacketMax || packet[0]!=bytes) return VenusQueueInvalid;
-    volatile VENUS_QUEUE_HEADER *q=&queues->Table->Header[0];
-    uint32_t dwords=(uint32_t)(bytes/4);
-    uint32_t rd=q->Read, wr=q->Write, qsize=q->Words;
-    queue_fence();                                     /* rmb() :188 */
-    if (qsize>VenusRingWords || !qsize || rd>=qsize || wr>=qsize) return VenusQueueInvalid;   /* :190-191 */
-    uint32_t empty=wr>=rd ? qsize-(wr-rd) : rd-wr;     /* :193-196 */
-    if (empty<=dwords) {                               /* :198-202 */
-        q->TxRequested=1;
+    if (!notify)
+        return VenusQueueInvalid;
+    *notify = 0;
+    if (!queues || !queues->Table || !queues->Ring[0] || !packet || bytes < 8 || (bytes & 3) ||
+        bytes > VenusPacketMax || packet[0] != bytes)
+        return VenusQueueInvalid;
+    volatile VENUS_QUEUE_HEADER *q = &queues->Table->Header[0];
+    uint32_t dwords = (uint32_t)(bytes / 4);
+    uint32_t rd = q->Read, wr = q->Write, qsize = q->Words;
+    queue_fence(); /* rmb() :188 */
+    if (qsize > VenusRingWords || !qsize || rd >= qsize || wr >= qsize)
+        return VenusQueueInvalid;                            /* :190-191 */
+    uint32_t empty = wr >= rd ? qsize - (wr - rd) : rd - wr; /* :193-196 */
+    if (empty <= dwords) {                                   /* :198-202 */
+        q->TxRequested = 1;
         queue_fence();
         return VenusQueueFull;
     }
-    q->TxRequested=0;                                  /* :205-207 */
+    q->TxRequested = 0; /* :205-207 */
     queue_fence();
-    for (uint32_t i=0;i<dwords;++i) {                  /* :216-225, with wrap */
-        queues->Ring[0][wr]=packet[i];
-        if (++wr==qsize) wr=0;
+    for (uint32_t i = 0; i < dwords; ++i) { /* :216-225, with wrap */
+        queues->Ring[0][wr] = packet[i];
+        if (++wr == qsize)
+            wr = 0;
     }
-    queue_fence();                                     /* wmb() :228 */
-    q->Write=wr;
-    *notify=q->RxRequested!=0;                         /* :230-231 */
-    queue_fence();                                     /* mb() :234 */
-    if (sync) {                                        /* :414-422 */
-        queues->Table->Header[1].RxRequested=1;
+    queue_fence(); /* wmb() :228 */
+    q->Write = wr;
+    *notify = q->RxRequested != 0; /* :230-231 */
+    queue_fence();                 /* mb() :234 */
+    if (sync) {                    /* :414-422 */
+        queues->Table->Header[1].RxRequested = 1;
         queue_fence();
     }
     return VenusQueueOk;
@@ -100,62 +109,86 @@ enum venus_queue_result venus_queue_send(VENUS_HFI_QUEUES *queues,const uint32_t
 static void diag_fill(volatile VENUS_QUEUE_HEADER *q, volatile uint32_t *ring, uint32_t rd, uint32_t qsize,
                       VENUS_RECV_DIAG *diag)
 {
-    if (!diag) return;
-    volatile uint32_t *h=(volatile uint32_t *)q;
-    for (unsigned i=0;i<VenusHeaderWords;++i) diag->Header[i]=h[i];
-    for (unsigned i=0;i<8;++i) diag->Ring[i]=(rd+i<qsize) ? ring[rd+i] : 0xFFFFFFFFu;
+    if (!diag)
+        return;
+    volatile uint32_t *h = (volatile uint32_t *)q;
+    for (unsigned i = 0; i < VenusHeaderWords; ++i)
+        diag->Header[i] = h[i];
+    for (unsigned i = 0; i < 8; ++i)
+        diag->Ring[i] = (rd + i < qsize) ? ring[rd + i] : 0xFFFFFFFFu;
 }
 
 /* venus_read_queue (hfi_venus.c:239-342); queue 1 = message, 2 = debug. */
-enum venus_queue_result venus_queue_receive(VENUS_HFI_QUEUES *queues,unsigned queue,
-                                            uint32_t *packet,size_t capacity,
-                                            size_t *bytes,int *notify,VENUS_RECV_DIAG *diag)
+enum venus_queue_result venus_queue_receive(VENUS_HFI_QUEUES *queues, unsigned queue, uint32_t *packet, size_t capacity,
+                                            size_t *bytes, int *notify, VENUS_RECV_DIAG *diag)
 {
-    if (!bytes || !notify) return VenusQueueInvalid;
-    *bytes=0; *notify=0;
-    if (!queues || !queues->Table || queue<1 || queue>2 || !queues->Ring[queue] || !packet)
+    if (!bytes || !notify)
         return VenusQueueInvalid;
-    if (capacity<VenusPacketMax) return VenusQueueShortBuffer;
-    volatile VENUS_QUEUE_HEADER *q=&queues->Table->Header[queue];
-    volatile uint32_t *ring=queues->Ring[queue];
-    uint32_t type=q->Type, rd=q->Read, wr=q->Write, qsize=q->Words;
-    if (qsize>VenusRingWords) { diag_fill(q,ring,0,0,diag); return VenusQueueInvalid; }   /* :262-263 */
-    queue_fence();                                     /* rmb() :266 */
-    uint32_t recv_request=(type & VenusCtrlToHostMsg) ? 1u : 0u;   /* :268-276 */
-    if (rd==wr) {                                      /* :278-284 */
-        q->RxRequested=recv_request;
+    *bytes = 0;
+    *notify = 0;
+    if (!queues || !queues->Table || queue < 1 || queue > 2 || !queues->Ring[queue] || !packet)
+        return VenusQueueInvalid;
+    if (capacity < VenusPacketMax)
+        return VenusQueueShortBuffer;
+    volatile VENUS_QUEUE_HEADER *q = &queues->Table->Header[queue];
+    volatile uint32_t *ring = queues->Ring[queue];
+    uint32_t type = q->Type, rd = q->Read, wr = q->Write, qsize = q->Words;
+    if (qsize > VenusRingWords) {
+        diag_fill(q, ring, 0, 0, diag);
+        return VenusQueueInvalid;
+    }                                                              /* :262-263 */
+    queue_fence();                                                 /* rmb() :266 */
+    uint32_t recv_request = (type & VenusCtrlToHostMsg) ? 1u : 0u; /* :268-276 */
+    if (rd == wr) {                                                /* :278-284 */
+        q->RxRequested = recv_request;
         queue_fence();
         return VenusQueueEmpty;
     }
-    if (rd>=qsize) { diag_fill(q,ring,0,0,diag); return VenusQueueInvalid; }   /* rd_ptr bound, :286-290 */
-    uint32_t size=ring[rd], dwords=size>>2;            /* :292 */
-    if (diag) diag->SizeWord=size;
-    if (!dwords) { diag_fill(q,ring,rd,qsize,diag); return VenusQueueNotReady; }   /* :293-294 */
-    uint32_t used=wr>=rd ? wr-rd : qsize-rd+wr;
+    if (rd >= qsize) {
+        diag_fill(q, ring, 0, 0, diag);
+        return VenusQueueInvalid;
+    }                                             /* rd_ptr bound, :286-290 */
+    uint32_t size = ring[rd], dwords = size >> 2; /* :292 */
+    if (diag)
+        diag->SizeWord = size;
+    if (!dwords) {
+        diag_fill(q, ring, rd, qsize, diag);
+        return VenusQueueNotReady;
+    } /* :293-294 */
+    uint32_t used = wr >= rd ? wr - rd : qsize - rd + wr;
     uint32_t newrd;
-    enum venus_queue_result result=VenusQueueOk;
-    if (dwords*4u<=VenusPacketMax && rd<=qsize) {      /* :297 */
-        if (wr<qsize && dwords>used) { diag_fill(q,ring,rd,qsize,diag); return VenusQueueNotReady; }
-        newrd=rd;
-        for (uint32_t i=0;i<dwords;++i) {              /* :298-307, copy with wrap */
-            packet[i]=ring[newrd];
-            if (++newrd==qsize) newrd=0;
+    enum venus_queue_result result = VenusQueueOk;
+    if (dwords * 4u <= VenusPacketMax && rd <= qsize) { /* :297 */
+        if (wr < qsize && dwords > used) {
+            diag_fill(q, ring, rd, qsize, diag);
+            return VenusQueueNotReady;
         }
-        if (diag) diag->Copied0=packet[0];
-        if ((packet[0]>>2)!=dwords) { diag_fill(q,ring,rd,qsize,diag); return VenusQueueNotReady; }   /* :308-310 */
-        *bytes=dwords*4u;
-    } else {                                           /* bad packet received, dropping (:311-315) */
-        diag_fill(q,ring,rd,qsize,diag);
-        newrd=q->Write;
-        result=VenusQueueDropped;
+        newrd = rd;
+        for (uint32_t i = 0; i < dwords; ++i) { /* :298-307, copy with wrap */
+            packet[i] = ring[newrd];
+            if (++newrd == qsize)
+                newrd = 0;
+        }
+        if (diag)
+            diag->Copied0 = packet[0];
+        if ((packet[0] >> 2) != dwords) {
+            diag_fill(q, ring, rd, qsize, diag);
+            return VenusQueueNotReady;
+        } /* :308-310 */
+        *bytes = dwords * 4u;
+    } else { /* bad packet received, dropping (:311-315) */
+        diag_fill(q, ring, rd, qsize, diag);
+        newrd = q->Write;
+        result = VenusQueueDropped;
     }
-    queue_fence();                                     /* rmb() :318 */
-    q->Read=newrd;                                     /* :320 */
-    queue_fence();                                     /* wmb() :322 */
-    rd=q->Read; wr=q->Write;                           /* :324-327 */
+    queue_fence();   /* rmb() :318 */
+    q->Read = newrd; /* :320 */
+    queue_fence();   /* wmb() :322 */
+    rd = q->Read;
+    wr = q->Write; /* :324-327 */
     queue_fence();
-    q->RxRequested=(rd!=wr) ? 0u : recv_request;       /* :329-332 */
-    *notify=q->TxRequested!=0;                         /* :334 */
-    queue_fence();                                     /* mb() :337 */
+    q->RxRequested = (rd != wr) ? 0u : recv_request; /* :329-332 */
+    *notify = q->TxRequested != 0;                   /* :334 */
+    queue_fence();                                   /* mb() :337 */
     return result;
 }

@@ -5,7 +5,7 @@
 
 #include <ntddk.h>
 
-extern BOOLEAN VoiceArmed;   /* the switch of the call part (service value VoiceArm) */
+extern BOOLEAN VoiceArmed; /* the switch of the call part (service value VoiceArm) */
 /* What op8mdm last said (its thread writes, ours reads) and what it is answered (ours writes, its reads). */
 extern volatile ULONG WantRun, WantCall, WantSpeaker, WantAt;
 extern volatile ULONG PubMailbox, PubSound, PubStep, PubStatus, PubRoute;

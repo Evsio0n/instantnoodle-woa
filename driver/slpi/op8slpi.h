@@ -22,24 +22,29 @@ VOID SetFailed(ULONG e);
  * All receipt updates after DriverEntry run on the SLPI worker. *Utc fields are UTC FILETIME;
  * FirstAccelDspTicks is the sensor's own DSP timestamp. */
 enum { SeeStarting, SeeBound, SeeAccelPublished, SeeWaiting, SeeStopped, SeeFailed };
+
 typedef struct {
     ULONG Version, Bytes, Mode, BootStage, Error, State, Generation, LocalPort, Node, Port;
     ULONG64 RunUtc, UpdatedUtc, FirstAccelUtc, FirstAccelDspTicks, AccelPublishCount;
 } OP8_SEE_RECEIPT;
-C_ASSERT(sizeof(OP8_SEE_RECEIPT)==80);
+
+C_ASSERT(sizeof(OP8_SEE_RECEIPT) == 80);
+
 /* Request id is monotonic within RunUtc. One bounded binary value tracks a
  * submitted close through transport publication and the first accelerometer sample
  * acknowledged on the new binding (same epoch, port and endpoint). */
 enum { RebindIdle, RebindRejected, RebindQueued, RebindPublished, RebindProven, RebindFailed };
+
 typedef struct {
     ULONG Version, Bytes, Nonce, Phase, Result, FromEpoch, ToEpoch, OldLocal, NewLocal, Node, Port, Reserved;
     ULONG64 RunUtc, UpdatedUtc;
 } OP8_REBIND_RECEIPT;
-C_ASSERT(sizeof(OP8_REBIND_RECEIPT)==64);
+
+C_ASSERT(sizeof(OP8_REBIND_RECEIPT) == 64);
 
 extern OP8_SEE_RECEIPT SeeReceipt;
 extern OP8_REBIND_RECEIPT Rebind;
 extern ULONG LastRebindRequest;
 ULONG64 SeeUtc(VOID);
 VOID SaveSee(VOID);
-VOID SaveRebind(ULONG phase,NTSTATUS status);
+VOID SaveRebind(ULONG phase, NTSTATUS status);

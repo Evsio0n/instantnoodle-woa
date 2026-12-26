@@ -26,7 +26,8 @@ PNET_DRIVER_GLOBALS NetDriverGlobals;
 NETFUNC NetFunctions[NetFunctionTableNumEntries];
 C_ASSERT(NetFunctionTableNumEntries == 122);
 __declspec(allocate(".kmdfclassbind$b")) OP8_CLASS_BIND Op8NetClassBind = {
-    sizeof(OP8_CLASS_BIND), L"NetAdapterCx", 2, 1, 0, NetFunctions, NetFunctionTableNumEntries, &NetDriverGlobals, NULL, NULL, NULL,
+    sizeof(OP8_CLASS_BIND),     L"NetAdapterCx",   2,    1,    0,    NetFunctions,
+    NetFunctionTableNumEntries, &NetDriverGlobals, NULL, NULL, NULL,
 };
 
 #define FRAME 1500u /* the longest packet: the adapter's MTU */
@@ -51,6 +52,7 @@ typedef struct {
     struct op8net *net;
 } NET;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(NET, Net)
+
 typedef struct {
     struct op8net *net;
     const NET_RING_COLLECTION *rings;
@@ -168,7 +170,8 @@ static void RxAdvance(NETPACKETQUEUE q)
             fits = f->Offset + len <= f->Capacity;
             /* (Windows set the fragment's offset, the room it keeps in front of the data) */
             if (fits)
-                RtlCopyMemory(NetExtensionGetFragmentVirtualAddressOffset(f, &c->va, fr->BeginIndex), n->rx[n->rx_tail % RXQ], len);
+                RtlCopyMemory(NetExtensionGetFragmentVirtualAddressOffset(f, &c->va, fr->BeginIndex),
+                              n->rx[n->rx_tail % RXQ], len);
             else
                 n->n.rx_lost++;
             n->rx_tail++;

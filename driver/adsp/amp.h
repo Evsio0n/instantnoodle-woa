@@ -12,7 +12,8 @@ VOID AmpStop(VOID);
 
 /* The next AmpStart() uses the wanted route; AmpSwitch() changes it now, the amplifiers down and up again. */
 enum { ROUTE_BOTH, ROUTE_EARPIECE, ROUTE_HANDSFREE };
+
 VOID AmpWant(ULONG route);
 VOID AmpSwitch(ULONG route);
-BOOLEAN AmpRouteIs(ULONG route);   /* the route is this one and its amplifiers run */
+BOOLEAN AmpRouteIs(ULONG route); /* the route is this one and its amplifiers run */
 BOOLEAN HandsfreeCan(VOID);

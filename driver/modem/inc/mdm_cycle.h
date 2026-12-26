@@ -12,18 +12,38 @@
 #include <stdint.h>
 
 /* register pages of 4 KB; the addresses are in the driver (op8mdm.c) */
-enum { MDM_CY_ROOT, MDM_CY_END, MDM_CY_IATU, MDM_CY_PARF, MDM_CY_PARF_TYPE, MDM_CY_PARF_SID, MDM_CY_PHY, MDM_CY_RESET,
-       MDM_CY_PHY_RESET, MDM_CY_PERST, MDM_CY_PAGES };
-enum { MDM_CY_NOT_RUN, MDM_CY_DONE, MDM_CY_NOT_OURS, MDM_CY_NO_PHY, MDM_CY_NO_LINK, MDM_CY_NO_MODEM, MDM_CY_NOT_RESTORED };
+enum {
+    MDM_CY_ROOT,
+    MDM_CY_END,
+    MDM_CY_IATU,
+    MDM_CY_PARF,
+    MDM_CY_PARF_TYPE,
+    MDM_CY_PARF_SID,
+    MDM_CY_PHY,
+    MDM_CY_RESET,
+    MDM_CY_PHY_RESET,
+    MDM_CY_PERST,
+    MDM_CY_PAGES
+};
+
+enum {
+    MDM_CY_NOT_RUN,
+    MDM_CY_DONE,
+    MDM_CY_NOT_OURS,
+    MDM_CY_NO_PHY,
+    MDM_CY_NO_LINK,
+    MDM_CY_NO_MODEM,
+    MDM_CY_NOT_RESTORED
+};
 
 struct mdm_cycle {
-    uint32_t state, attempts;                /* MDM_CY_* of the last attempt */
-    uint32_t l23;                            /* the port's PM status after PME_Turn_Off (bit 5: the modem was ready) */
-    uint32_t link_before, link_after;        /* Link Control and Status of the port (speed 19:16, width 25:20) */
-    uint32_t train_ms, answer_ms;            /* until the link was up, until the modem's config space answered */
-    uint32_t ltssm;                          /* the port's state at the end of an attempt that failed */
-    uint32_t put_back;                       /* words of both ends that were not as before and were written */
-    uint32_t differ, differ_at[6];           /* words of the port that still differ afterwards, the first few */
+    uint32_t state, attempts;         /* MDM_CY_* of the last attempt */
+    uint32_t l23;                     /* the port's PM status after PME_Turn_Off (bit 5: the modem was ready) */
+    uint32_t link_before, link_after; /* Link Control and Status of the port (speed 19:16, width 25:20) */
+    uint32_t train_ms, answer_ms;     /* until the link was up, until the modem's config space answered */
+    uint32_t ltssm;                   /* the port's state at the end of an attempt that failed */
+    uint32_t put_back;                /* words of both ends that were not as before and were written */
+    uint32_t differ, differ_at[6];    /* words of the port that still differ afterwards, the first few */
 };
 
 struct mdm_cycle_ops {

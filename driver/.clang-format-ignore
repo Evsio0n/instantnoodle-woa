@@ -1,0 +1,4 @@
+# tables taken over as they are, one row per entry
+slpi/xnu/registry_keys.h
+slpi/xnu/slpi_oem130_words.h
+slpi/xnu/slpi_config_manifest.h

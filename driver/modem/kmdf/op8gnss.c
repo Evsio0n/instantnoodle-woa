@@ -12,7 +12,7 @@
 #define SESSIONS 4u
 
 struct session {
-    ULONG id;           /* the location service's number for it */
+    ULONG id; /* the location service's number for it */
     GNSS_FIXSESSIONTYPE type;
     ULONG interval;     /* ms */
     ULONG serial;       /* the last place it was given */
@@ -21,18 +21,20 @@ struct session {
 };
 
 struct op8gnss {
-    KSPIN_LOCK lock;    /* the sessions, the last place */
+    KSPIN_LOCK lock; /* the sessions, the last place */
     PKEVENT wake;
     struct session session[SESSIONS];
-    struct mdm_fix fix; /* wiped when no session is left */
-    WDFQUEUE fixes;     /* requests that wait for a place */
-    WDFQUEUE hold;      /* those of them looked at already, while the others are */
-    WDFQUEUE listeners; /* requests that wait for an event this receiver does not have */
+    struct mdm_fix fix;             /* wiped when no session is left */
+    WDFQUEUE fixes;                 /* requests that wait for a place */
+    WDFQUEUE hold;                  /* those of them looked at already, while the others are */
+    WDFQUEUE listeners;             /* requests that wait for an event this receiver does not have */
     struct op8gnss_refused refused; /* the last request refused, for the log */
     BOOLEAN refused_new;
 };
 
-typedef struct { struct op8gnss *g; } CHILD;
+typedef struct {
+    struct op8gnss *g;
+} CHILD;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(CHILD, Child)
 
 static ULONG Wanted(struct op8gnss *g) /* (with the lock) */
@@ -250,11 +252,13 @@ static NTSTATUS Begin(struct op8gnss *g, WDFFILEOBJECT file, const GNSS_FIXSESSI
         return STATUS_NOT_SUPPORTED;
     /* (the header does not say the interval's unit: below 100 it can only be seconds) */
     if (q->SessionType == GNSS_FixSession_ContinuousTracking)
-        interval = q->ContinuousParam.PreferredInterval < 100 ? q->ContinuousParam.PreferredInterval * 1000 : q->ContinuousParam.PreferredInterval;
+        interval = q->ContinuousParam.PreferredInterval < 100 ? q->ContinuousParam.PreferredInterval * 1000
+                                                              : q->ContinuousParam.PreferredInterval;
     interval = interval < 1000 ? 1000 : interval > 3600000 ? 3600000 : interval;
     KeAcquireSpinLock(&g->lock, &irql);
     for (ULONG i = 0; i < SESSIONS; i++) {
-        if (g->session[i].file && (change ? g->session[i].file == file && g->session[i].id == q->FixSessionID : g->session[i].type == q->SessionType)) {
+        if (g->session[i].file && (change ? g->session[i].file == file && g->session[i].id == q->FixSessionID
+                                          : g->session[i].type == q->SessionType)) {
             k = &g->session[i];
             s = change ? STATUS_SUCCESS : STATUS_DEVICE_BUSY;
             break;
@@ -316,7 +320,8 @@ static VOID Ioctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n,
         }
         break;
     case IOCTL_GNSS_SEND_DRIVERCOMMAND:
-        s = WdfRequestRetrieveInputBuffer(request, FIELD_OFFSET(GNSS_DRIVERCOMMAND_PARAM, CommandData) + sizeof(BOOL), &b, NULL);
+        s = WdfRequestRetrieveInputBuffer(request, FIELD_OFFSET(GNSS_DRIVERCOMMAND_PARAM, CommandData) + sizeof(BOOL),
+                                          &b, NULL);
         if (NT_SUCCESS(s)) { /* the location switch turned off ends what this program started */
             GNSS_DRIVERCOMMAND_PARAM *c = b;
             if (c->CommandType != GNSS_SetLocationServiceEnabled)
@@ -334,7 +339,8 @@ static VOID Ioctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n,
     case IOCTL_GNSS_STOP_FIXSESSION:
         s = WdfRequestRetrieveInputBuffer(request, sizeof(GNSS_STOPFIXSESSION_PARAM), &b, NULL);
         if (NT_SUCCESS(s)) {
-            s = EndSessions(g, file, &((GNSS_STOPFIXSESSION_PARAM *)b)->FixSessionID) ? STATUS_SUCCESS : STATUS_NOT_FOUND;
+            s = EndSessions(g, file, &((GNSS_STOPFIXSESSION_PARAM *)b)->FixSessionID) ? STATUS_SUCCESS
+                                                                                      : STATUS_NOT_FOUND;
             AnswerRequests(g);
         }
         break;

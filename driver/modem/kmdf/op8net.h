@@ -7,6 +7,7 @@
 #pragma once
 
 struct op8net;
+
 struct op8net_counts {
     ULONG tx_queues, rx_queues; /* queues Windows made */
     ULONG tx_lost, rx_lost;     /* packets that did not fit the two queues between Windows and the modem's thread */

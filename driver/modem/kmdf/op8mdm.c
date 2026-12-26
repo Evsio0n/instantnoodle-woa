@@ -58,44 +58,51 @@
 #include "op8voice.h"
 #include "op8wlan.h"
 
-#define SAT_SLOTS 8u
-#define IOCTL_OP8_PHONE_STATE   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_READ_ACCESS)
-#define IOCTL_OP8_PHONE_DIAL    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x801, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_ANSWER  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x802, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_END     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x803, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_SPEAKER CTL_CODE(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_KEYS    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_MANAGE  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x806, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_USSD    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x807, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define SAT_SLOTS                  8u
+#define IOCTL_OP8_PHONE_STATE      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_READ_ACCESS)
+#define IOCTL_OP8_PHONE_DIAL       CTL_CODE(FILE_DEVICE_UNKNOWN, 0x801, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_ANSWER     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x802, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_END        CTL_CODE(FILE_DEVICE_UNKNOWN, 0x803, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_SPEAKER    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_KEYS       CTL_CODE(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_MANAGE     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x806, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_USSD       CTL_CODE(FILE_DEVICE_UNKNOWN, 0x807, METHOD_BUFFERED, FILE_WRITE_ACCESS)
 #define IOCTL_OP8_PHONE_USSD_STATE CTL_CODE(FILE_DEVICE_UNKNOWN, 0x808, METHOD_BUFFERED, FILE_READ_ACCESS)
-#define IOCTL_OP8_PHONE_LINE    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x809, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_PHONE_PARTIES CTL_CODE(FILE_DEVICE_UNKNOWN, 0x80a, METHOD_BUFFERED, FILE_READ_ACCESS)
-#define IOCTL_OP8_WIFI_TELL     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x810, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_WIFI_TRY      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x811, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_WIFI_DIAG     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x812, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define IOCTL_OP8_WIFI_PIPE_READ  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x813, METHOD_BUFFERED, FILE_READ_ACCESS)
-#define IOCTL_OP8_WIFI_PIPE_WRITE CTL_CODE(FILE_DEVICE_UNKNOWN, 0x814, METHOD_BUFFERED, FILE_WRITE_ACCESS)
-#define PIPE_SLOTS 64u  /* records waiting, each way */
-#define PIPE_HEAD  4u   /* a record as a program sees it: kind, link, length (2 bytes), then the bytes */
-#define PIPE_HELD  (3 * 10000000ull) /* a program holds the pipe while a read of its waits or came this long ago at most */
-struct pipe_slot { UCHAR kind, link; USHORT n; UCHAR d[MDM_PIPE_BYTES]; };
+#define IOCTL_OP8_PHONE_LINE       CTL_CODE(FILE_DEVICE_UNKNOWN, 0x809, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_PHONE_PARTIES    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x80a, METHOD_BUFFERED, FILE_READ_ACCESS)
+#define IOCTL_OP8_WIFI_TELL        CTL_CODE(FILE_DEVICE_UNKNOWN, 0x810, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_WIFI_TRY         CTL_CODE(FILE_DEVICE_UNKNOWN, 0x811, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_WIFI_DIAG        CTL_CODE(FILE_DEVICE_UNKNOWN, 0x812, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define IOCTL_OP8_WIFI_PIPE_READ   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x813, METHOD_BUFFERED, FILE_READ_ACCESS)
+#define IOCTL_OP8_WIFI_PIPE_WRITE  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x814, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define PIPE_SLOTS                 64u /* records waiting, each way */
+#define PIPE_HEAD                  4u  /* a record as a program sees it: kind, link, length (2 bytes), then the bytes */
+#define PIPE_HELD \
+    (3 * 10000000ull) /* a program holds the pipe while a read of its waits or came this long ago at most */
+
+struct pipe_slot {
+    UCHAR kind, link;
+    USHORT n;
+    UCHAR d[MDM_PIPE_BYTES];
+};
+
 #define DIAG_RING 8192u /* kept messages of the modem's waiting for the program that reads them */
 C_ASSERT(sizeof(struct mdm_diag_record) == 44);
 
-#define POOL_BYTES  (4u << 20)
-#define BOUNCE      (64u * 1024u)
-#define LOG_LINES   200
-#define LOG_LEN     176
-#define SMMU_PHYS   0x15000000ULL
-#define WATCH_S     90
+#define POOL_BYTES   (4u << 20)
+#define BOUNCE       (64u * 1024u)
+#define LOG_LINES    200
+#define LOG_LEN      176
+#define SMMU_PHYS    0x15000000ULL
+#define WATCH_S      90
 #define QUIET_S      600 /* without Watch: Result, Stage and Log are written on a stage change and this often */
-#define READY_WAIT_S 60 /* D0Entry waits this long at most for the modem's start (12 s when all is well) */
+#define READY_WAIT_S 60  /* D0Entry waits this long at most for the modem's start (12 s when all is well) */
 
 typedef struct {
     WDFDEVICE dev;
     volatile UCHAR *bar;
     ULONG bar_len;
-    ULONG bar_bad;           /* accesses outside BAR0, refused */
+    ULONG bar_bad; /* accesses outside BAR0, refused */
     BUS_INTERFACE_STANDARD bus;
     BOOLEAN bus_ok;
     USHORT command_before;
@@ -105,8 +112,17 @@ typedef struct {
     PKTHREAD thread;
     volatile LONG stop;
     FAST_MUTEX lock;
-    struct { HANDLE h; ULONG sector; } disk[16];
-    struct { int disk; ULONGLONG start; } part[MDM_PARTS];
+
+    struct {
+        HANDLE h;
+        ULONG sector;
+    } disk[16];
+
+    struct {
+        int disk;
+        ULONGLONG start;
+    } part[MDM_PARTS];
+
     PUCHAR bounce;
     char log[LOG_LINES][LOG_LEN];
     ULONG log_count;
@@ -117,12 +133,12 @@ typedef struct {
     ULONGLONG seed;
     struct op8net *net;
     struct op8mbb *mbb;
-    PKEVENT wake;        /* Windows sent a packet or a message: the thread's sleep ends (op8other.c holds it) */
-    KEVENT ready;        /* the modem's start is over, well or not */
+    PKEVENT wake; /* Windows sent a packet or a message: the thread's sleep ends (op8other.c holds it) */
+    KEVENT ready; /* the modem's start is over, well or not */
     ULONG ready_wait_ms;
-    BOOLEAN started;     /* the modem's start is over (the thread's own copy of `ready`) */
-    BOOLEAN fine;        /* the thread holds the 1 ms clock */
-    BOOLEAN shown_ok;    /* `shown` holds a report */
+    BOOLEAN started;  /* the modem's start is over (the thread's own copy of `ready`) */
+    BOOLEAN fine;     /* the thread holds the 1 ms clock */
+    BOOLEAN shown_ok; /* `shown` holds a report */
     struct mdm_rest rest;
     BOOLEAN rest_ok;
     struct mdm_link link; /* the PCIe link's power saving; the pages are mapped once it is asked for */
@@ -132,49 +148,57 @@ typedef struct {
     struct mdm_cycle cycle;
     BOOLEAN no_bar;
     ULONG port_looks, port_l1, port_state;
-    PVOID screen_notice;         /* Windows says when the screen goes off and on */
-    volatile LONG screen;        /* 0 off, 1 on, 2 dimmed */
+    PVOID screen_notice;  /* Windows says when the screen goes off and on */
+    volatile LONG screen; /* 0 off, 1 on, 2 dimmed */
     volatile LONG interrupts, dark_interrupts;
-    BOOLEAN quiet_trial;         /* Device Parameters\Quiet = 1: as with the screen dark, for measuring */
+    BOOLEAN quiet_trial;     /* Device Parameters\Quiet = 1: as with the screen dark, for measuring */
     struct mdm_result shown; /* the latest report, written or not */
-    ULONGLONG put_at;    /* interrupt time of the last write of Result, 0 = never */
+    ULONGLONG put_at;        /* interrupt time of the last write of Result, 0 = never */
     ULONG put_stage;
     ULONGLONG bar_pa;
     /* the phone device (a dialer program) and the audio DSP's driver */
-    KSPIN_LOCK side_lock;        /* guards everything below */
+    KSPIN_LOCK side_lock; /* guards everything below */
     WDFDEVICE phone_dev;
-    WDFDEVICE wifi_dev;          /* the Wi-Fi device (the system's programs only) */
-    struct mdm_wifi wifi_ask;    /* the Wi-Fi link as last told there; state 0 when the thread has taken it */
+    WDFDEVICE wifi_dev;       /* the Wi-Fi device (the system's programs only) */
+    struct mdm_wifi wifi_ask; /* the Wi-Fi link as last told there; state 0 when the thread has taken it */
     volatile LONG wifi_ap_asked, wifi_ap_status; /* the adapter was asked for its access point, and how that went */
-    struct mdm_try try_ask;      /* a request to try, handed in there */
-    BOOLEAN try_any;             /* one waits for the thread */
-    struct mdm_diag_record *diag_ring; /* DIAG_RING of them, NULL when there was no memory */
-    ULONG diag_head, diag_tail;  /* counted up for ever; the ring holds head - tail */
-    ULONG diag_lost;             /* pushed out unread since the last reading */
-    ULONG diag_ask;              /* 1 ask the modem, 2 stop, 3 say the counts; 0 when the thread has taken it */
+    struct mdm_try try_ask;                      /* a request to try, handed in there */
+    BOOLEAN try_any;                             /* one waits for the thread */
+    struct mdm_diag_record *diag_ring;           /* DIAG_RING of them, NULL when there was no memory */
+    ULONG diag_head, diag_tail;                  /* counted up for ever; the ring holds head - tail */
+    ULONG diag_lost;                             /* pushed out unread since the last reading */
+    ULONG diag_ask; /* 1 ask the modem, 2 stop, 3 say the counts; 0 when the thread has taken it */
     /* the pipe: records from the modem for the program (up) and from the program for the modem (down) */
     struct pipe_slot *pipe_up, *pipe_down; /* PIPE_SLOTS each, one allocation; NULL when there was no memory */
     ULONG up_head, up_tail, down_head, down_tail;
-    ULONG pipe_lost;             /* records for the program dropped: the ring was full */
-    ULONGLONG pipe_read_at;      /* interrupt time of the program's last read, 0 = never */
-    WDFQUEUE pipe_queue;         /* the program's reads that wait for a record (not guarded: made once) */
-    ULONG phone_ask;             /* MDM_PHONE_*, 0 when the thread has taken it */
+    ULONG pipe_lost;        /* records for the program dropped: the ring was full */
+    ULONGLONG pipe_read_at; /* interrupt time of the program's last read, 0 = never */
+    WDFQUEUE pipe_queue;    /* the program's reads that wait for a record (not guarded: made once) */
+    ULONG phone_ask;        /* MDM_PHONE_*, 0 when the thread has taken it */
     char phone_number[24];
-    struct mdm_phone phone;      /* as the thread last said */
-    struct mdm_parties parties;  /* the calls' numbers, gone with the calls; for the dialer only */
-    struct op8gnss *gnss;        /* the receiver for Windows' location service; NULL when it could not be made */
-    ULONG ussd_ask, ussd_ask_n;  /* MDM_USSD_*, 0 when the thread has taken it; its text's length */
+    struct mdm_phone phone;     /* as the thread last said */
+    struct mdm_parties parties; /* the calls' numbers, gone with the calls; for the dialer only */
+    struct op8gnss *gnss;       /* the receiver for Windows' location service; NULL when it could not be made */
+    ULONG ussd_ask, ussd_ask_n; /* MDM_USSD_*, 0 when the thread has taken it; its text's length */
     char ussd_text[MDM_USSD_TEXT + 1];
-    struct mdm_ussd ussd;        /* as the thread last said: the network's text, until a new code or the program's end of it */
+    struct mdm_ussd ussd; /* as the thread last said: the network's text, until a new code or the program's end of it */
     PCALLBACK_OBJECT voice_obj;
     PVOID voice_reg;
-    struct { ULONG n; UCHAR d[OP8_VOICE_BYTES]; } sat_in[SAT_SLOTS];
+
+    struct {
+        ULONG n;
+        UCHAR d[OP8_VOICE_BYTES];
+    } sat_in[SAT_SLOTS];
+
     ULONG sat_head, sat_tail, sat_lost;
-    OP8_VOICE_STATE voice;       /* the DSP's driver's last answer */
-    OP8_VOICE_MESSAGE sat_out;   /* (the thread's own) */
+    OP8_VOICE_STATE voice;     /* the DSP's driver's last answer */
+    OP8_VOICE_MESSAGE sat_out; /* (the thread's own) */
 } MDM;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(MDM, Mdm)
-typedef struct { MDM *m; } PHONE;
+
+typedef struct {
+    MDM *m;
+} PHONE;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(PHONE, Phone)
 
 /* ---- log and registry ---- */
@@ -216,7 +240,8 @@ static NTSTATUS SaveValue(MDM *m, PCWSTR name, ULONG type, const void *value, UL
 {
     WDFKEY key;
     UNICODE_STRING n;
-    NTSTATUS s = WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key);
+    NTSTATUS s =
+        WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key);
     if (!NT_SUCCESS(s))
         return s;
     RtlInitUnicodeString(&n, name);
@@ -246,7 +271,8 @@ static ULONG Parameter(MDM *m, PCWSTR name, ULONG absent)
     WDFKEY key;
     UNICODE_STRING n;
     ULONG v = absent;
-    if (!NT_SUCCESS(WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_QUERY_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
+    if (!NT_SUCCESS(
+            WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_QUERY_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
         return absent;
     RtlInitUnicodeString(&n, name);
     if (!NT_SUCCESS(WdfRegistryQueryULong(key, &n, &v)))
@@ -272,7 +298,8 @@ static uint32_t VoiceTake(void *ctx)
         return 0;
     if (v < 2)
         return v;
-    if (!NT_SUCCESS(WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
+    if (!NT_SUCCESS(
+            WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
         return 1; /* (it cannot be taken back: not acted on, or it would be acted on every second) */
     RtlInitUnicodeString(&n, L"Voice");
     if (!NT_SUCCESS(WdfRegistryAssignULong(key, &n, 1)))
@@ -282,8 +309,15 @@ static uint32_t VoiceTake(void *ctx)
 }
 
 /* Device Parameters\Rest = 0: the modem is held awake as before (for comparing); absent: it rests when idle */
-static uint32_t LinkRead(void *ctx, unsigned space, uint32_t at) { return READ_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->link_at[space] + at)); }
-static void LinkWrite(void *ctx, unsigned space, uint32_t at, uint32_t v) { WRITE_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->link_at[space] + at), v); }
+static uint32_t LinkRead(void *ctx, unsigned space, uint32_t at)
+{
+    return READ_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->link_at[space] + at));
+}
+
+static void LinkWrite(void *ctx, unsigned space, uint32_t at, uint32_t v)
+{
+    WRITE_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->link_at[space] + at), v);
+}
 
 static void LinkUnmap(MDM *m)
 {
@@ -298,7 +332,8 @@ static void LinkUnmap(MDM *m)
    The port's registers are Windows' own, which leaves these alone because its table grants it no control. */
 static void LinkStep(MDM *m, uint32_t want)
 {
-    static const ULONG pages[MDM_LINK_PAGES] = {0x64000000, 0x64100000, 0x01c10000, 0x01c13000}; /* the port, bus 1 device 0, the port's PARF, its counters */
+    static const ULONG pages[MDM_LINK_PAGES] = {
+        0x64000000, 0x64100000, 0x01c10000, 0x01c13000}; /* the port, bus 1 device 0, the port's PARF, its counters */
     const struct mdm_link_ops ops = {m, LinkRead, LinkWrite};
     if (want == m->link.mode)
         return;
@@ -312,21 +347,36 @@ static void LinkStep(MDM *m, uint32_t want)
 }
 
 static void Sleep(ULONG us);
-static uint32_t CycleRead(void *ctx, unsigned page, uint32_t at) { return READ_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->cycle_at[page] + at)); }
-static void CycleWrite(void *ctx, unsigned page, uint32_t at, uint32_t v) { WRITE_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->cycle_at[page] + at), v); }
-static void CycleSleep(void *ctx, uint32_t us) { UNREFERENCED_PARAMETER(ctx); Sleep(us); }
+
+static uint32_t CycleRead(void *ctx, unsigned page, uint32_t at)
+{
+    return READ_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->cycle_at[page] + at));
+}
+
+static void CycleWrite(void *ctx, unsigned page, uint32_t at, uint32_t v)
+{
+    WRITE_REGISTER_ULONG((volatile ULONG *)(((MDM *)ctx)->cycle_at[page] + at), v);
+}
+
+static void CycleSleep(void *ctx, uint32_t us)
+{
+    UNREFERENCED_PARAMETER(ctx);
+    Sleep(us);
+}
 
 /* The modem never lets its link rest until the link has been off once, so it is switched off and on at each start
    of its mission, as Android does. Device Parameters\Cycle, 0: not, 2: once now; absent or 1: at each start.
    CycleTries counts the tries that did not end well; it is on the disk before anything is touched, and after two of them
    in a row the link is left alone. */
 #define CYCLE_TRIES 2
+
 static bool CycleAsked(void *ctx, bool start)
 {
     MDM *m = ctx;
     WDFKEY key;
     ULONG want = Parameter(m, L"Cycle", 1), tries = Parameter(m, L"CycleTries", 0), at_start = 1;
-    if (want != (start ? 1u : 2u) || (!start && !NT_SUCCESS(SaveValue(m, L"Cycle", REG_DWORD, &at_start, sizeof(at_start)))))
+    if (want != (start ? 1u : 2u) ||
+        (!start && !NT_SUCCESS(SaveValue(m, L"Cycle", REG_DWORD, &at_start, sizeof(at_start)))))
         return false;
     if (tries >= CYCLE_TRIES) {
         LogPrint(m, "link: not switched off and on: it went wrong %u times in a row", tries);
@@ -334,7 +384,8 @@ static bool CycleAsked(void *ctx, bool start)
     }
     tries++;
     if (!NT_SUCCESS(SaveValue(m, L"CycleTries", REG_DWORD, &tries, sizeof(tries))) ||
-        !NT_SUCCESS(WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
+        !NT_SUCCESS(
+            WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
         return false;
     ZwFlushKey(WdfRegistryWdmGetHandle(key));
     WdfRegistryClose(key);
@@ -345,8 +396,8 @@ static uint32_t Cycle(void *ctx)
 {
     /* PCIe 2 as in the board's device tree: the port, bus 1 device 0, its address windows, three pages of PARF, the PHY;
        the port's and the PHY's reset in GCC; the pin of the modem's PERST (85) in TLMM */
-    static const ULONG pages[MDM_CY_PAGES] = {0x64000000, 0x64100000, 0x64001000, 0x01c10000, 0x01c11000, 0x01c12000, 0x01c16000,
-                                              0x00106000, 0x0011f000, 0x0f555000};
+    static const ULONG pages[MDM_CY_PAGES] = {0x64000000, 0x64100000, 0x64001000, 0x01c10000, 0x01c11000,
+                                              0x01c12000, 0x01c16000, 0x00106000, 0x0011f000, 0x0f555000};
     const struct mdm_cycle_ops ops = {ctx, CycleRead, CycleWrite, CycleSleep};
     MDM *m = ctx;
     BOOLEAN mapped = TRUE, ok = FALSE;
@@ -361,9 +412,12 @@ static uint32_t Cycle(void *ctx)
         m->no_bar = TRUE;
         ok = mdm_link_cycle(&m->cycle, &ops);
         m->no_bar = !ok && m->cycle.state != MDM_CY_NOT_OURS;
-        LogPrint(m, "link: state %u after %u, L23 %#x, %#x then %#x, up in %u, answered in %u, port state %#x, put back %u, differ %u (%#x %#x %#x)",
-             m->cycle.state, m->cycle.attempts, m->cycle.l23, m->cycle.link_before, m->cycle.link_after, m->cycle.train_ms, m->cycle.answer_ms,
-             m->cycle.ltssm, m->cycle.put_back, m->cycle.differ, m->cycle.differ_at[0], m->cycle.differ_at[1], m->cycle.differ_at[2]);
+        LogPrint(
+            m,
+            "link: state %u after %u, L23 %#x, %#x then %#x, up in %u, answered in %u, port state %#x, put back %u, differ %u (%#x %#x %#x)",
+            m->cycle.state, m->cycle.attempts, m->cycle.l23, m->cycle.link_before, m->cycle.link_after,
+            m->cycle.train_ms, m->cycle.answer_ms, m->cycle.ltssm, m->cycle.put_back, m->cycle.differ,
+            m->cycle.differ_at[0], m->cycle.differ_at[1], m->cycle.differ_at[2]);
     }
     for (ULONG i = 0; i < MDM_CY_PAGES; i++) {
         if (m->cycle_at[i])
@@ -416,7 +470,8 @@ static void LinkLook(MDM *m, uint32_t *link, uint32_t *l1ss)
         at = two[1];
     }
     for (ULONG i = 0; i < 48 && far_at >= 0x100 && far_at <= 0xff0; i++) {
-        if (m->bus.GetBusData(m->bus.Context, PCI_WHICHSPACE_CONFIG, &head, far_at, 4) != 4 || !head || head == 0xffffffffu)
+        if (m->bus.GetBusData(m->bus.Context, PCI_WHICHSPACE_CONFIG, &head, far_at, 4) != 4 || !head ||
+            head == 0xffffffffu)
             break;
         if ((head & 0xffff) == 0x1e) {
             if (m->bus.GetBusData(m->bus.Context, PCI_WHICHSPACE_CONFIG, &head, far_at + 8, 4) == 4)
@@ -429,6 +484,7 @@ static void LinkLook(MDM *m, uint32_t *link, uint32_t *l1ss)
 
 /* Windows' word on the screen (GUID_CONSOLE_DISPLAY_STATE: 0 off, 1 on, 2 dimmed) */
 static const GUID ScreenState = {0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
+
 static NTSTATUS ScreenNotice(LPCGUID setting, PVOID value, ULONG size, PVOID ctx)
 {
     MDM *m = ctx;
@@ -436,7 +492,7 @@ static NTSTATUS ScreenNotice(LPCGUID setting, PVOID value, ULONG size, PVOID ctx
     UNREFERENCED_PARAMETER(setting);
     if (!value || size != sizeof(ULONG))
         return STATUS_INVALID_PARAMETER;
-    now = (LONG)*(ULONG *)value;
+    now = (LONG) * (ULONG *)value;
     if (InterlockedExchange(&m->screen, now) == 0 && now != 0)
         KeSetEvent(m->wake, IO_NO_INCREMENT, FALSE); /* (what it shows is asked for at once) */
     return STATUS_SUCCESS;
@@ -510,7 +566,8 @@ static void Report(void *ctx, const struct mdm_result *r)
     m->shown = w;
     m->shown_ok = TRUE;
     /* a system that keeps the driver is not written to every 5 s: see QUIET_S */
-    if (!m->put_at || w.stage != m->put_stage || KeQueryInterruptTime() - m->put_at >= (ULONGLONG)QUIET_S * 10000000 || Watch(m))
+    if (!m->put_at || w.stage != m->put_stage || KeQueryInterruptTime() - m->put_at >= (ULONGLONG)QUIET_S * 10000000 ||
+        Watch(m))
         PutShown(m);
 }
 
@@ -560,6 +617,7 @@ static uint64_t OpNowNs(void *ctx)
 }
 
 static void OpLock(void *ctx) { ExAcquireFastMutex(&((MDM *)ctx)->lock); }
+
 static void OpUnlock(void *ctx) { ExReleaseFastMutex(&((MDM *)ctx)->lock); }
 
 static void Sleep(ULONG us)
@@ -602,8 +660,17 @@ static void OpReceive(void *ctx, unsigned ch, const void *d, size_t n)
 
 /* (dma_free: the host never frees; the pool goes at once on D0Exit) */
 static const struct hk_mhi_ops ops = {
-    .read = OpRead, .write = OpWrite, .dma_alloc = OpAlloc, .nanoseconds = OpNowNs, .lock = OpLock, .unlock = OpUnlock,
-    .pause = OpPause, .random = OpRandom, .say = LogLine, .status = OpStatus, .receive = OpReceive,
+    .read = OpRead,
+    .write = OpWrite,
+    .dma_alloc = OpAlloc,
+    .nanoseconds = OpNowNs,
+    .lock = OpLock,
+    .unlock = OpUnlock,
+    .pause = OpPause,
+    .random = OpRandom,
+    .say = LogLine,
+    .status = OpStatus,
+    .receive = OpReceive,
 };
 
 /* ---- the platform of mdm_run ---- */
@@ -652,6 +719,7 @@ static void PFree(void *ctx, void *p, size_t n)
 }
 
 static uint64_t PNowNs(void *ctx) { return OpNowNs(ctx); }
+
 /* (a sleep ends early when Windows sends a packet or a message; every caller sleeps in a loop with its own deadline) */
 static void PSleep(void *ctx, unsigned us)
 {
@@ -670,21 +738,44 @@ static void PSleep(void *ctx, unsigned us)
 
 /* ---- Windows' cellular side, for mdm_run ---- */
 
-static uint32_t MbimTake(void *ctx, uint8_t *message, uint32_t size) { return Op8MbbTake(((MDM *)ctx)->mbb, message, size); }
+static uint32_t MbimTake(void *ctx, uint8_t *message, uint32_t size)
+{
+    return Op8MbbTake(((MDM *)ctx)->mbb, message, size);
+}
+
 static void MbimGive(void *ctx, const uint8_t *message, uint32_t n) { Op8MbbGive(((MDM *)ctx)->mbb, message, n); }
+
 /* the second interface, for the other card */
-static uint32_t OtherTake(void *ctx, uint8_t *message, uint32_t size) { UNREFERENCED_PARAMETER(ctx); return Op8OtherTake(message, size); }
-static void OtherGive(void *ctx, const uint8_t *message, uint32_t n) { UNREFERENCED_PARAMETER(ctx); Op8OtherGive(message, n); }
-static uint32_t NetTake(void *ctx, uint8_t *packet, uint32_t size) { return Op8NetTake(((MDM *)ctx)->net, packet, size); }
+static uint32_t OtherTake(void *ctx, uint8_t *message, uint32_t size)
+{
+    UNREFERENCED_PARAMETER(ctx);
+    return Op8OtherTake(message, size);
+}
+
+static void OtherGive(void *ctx, const uint8_t *message, uint32_t n)
+{
+    UNREFERENCED_PARAMETER(ctx);
+    Op8OtherGive(message, n);
+}
+
+static uint32_t NetTake(void *ctx, uint8_t *packet, uint32_t size)
+{
+    return Op8NetTake(((MDM *)ctx)->net, packet, size);
+}
+
 static void NetGive(void *ctx, const uint8_t *packet, uint32_t n) { Op8NetGive(((MDM *)ctx)->net, packet, n); }
+
 static void NetLink(void *ctx, bool up) { Op8NetLink(((MDM *)ctx)->net, (BOOLEAN)up); }
+
 static void Ready(void *ctx)
 {
     MDM *m = ctx;
     m->started = TRUE;
     KeSetEvent(&m->ready, IO_NO_INCREMENT, FALSE);
 }
+
 static bool PStopping(void *ctx) { return ((MDM *)ctx)->stop != 0; }
+
 /* GPS: Windows' clock in ms since 1970, 0 when it is before this driver's year (not set yet) */
 static uint64_t PUtcMs(void *ctx)
 {
@@ -695,12 +786,14 @@ static uint64_t PUtcMs(void *ctx)
     ms = ((ULONGLONG)now.QuadPart - 116444736000000000ull) / 10000;
     return ms > 1767225600000ull ? ms : 0; /* 2026-01-01 */
 }
+
 /* Windows' airplane mode, where Windows keeps it: the default
    value of RadioManagement\SystemRadioState (radiomgr's SYSTEM_RADIO_STATE: 0 radios allowed, 1 all off). Read only. True as
    well when it cannot be read: then a radio Windows turns off is off. */
 static bool Airplane(void *ctx)
 {
-    static const WCHAR path[] = L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\RadioManagement\\SystemRadioState";
+    static const WCHAR path[] =
+        L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\RadioManagement\\SystemRadioState";
     UCHAR room[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)];
     KEY_VALUE_PARTIAL_INFORMATION *value = (KEY_VALUE_PARTIAL_INFORMATION *)room;
     UNICODE_STRING name;
@@ -723,19 +816,23 @@ static bool Airplane(void *ctx)
 
 /* Device Parameters\SimSlot: the card slot Windows chose last (1, 2), absent: none chosen */
 static uint32_t SlotChosen(void *ctx) { return Parameter((MDM *)ctx, L"SimSlot", 0); }
+
 static void SlotKeep(void *ctx, uint32_t slot)
 {
     ULONG v = slot;
     SaveValue((MDM *)ctx, L"SimSlot", REG_DWORD, &v, sizeof(v));
 }
+
 static uint32_t LocWant(void *ctx)
 {
     MDM *m = ctx;
     struct op8gnss_refused r;
     if (Op8GnssRefused(m->gnss, &r))
-        LogPrint(m, "gps: a request of Windows refused: %#x (%u bytes in, %u out): %#x", r.code, r.in, r.out, (ULONG)r.status);
+        LogPrint(m, "gps: a request of Windows refused: %#x (%u bytes in, %u out): %#x", r.code, r.in, r.out,
+                 (ULONG)r.status);
     return Op8GnssWant(m->gnss);
 }
+
 static void LocTell(void *ctx, const struct mdm_fix *f) { Op8GnssTell(((MDM *)ctx)->gnss, f); }
 
 /* ---- the phone device ---- */
@@ -817,11 +914,13 @@ static NTSTATUS UssdIoctl(MDM *m, WDFREQUEST request, size_t in_n, ULONG code, U
         }
         return s;
     }
-    s = in_n >= 1 && in_n <= 1 + MDM_USSD_TEXT ? WdfRequestRetrieveInputBuffer(request, 1, (PVOID *)&b, NULL) : STATUS_INVALID_PARAMETER;
+    s = in_n >= 1 && in_n <= 1 + MDM_USSD_TEXT ? WdfRequestRetrieveInputBuffer(request, 1, (PVOID *)&b, NULL)
+                                               : STATUS_INVALID_PARAMETER;
     if (!NT_SUCCESS(s))
         return s;
     if (!(b[0] == MDM_USSD_SEND && mdm_ussd_allowed((char *)b + 1, (uint32_t)in_n - 1)) &&
-        !(b[0] == MDM_USSD_ANSWER && mdm_ussd_answer_allowed((char *)b + 1, (uint32_t)in_n - 1)) && !(b[0] == MDM_USSD_CANCEL && in_n == 1))
+        !(b[0] == MDM_USSD_ANSWER && mdm_ussd_answer_allowed((char *)b + 1, (uint32_t)in_n - 1)) &&
+        !(b[0] == MDM_USSD_CANCEL && in_n == 1))
         s = STATUS_INVALID_PARAMETER;
     if (NT_SUCCESS(s)) {
         KeAcquireSpinLock(&m->side_lock, &irql);
@@ -862,7 +961,8 @@ static VOID PhoneIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t 
     }
     if (code == IOCTL_OP8_PHONE_STATE) {
         /* (a dialer from before the two cards has the shorter structure) */
-        size_t size = out_n < sizeof(struct mdm_phone) ? FIELD_OFFSET(struct mdm_phone, line) : sizeof(struct mdm_phone);
+        size_t size =
+            out_n < sizeof(struct mdm_phone) ? FIELD_OFFSET(struct mdm_phone, line) : sizeof(struct mdm_phone);
         s = WdfRequestRetrieveOutputBuffer(request, size, &buffer, NULL);
         if (NT_SUCCESS(s)) {
             KeAcquireSpinLock(&m->side_lock, &irql);
@@ -886,14 +986,16 @@ static VOID PhoneIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t 
         return;
     }
     if (code == IOCTL_OP8_PHONE_DIAL) {
-        s = in_n >= 1 && in_n < sizeof(m->phone_number) ? WdfRequestRetrieveInputBuffer(request, 1, &buffer, NULL) : STATUS_INVALID_PARAMETER;
+        s = in_n >= 1 && in_n < sizeof(m->phone_number) ? WdfRequestRetrieveInputBuffer(request, 1, &buffer, NULL)
+                                                        : STATUS_INVALID_PARAMETER;
         ask = MDM_PHONE_DIAL;
     } else if (code == IOCTL_OP8_PHONE_ANSWER || code == IOCTL_OP8_PHONE_END) {
         s = STATUS_SUCCESS;
         ask = code == IOCTL_OP8_PHONE_ANSWER ? MDM_PHONE_ANSWER : MDM_PHONE_END;
     } else if (code == IOCTL_OP8_PHONE_KEYS) {
         /* 1 to 20 keys of 0-9 * # for the other side of the talking call; like a number, never kept or said */
-        s = in_n >= 1 && in_n <= 20 ? WdfRequestRetrieveInputBuffer(request, 1, &buffer, NULL) : STATUS_INVALID_PARAMETER;
+        s = in_n >= 1 && in_n <= 20 ? WdfRequestRetrieveInputBuffer(request, 1, &buffer, NULL)
+                                    : STATUS_INVALID_PARAMETER;
         for (size_t i = 0; NT_SUCCESS(s) && i < in_n; i++)
             if (!mdm_key_allowed(((char *)buffer)[i]))
                 s = STATUS_INVALID_PARAMETER;
@@ -1154,11 +1256,13 @@ static void PipeRead(MDM *m, WDFREQUEST request, size_t in_n)
     ULONG wait = 0;
     BOOLEAN ready, held;
     KIRQL irql;
-    NTSTATUS s = in_n == sizeof(ULONG) && m->pipe_up && m->pipe_queue ? WdfRequestRetrieveInputBuffer(request, sizeof(ULONG), &in, NULL)
-                                                                       : STATUS_INVALID_PARAMETER;
+    NTSTATUS s = in_n == sizeof(ULONG) && m->pipe_up && m->pipe_queue
+                     ? WdfRequestRetrieveInputBuffer(request, sizeof(ULONG), &in, NULL)
+                     : STATUS_INVALID_PARAMETER;
     if (NT_SUCCESS(s)) {
         wait = *(ULONG *)in;
-        s = wait <= 1 ? WdfRequestRetrieveOutputBuffer(request, PIPE_HEAD + MDM_PIPE_BYTES, &out, &room) : STATUS_INVALID_PARAMETER;
+        s = wait <= 1 ? WdfRequestRetrieveOutputBuffer(request, PIPE_HEAD + MDM_PIPE_BYTES, &out, &room)
+                      : STATUS_INVALID_PARAMETER;
     }
     if (!NT_SUCCESS(s)) {
         WdfRequestComplete(request, s);
@@ -1187,7 +1291,7 @@ static void PipeRead(MDM *m, WDFREQUEST request, size_t in_n)
         return;
     }
     KeSetEvent(m->wake, IO_NO_INCREMENT, FALSE); /* (the thread sees at once that the pipe is held) */
-    PipePump(m); /* (a record that came meanwhile) */
+    PipePump(m);                                 /* (a record that came meanwhile) */
 }
 
 /* PIPE_WRITE: records in, all taken or none: a packet of 20 to 1500 bytes for a reverse link's mux, or a request
@@ -1199,7 +1303,8 @@ static void PipeWrite(MDM *m, WDFREQUEST request, size_t in_n)
     size_t at = 0;
     KIRQL irql;
     NTSTATUS s = in_n >= PIPE_HEAD && in_n <= PIPE_SLOTS * (PIPE_HEAD + MDM_PIPE_BYTES) && m->pipe_down
-                     ? WdfRequestRetrieveInputBuffer(request, PIPE_HEAD, (PVOID *)&in, NULL) : STATUS_INVALID_PARAMETER;
+                     ? WdfRequestRetrieveInputBuffer(request, PIPE_HEAD, (PVOID *)&in, NULL)
+                     : STATUS_INVALID_PARAMETER;
     while (NT_SUCCESS(s) && at < in_n) {
         size_t n = at + PIPE_HEAD <= in_n ? (size_t)(in[at + 2] | in[at + 3] << 8) : MDM_PIPE_BYTES + 1;
         if (n > MDM_PIPE_BYTES || at + PIPE_HEAD + n > in_n || in[at] > MDM_PIPE_QMI ||
@@ -1256,7 +1361,8 @@ static VOID WifiIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t i
     if (code == IOCTL_OP8_WIFI_TELL) {
         /* with the adapter's GUID behind it and no access point in it, the adapter is asked here */
         bool by_adapter = in_n == sizeof(*w) + sizeof(GUID);
-        s = by_adapter || in_n == sizeof(*w) ? WdfRequestRetrieveInputBuffer(request, in_n, &buffer, NULL) : STATUS_INVALID_PARAMETER;
+        s = by_adapter || in_n == sizeof(*w) ? WdfRequestRetrieveInputBuffer(request, in_n, &buffer, NULL)
+                                             : STATUS_INVALID_PARAMETER;
         w = buffer;
         if (NT_SUCCESS(s) && by_adapter && w->state == 1) {
             s = Op8WlanAccessPoint((const GUID *)(w + 1), w->ap);
@@ -1268,22 +1374,25 @@ static VOID WifiIoctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t i
               (w->ap[0] | w->ap[1] | w->ap[2] | w->ap[3] | w->ap[4] | w->ap[5])))
             s = STATUS_INVALID_PARAMETER;
     } else if (code == IOCTL_OP8_WIFI_TRY) {
-        s = in_n == sizeof(*y) ? WdfRequestRetrieveInputBuffer(request, sizeof(*y), &buffer, NULL) : STATUS_INVALID_PARAMETER;
+        s = in_n == sizeof(*y) ? WdfRequestRetrieveInputBuffer(request, sizeof(*y), &buffer, NULL)
+                               : STATUS_INVALID_PARAMETER;
         y = buffer;
         if (NT_SUCCESS(s) && (y->n > sizeof(y->tlvs) || !mdm_try_allowed(y->service, y->message)))
             s = STATUS_INVALID_PARAMETER;
         if (!NT_SUCCESS(s))
             y = NULL;
     } else if (code == IOCTL_OP8_WIFI_DIAG) {
-        s = in_n == sizeof(ULONG) ? WdfRequestRetrieveInputBuffer(request, sizeof(ULONG), &buffer, NULL) : STATUS_INVALID_PARAMETER;
+        s = in_n == sizeof(ULONG) ? WdfRequestRetrieveInputBuffer(request, sizeof(ULONG), &buffer, NULL)
+                                  : STATUS_INVALID_PARAMETER;
         if (NT_SUCCESS(s)) {
             diag_what = *(ULONG *)buffer;
             buffer = NULL; /* the answer goes into the same memory: nothing of it is wiped below */
             if (diag_what > MDM_TRACE_OFF)
                 s = STATUS_INVALID_PARAMETER;
             else if (diag_what == 0)
-                s = out_n >= 2 * sizeof(ULONG) ? WdfRequestRetrieveOutputBuffer(request, 2 * sizeof(ULONG), (PVOID *)&diag_out, &diag_room)
-                                               : STATUS_BUFFER_TOO_SMALL;
+                s = out_n >= 2 * sizeof(ULONG)
+                        ? WdfRequestRetrieveOutputBuffer(request, 2 * sizeof(ULONG), (PVOID *)&diag_out, &diag_room)
+                        : STATUS_BUFFER_TOO_SMALL;
         }
     }
     if (NT_SUCCESS(s)) {
@@ -1397,7 +1506,8 @@ static VOID VoiceCallback(PVOID ctx, PVOID op, PVOID arg)
     MDM *m = ctx;
     OP8_VOICE_MESSAGE *g = arg;
     KIRQL irql;
-    if ((ULONG_PTR)op != OP8_VOICE_TO_MODEM || !g || g->Magic != OP8_VOICE_MAGIC || !g->Length || g->Length > OP8_VOICE_BYTES)
+    if ((ULONG_PTR)op != OP8_VOICE_TO_MODEM || !g || g->Magic != OP8_VOICE_MAGIC || !g->Length ||
+        g->Length > OP8_VOICE_BYTES)
         return;
     KeAcquireSpinLock(&m->side_lock, &irql);
     if (m->sat_head - m->sat_tail < SAT_SLOTS) {
@@ -1483,11 +1593,18 @@ static void SatCall(void *ctx, uint32_t run, uint32_t call, bool speaker)
     v.Call = call;
     v.Speaker = speaker;
     ExNotifyCallback(m->voice_obj, (PVOID)(ULONG_PTR)OP8_VOICE_MODEM, &v);
-    if (v.DspOpen != m->voice.DspOpen || v.Mailbox != m->voice.Mailbox || v.Sound != m->voice.Sound || v.Step != m->voice.Step ||
-        v.Status != m->voice.Status || v.Call != m->voice.Call || v.Route != m->voice.Route || v.Speaker != m->voice.Speaker)
-        LogPrint(m, "voice: call %u (by card), speaker %u; the DSP's driver: channel %s, mailbox %s, sound %u (0 down, 1 coming, 2 up, 3 failed), "
-                "step %u, status %#x, on %u (1 the earpiece, 2 hands-free)", v.Call, v.Speaker, v.DspOpen ? "open" : "closed",
-             !v.Mailbox ? "not told" : v.Mailbox == run ? "told for this run" : "told for another run", v.Sound, v.Step, v.Status, v.Route);
+    if (v.DspOpen != m->voice.DspOpen || v.Mailbox != m->voice.Mailbox || v.Sound != m->voice.Sound ||
+        v.Step != m->voice.Step || v.Status != m->voice.Status || v.Call != m->voice.Call ||
+        v.Route != m->voice.Route || v.Speaker != m->voice.Speaker)
+        LogPrint(
+            m,
+            "voice: call %u (by card), speaker %u; the DSP's driver: channel %s, mailbox %s, sound %u (0 down, 1 coming, 2 up, 3 failed), "
+            "step %u, status %#x, on %u (1 the earpiece, 2 hands-free)",
+            v.Call, v.Speaker, v.DspOpen ? "open" : "closed",
+            !v.Mailbox         ? "not told"
+            : v.Mailbox == run ? "told for this run"
+                               : "told for another run",
+            v.Sound, v.Step, v.Status, v.Route);
     m->voice = v;
 }
 
@@ -1553,7 +1670,8 @@ static ULONG RouteCheck(MDM *m)
     }
     MmUnmapIoSpace((PVOID)g1, 0x1000);
     MmUnmapIoSpace((PVOID)g0, 0x1000);
-    LogPrint(m, "route: sCR0 %#x IDR0 %#x IDR1 %#x sGFSR %#x: %s", scr0, idr0, idr1, m->route_detail[3], why ? "NOT ROUTED" : "routed");
+    LogPrint(m, "route: sCR0 %#x IDR0 %#x IDR1 %#x sGFSR %#x: %s", scr0, idr0, idr1, m->route_detail[3],
+             why ? "NOT ROUTED" : "routed");
     return why ? 0x200 | why : 0x100;
 }
 
@@ -1613,11 +1731,14 @@ static void FindParts(MDM *m)
                          FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, NULL, 0);
         if (!NT_SUCCESS(s))
             continue;
-        s = ZwDeviceIoControlFile(h, NULL, NULL, NULL, &io, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, &geo, sizeof(geo));
+        s = ZwDeviceIoControlFile(h, NULL, NULL, NULL, &io, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, &geo,
+                                  sizeof(geo));
         if (NT_SUCCESS(s))
-            s = ZwDeviceIoControlFile(h, NULL, NULL, NULL, &io, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, NULL, 0, layout, layout_bytes);
+            s = ZwDeviceIoControlFile(h, NULL, NULL, NULL, &io, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, NULL, 0, layout,
+                                      layout_bytes);
         if (NT_SUCCESS(s) && layout->PartitionStyle == PARTITION_STYLE_GPT && geo.Geometry.BytesPerSector >= 512 &&
-            geo.Geometry.BytesPerSector <= BOUNCE && !(geo.Geometry.BytesPerSector & (geo.Geometry.BytesPerSector - 1))) {
+            geo.Geometry.BytesPerSector <= BOUNCE &&
+            !(geo.Geometry.BytesPerSector & (geo.Geometry.BytesPerSector - 1))) {
             for (ULONG e = 0; e < layout->PartitionCount; e++) {
                 PPARTITION_INFORMATION_EX pe = &layout->PartitionEntry[e];
                 for (ULONG p = 0; p < MDM_PARTS; p++) {
@@ -1627,8 +1748,8 @@ static void FindParts(MDM *m)
                         m->plat.part_bytes[p] = (ULONGLONG)pe->PartitionLength.QuadPart;
                         used = TRUE;
                         LogPrint(m, "part %s: disk %u, %llu bytes at %llu, sector %u", names[p], d,
-                             (ULONGLONG)pe->PartitionLength.QuadPart, (ULONGLONG)pe->StartingOffset.QuadPart,
-                             geo.Geometry.BytesPerSector);
+                                 (ULONGLONG)pe->PartitionLength.QuadPart, (ULONGLONG)pe->StartingOffset.QuadPart,
+                                 geo.Geometry.BytesPerSector);
                     }
                 }
             }
@@ -1693,7 +1814,8 @@ static VOID Worker(PVOID ctx)
             m->plat.dma_start = 0;
             m->plat.dma_stop = 0xffffffffull;
             m->plat.bar_address = m->bar_pa;
-            LogPrint(m, "pool: %u bytes at %#llx, the modem's window 0 to %#llx", POOL_BYTES, m->pool_pa, m->plat.dma_stop);
+            LogPrint(m, "pool: %u bytes at %#llx, the modem's window 0 to %#llx", POOL_BYTES, m->pool_pa,
+                     m->plat.dma_stop);
         }
         m->command_before = Command(m);
         LogPrint(m, "pci command %#x, BAR0 %u bytes", m->command_before, m->bar_len);
@@ -1794,7 +1916,9 @@ static NTSTATUS D0Exit(WDFDEVICE dev, WDF_POWER_DEVICE_STATE to)
 
 /* ---- the modem's interrupt ---- */
 
-typedef struct { MDM *m; } CALL;
+typedef struct {
+    MDM *m;
+} CALL;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(CALL, Call)
 
 static BOOLEAN CallIsr(WDFINTERRUPT interrupt, ULONG message)
@@ -1856,7 +1980,7 @@ static NTSTATUS Prepare(WDFDEVICE dev, WDFCMRESLIST raw, WDFCMRESLIST translated
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     bar0 = *(ULONG *)(cfg + 0x10) & ~0xfull;
     if ((*(ULONG *)(cfg + 0x10) & 6) == 4)
-        bar0 |= (ULONGLONG)*(ULONG *)(cfg + 0x14) << 32;
+        bar0 |= (ULONGLONG) * (ULONG *)(cfg + 0x14) << 32;
     for (ULONG i = 0; i < WdfCmResourceListGetCount(raw); i++) {
         PCM_PARTIAL_RESOURCE_DESCRIPTOR a = WdfCmResourceListGetDescriptor(raw, i);
         PCM_PARTIAL_RESOURCE_DESCRIPTOR b = WdfCmResourceListGetDescriptor(translated, i);
@@ -2045,7 +2169,8 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER driver, PWDFDEVICE_INIT init)
         m->plat.pipe_take = PipeTake;
     }
     VoiceAttach(m);
-    s = PoRegisterPowerSettingCallback(WdfDeviceWdmGetDeviceObject(dev), &ScreenState, ScreenNotice, m, &m->screen_notice);
+    s = PoRegisterPowerSettingCallback(WdfDeviceWdmGetDeviceObject(dev), &ScreenState, ScreenNotice, m,
+                                       &m->screen_notice);
     if (!NT_SUCCESS(s)) { /* (then the screen counts as on: asked as often as before) */
         m->screen_notice = NULL;
         LogPrint(m, "the screen's state is not told: %#x", (ULONG)s);

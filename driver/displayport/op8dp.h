@@ -15,7 +15,7 @@ VOID LogPrint(PCSTR format, ...);
 VOID LogFlush(VOID);
 VOID SaveValue(PCWSTR name, ULONG value);
 ULONG ReadValue(PCWSTR name, ULONG otherwise);
-ULONG NowMs(VOID);                                         /* ms */
+ULONG NowMs(VOID); /* ms */
 extern ULONG T0;
 volatile UCHAR *MapRegisters(ULONGLONG physical, SIZE_T bytes);
 ULONG ReadReg(volatile UCHAR *base, ULONG offset);
@@ -47,5 +47,5 @@ VOID FsaUnmap(VOID);
 /* keeper.c */
 NTSTATUS KeeperStart(VOID);
 VOID KeeperStop(VOID);
-VOID GuardPanel(VOID);   /* the phone's panel: its tear check words put back when they were changed */
-VOID MatchOutput(VOID);  /* the external picture: the pixel block as the display driver meant it */
+VOID GuardPanel(VOID);  /* the phone's panel: its tear check words put back when they were changed */
+VOID MatchOutput(VOID); /* the external picture: the pixel block as the display driver meant it */

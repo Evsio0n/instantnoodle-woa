@@ -8,13 +8,14 @@
 
 struct op8net;
 struct op8mbb;
+
 struct op8mbb_counts {
-    ULONG in, out;            /* messages from Windows, messages Windows fetched */
-    ULONG refused;            /* messages from Windows while the modem's thread was not there */
-    ULONG in_lost, out_lost;  /* messages that did not fit the queues */
-    ULONG empty;              /* fetches that found nothing */
-    ULONG asked;              /* times Windows asked for an adapter */
-    ULONG adapter;            /* of the adapter Windows asked for (the first time, or the time it worked): 0 made and started,
+    ULONG in, out;           /* messages from Windows, messages Windows fetched */
+    ULONG refused;           /* messages from Windows while the modem's thread was not there */
+    ULONG in_lost, out_lost; /* messages that did not fit the queues */
+    ULONG empty;             /* fetches that found nothing */
+    ULONG asked;             /* times Windows asked for an adapter */
+    ULONG adapter; /* of the adapter Windows asked for (the first time, or the time it worked): 0 made and started,
                                  else the NTSTATUS; ~0 none asked */
 };
 

@@ -12,7 +12,7 @@ ULONG NowMs(VOID);
 VOID LogFlush(VOID);
 
 /* spmi.c — arbiter channels and shared MMIO accessors. */
-#define SPMI_CHNLS  0x0c600000ULL
+#define SPMI_CHNLS 0x0c600000ULL
 extern ULONG SpmiFails;
 volatile UCHAR *MapRegisters(ULONGLONG p, SIZE_T n, BOOLEAN rw);
 ULONG ReadReg(volatile UCHAR *b, ULONG o);

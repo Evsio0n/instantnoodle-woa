@@ -20,6 +20,7 @@ struct mdm_heat {
     uint32_t sensors; /* kept */
     uint32_t more;    /* the modem has these too */
     uint32_t reports;
+
     struct mdm_heat_sensor {
         char name[MDM_HEAT_NAME];
         int32_t c; /* whole degrees Celsius, MDM_HEAT_NONE: not read */

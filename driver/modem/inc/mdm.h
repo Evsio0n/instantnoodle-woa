@@ -36,13 +36,23 @@ struct mdm_result;
 /* what the phone device says and takes. A call: the modem's id, its state (1 dialling, 2 incoming,
    3 talking, 4 set up, 5 alerting, 6 held, 7 waiting, 8 ending, 9 ended), kind (0 voice, 2 voice over IP), direction
    (1 out, 2 in), network (2 GSM, 3 UMTS, 4 LTE). No number is in it. */
-enum { MDM_PHONE_NONE, MDM_PHONE_DIAL, MDM_PHONE_ANSWER, MDM_PHONE_END, MDM_PHONE_SPEAKER, MDM_PHONE_EARPIECE,
-       MDM_PHONE_KEYS, /* keys pressed in a call (0-9 * #), in `number` */
-       /* two calls at once. In the order of the modem's own values. */
-       MDM_PHONE_DROP_OTHER, /* the held or waiting call ended, the talking one goes on */
-       MDM_PHONE_DROP_THIS,  /* the talking call ended, the held or waiting one taken */
-       MDM_PHONE_SWAP,
-       MDM_PHONE_LINE_ANY, MDM_PHONE_LINE_1, MDM_PHONE_LINE_2 };     /* the talking call held, the held or waiting one taken; with one call: held, or taken again */
+enum {
+    MDM_PHONE_NONE,
+    MDM_PHONE_DIAL,
+    MDM_PHONE_ANSWER,
+    MDM_PHONE_END,
+    MDM_PHONE_SPEAKER,
+    MDM_PHONE_EARPIECE,
+    MDM_PHONE_KEYS, /* keys pressed in a call (0-9 * #), in `number` */
+    /* two calls at once. In the order of the modem's own values. */
+    MDM_PHONE_DROP_OTHER, /* the held or waiting call ended, the talking one goes on */
+    MDM_PHONE_DROP_THIS,  /* the talking call ended, the held or waiting one taken */
+    MDM_PHONE_SWAP,
+    MDM_PHONE_LINE_ANY,
+    MDM_PHONE_LINE_1,
+    MDM_PHONE_LINE_2
+}; /* the talking call held, the held or waiting one taken; with one call: held, or taken again */
+
 enum {
     MDM_DIAL_NONE,     /* nothing dialled yet */
     MDM_DIAL_DONE,     /* the modem took the call */
@@ -51,17 +61,24 @@ enum {
     MDM_DIAL_BUSY,     /* a call is already there */
     MDM_DIAL_NO_ANSWER /* the modem did not answer the request */
 };
+
 /* a code to the network (USSD) and its answer. The text is a person's (a balance, a number): it goes to the
    program that asks and is said nowhere. */
 #define MDM_USSD_TEXT 182u
 #define MDM_USSD_OUT  256u
+
 enum { MDM_USSD_SEND = 1, MDM_USSD_ANSWER, MDM_USSD_CANCEL };
-enum { MDM_USSD_NONE, MDM_USSD_WAITING, /* sent, the network has not answered */
-       MDM_USSD_TOLD,                   /* its answer is here, and that is all */
-       MDM_USSD_ASKED,                  /* its answer is here, and it waits for one */
-       MDM_USSD_FAILED,                 /* `error` the modem's code, `cause` the network's */
-       MDM_USSD_BAD,                    /* not a code this driver sends */
-       MDM_USSD_ENDED };                /* the network ended it */
+
+enum {
+    MDM_USSD_NONE,
+    MDM_USSD_WAITING, /* sent, the network has not answered */
+    MDM_USSD_TOLD,    /* its answer is here, and that is all */
+    MDM_USSD_ASKED,   /* its answer is here, and it waits for one */
+    MDM_USSD_FAILED,  /* `error` the modem's code, `cause` the network's */
+    MDM_USSD_BAD,     /* not a code this driver sends */
+    MDM_USSD_ENDED
+}; /* the network ended it */
+
 struct mdm_ussd {
     uint32_t serial; /* counts the changes */
     uint32_t state, error, cause;
@@ -70,28 +87,43 @@ struct mdm_ussd {
 };
 
 struct mdm_phone {
-    uint32_t serial;       /* counts the changes */
+    uint32_t serial; /* counts the changes */
     uint32_t calls;
-    struct { uint8_t id, state, kind, direction, network, reserved[3]; } call[4];
-    uint32_t ims;          /* IMS registration: 0 none, 1 registering, 2 registered, 3 limited */
+
+    struct {
+        uint8_t id, state, kind, direction, network, reserved[3];
+    } call[4];
+
+    uint32_t ims;              /* IMS registration: 0 none, 1 registering, 2 registered, 3 limited */
     uint32_t dial, dial_error; /* MDM_DIAL_* of the last dial, the modem's code */
-    uint32_t sound;        /* bit 0: this side asks the DSP for the call's sound; bits 8-15, filled in by the Windows glue:
+    uint32_t sound; /* bit 0: this side asks the DSP for the call's sound; bits 8-15, filled in by the Windows glue:
                               what the DSP's driver answers, 0 down, 1 coming up, 2 up, 3 it could not be brought up; bits 16-23: where
                               the sound is, 1 the earpiece, 2 hands-free; bits 24-27: keys the modem took for the other
                               side (counted, the low 4 bits), bits 28-31: keys it did not take */
     uint32_t speaker;
     uint32_t sms_in, sms_out, sms_kept; /* messages taken from the network, sent, waiting for Windows */
     /* two cards. (A reader with a shorter buffer gets what is before this.) A call's reserved[0] is its slot. */
-    uint32_t line;         /* the slot calls, messages and codes go out by: 1, 2; 0 the one Windows uses for data */
-    uint32_t data_slot;    /* that one */
-    struct { uint8_t state, reg, radio, ims; } card[2]; /* MBIM's slot state, NAS registration (1 registered), radio, IMS */
+    uint32_t line;      /* the slot calls, messages and codes go out by: 1, 2; 0 the one Windows uses for data */
+    uint32_t data_slot; /* that one */
+
+    struct {
+        uint8_t state, reg, radio, ims;
+    } card[2]; /* MBIM's slot state, NAS registration (1 registered), radio, IMS */
+
     /* which card the last messages came by, for the message program: Windows does not keep it.
        The slot and the network's own time of the message (TS 23.040's seven octets), never said in the log. */
-    uint32_t arrivals;     /* counts them; the next one goes to [arrivals % 16] */
-    struct { uint8_t slot, stamp[7]; } arrival[16];
+    uint32_t arrivals; /* counts them; the next one goes to [arrivals % 16] */
+
+    struct {
+        uint8_t slot, stamp[7];
+    } arrival[16];
+
     /* which of the modem's subscriptions each slot's card is (1, 2; 0 none), and
        whether the operator's settings for that card have voice over Wi-Fi: 0 not read, 1 off, 2 on */
-    struct { uint8_t sub, wifi; } more[2];
+    struct {
+        uint8_t sub, wifi;
+    } more[2];
+
     /* the other card can have Windows' second interface (its numbers are read: the service
        makes the device then, OP8MDM\CELL2); and whether the card in each slot has its calls over Wi-Fi now */
     uint8_t second, by_wifi[2], spare;
@@ -102,8 +134,12 @@ struct mdm_phone {
    as long as the call and is never said in the log. how: 0 the number may be shown, 1 the caller withheld it, 2 the
    network has none. */
 #define MDM_PARTY_DIGITS 81u
+
 struct mdm_parties {
-    struct { uint8_t id, slot, how, n; char number[MDM_PARTY_DIGITS + 3]; } call[4];
+    struct {
+        uint8_t id, slot, how, n;
+        char number[MDM_PARTY_DIGITS + 3];
+    } call[4];
 };
 
 /* what a program says of the phone's Wi-Fi link through the driver's
@@ -125,11 +161,12 @@ struct mdm_try {
 /* One kept
    message of the modem's (mdm_diag.c): which one, when it came by this side's clock, and its numbers. Its text is in
    the firmware's own table, on the computer. */
-#define MDM_DIAG_UL 4u
-#define MDM_DIAG_DL 5u
-#define MDM_DIAG_ARGS 8u
+#define MDM_DIAG_UL    4u
+#define MDM_DIAG_DL    5u
+#define MDM_DIAG_ARGS  8u
 #define MDM_DIAG_KINDS 8u
-#define MDM_TRACE_ODD 10u
+#define MDM_TRACE_ODD  10u
+
 /* kind 0 = a message on the list, with its numbers. 1 = one not on the list: only which message it was
    (the line of the firmware that printed), none of its numbers. 2 = a message that carries its own text: only where
    it came from (hash = FNV-1a of the source file's name, a[0] = the line, a[1] = the subsystem), no text, no numbers.
@@ -167,27 +204,35 @@ struct mdm_wifi {
 /* how the modem rests (MHI's M2: idle, woken by either side) and how warm it says it is. Kept in the
    registry (Heat) as it is: 32 bit words, then the sensors. */
 struct mdm_rest {
-    uint32_t version;      /* 6 */
-    uint32_t allowed, off; /* the setting; off: a wake failed, so it is held awake as before */
-    uint32_t held;         /* held awake now */
-    uint32_t why;          /* what kept it awake last: MDM_REST_* */
+    uint32_t version;                         /* 6 */
+    uint32_t allowed, off;                    /* the setting; off: a wake failed, so it is held awake as before */
+    uint32_t held;                            /* held awake now */
+    uint32_t why;                             /* what kept it awake last: MDM_REST_* */
     uint32_t run_ms, rested_ms, idles, rests; /* idles: how often the modem said it was idle */
     uint32_t wakes_waited, wake_us_max, wake_errors;
     uint32_t link_control, l1ss_control; /* the driver's own: the modem's PCIe link settings (~0: not read) */
     struct mdm_heat heat;
-    uint32_t looks, asleep; /* once a second its state is read; how often that was M1 or M2 (it may go there without a word) */
-    struct mdm_link link;    /* the driver's own: the link's power saving (Device Parameters\Link) */
+    uint32_t looks,
+        asleep; /* once a second its state is read; how often that was M1 or M2 (it may go there without a word) */
+    struct mdm_link link; /* the driver's own: the link's power saving (Device Parameters\Link) */
     /* the link switched off and on (Device Parameters\Cycle): how often, what became of it (MDM_CYCLED_*), the
        errors of MHI's pause before and of its end after, the time it all took, the driver's own account of the link */
     uint32_t cycles, cycle_end, cycle_m3, cycle_m0, cycle_ms;
     struct mdm_cycle cycle;
-    uint32_t port_looks, port_l1, port_state; /* the driver's own: the port's state read, how often it was in L1, the last one */
+    uint32_t port_looks, port_l1,
+        port_state; /* the driver's own: the port's state read, how often it was in L1, the last one */
     /* how often the modem was woken for something; the same, its looks and the time with the screen dark; how
        often a call lit the screen */
     uint32_t stirs, dark_ms, dark_stirs, dark_looks, dark_asleep, lit;
     uint32_t interrupts, dark_interrupts; /* the driver's own: the modem's interrupts, those with the screen dark */
 };
-enum { MDM_CYCLED_OK, MDM_CYCLED_NOTHING, MDM_CYCLED_LOST }; /* the link is back; nothing was touched; the link is gone */
+
+enum {
+    MDM_CYCLED_OK,
+    MDM_CYCLED_NOTHING,
+    MDM_CYCLED_LOST
+}; /* the link is back; nothing was touched; the link is gone */
+
 enum { MDM_REST_TRAFFIC = 1, MDM_REST_CALL = 2, MDM_REST_DSP = 4, MDM_REST_READER = 8, MDM_REST_SENDING = 16 };
 
 struct mdm_platform {
@@ -195,7 +240,7 @@ struct mdm_platform {
     void (*say)(void *ctx, const char *line);
     /* Bytes [offset, offset + length) of a partition; 0 or an errno. */
     int (*part_read)(void *ctx, unsigned part, uint64_t offset, void *dst, uint32_t length);
-    uint64_t part_bytes[MDM_PARTS]; /* 0: the partition was not found */
+    uint64_t part_bytes[MDM_PARTS];          /* 0: the partition was not found */
     void *(*alloc)(void *ctx, size_t bytes); /* zeroed ordinary memory */
     void (*free)(void *ctx, void *p, size_t bytes);
     uint64_t (*nanoseconds)(void *ctx);
@@ -294,19 +339,20 @@ struct mdm_fat {
     const struct mdm_platform *p;
     unsigned part;
     uint32_t cluster_bytes;
-    uint32_t clusters;      /* data clusters; valid numbers are 2 .. clusters + 1 */
-    uint64_t data_offset;   /* of cluster 2 */
-    uint64_t root_offset;   /* the fixed root directory */
+    uint32_t clusters;    /* data clusters; valid numbers are 2 .. clusters + 1 */
+    uint64_t data_offset; /* of cluster 2 */
+    uint64_t root_offset; /* the fixed root directory */
     uint32_t root_bytes;
-    uint16_t *table;        /* the first FAT, whole */
+    uint16_t *table; /* the first FAT, whole */
     uint32_t table_bytes;
-    uint8_t *dir;           /* one cluster or the root, whichever is larger */
+    uint8_t *dir; /* one cluster or the root, whichever is larger */
     uint32_t dir_bytes;
 };
 
 struct mdm_file {
     uint32_t first, size;
-    uint32_t at_cluster, at_index; /* a cluster of the file and its index in the chain: sequential reads go on from it */
+    uint32_t at_cluster,
+        at_index; /* a cluster of the file and its index in the chain: sequential reads go on from it */
 };
 
 int mdm_fat_mount(struct mdm_fat *f, const struct mdm_platform *p, unsigned part);
@@ -322,10 +368,11 @@ struct mdm_sahara {
     struct hk_mhi *mhi;
     /* the SBL's image transfer (channels 2/3) */
     uint32_t images, bytes_lo, bytes_hi, unknown_id, read_errors, send_errors;
-    bool done, finished;     /* done: stopped (an error or an unknown image); finished: the modem has all its images */
-    uint32_t file_id;        /* the image `file` is open for, 0 none */
+    bool done, finished; /* done: stopped (an error or an unknown image); finished: the modem has all its images */
+    uint32_t file_id;    /* the image `file` is open for, 0 none */
     struct mdm_file file;
     uint8_t chunk[0x2000];
+
     /*
      * The mission's EFS channel (10/11): the modem hands its EFS over to be saved (Sahara memory debug). The table and the regions are read, the bytes dropped, then RESET. No partition is ever written.
      */
@@ -346,21 +393,21 @@ void mdm_efs_packet(struct mdm_sahara *s, const uint8_t *data, uint32_t length);
 
 /* ---- mdm_qrtr.c ---- */
 
-#define MDM_QRTR_NODE    1u          /* this side, as Android is on this phone */
+#define MDM_QRTR_NODE    1u /* this side, as Android is on this phone */
 #define MDM_QRTR_CONTROL 0xfffffffeu
-#define MDM_QRTR_CLIENT  0x4000u     /* our QMI client port */
-#define MDM_QRTR_IMS     0x4007u     /* a second QMI client: it holds the "ims" network for the modem's IMS (mdm_dcm.c) */
+#define MDM_QRTR_CLIENT  0x4000u /* our QMI client port */
+#define MDM_QRTR_IMS     0x4007u /* a second QMI client: it holds the "ims" network for the modem's IMS (mdm_dcm.c) */
 /* a third: the first reverse link (Wi-Fi calling, mdm_run.c). the first of MDM_REV_PORTS such
    clients, as this phone's Android has them: client i holds mux MDM_REV_MUX + i / 2, IPv4 when i is even, IPv6 when odd. */
-#define MDM_QRTR_REV     0x4008u
-#define MDM_REV_LINKS    4u
-#define MDM_REV_PORTS    (2u * MDM_REV_LINKS)
+#define MDM_QRTR_REV  0x4008u
+#define MDM_REV_LINKS 4u
+#define MDM_REV_PORTS (2u * MDM_REV_LINKS)
 /* the second card: our client bound to the secondary subscription, and the one that holds its IMS network */
 #define MDM_QRTR_SECOND  0x4010u
 #define MDM_QRTR_IMS2    0x4011u
 #define MDM_QRTR_SERVERS 64
 #define MDM_QMI_EVENTS   8u
-#define MDM_QMI_EVENT    3000u      /* (the longest kept: the satellites in view, 28 bytes each) */
+#define MDM_QMI_EVENT    3000u /* (the longest kept: the satellites in view, 28 bytes each) */
 
 struct mdm_tftp;
 struct mdm_dcm;
@@ -369,39 +416,47 @@ struct mdm_qrtr {
     const struct mdm_platform *p;
     struct mdm_tftp *tftp; /* our TFTP server, announced to the modem and handed its datagrams; NULL: none */
     uint32_t tftp_announced;
-    struct mdm_dcm *dcm;   /* our "IMS data" service, announced and handed its datagrams; NULL: none */
-    struct mdm_dcm *dcm2;  /* the same service's second instance, for the second card's IMS */
+    struct mdm_dcm *dcm;  /* our "IMS data" service, announced and handed its datagrams; NULL: none */
+    struct mdm_dcm *dcm2; /* the same service's second instance, for the second card's IMS */
     uint32_t dcm_announced;
     struct hk_mhi *mhi;
-    unsigned ul;          /* the channel datagrams go out on (IPCR 20) */
-    bool v2;              /* the modem's header version: ours follow it */
-    uint32_t node;        /* the modem's router, 0 before its first datagram */
+    unsigned ul;   /* the channel datagrams go out on (IPCR 20) */
+    bool v2;       /* the modem's header version: ours follow it */
+    uint32_t node; /* the modem's router, 0 before its first datagram */
     uint32_t in, out, hellos, resumes, lookups_from_modem, dropped;
     unsigned servers;
-    struct { uint32_t service, instance, node, port; } server[MDM_QRTR_SERVERS];
+
+    struct {
+        uint32_t service, instance, node, port;
+    } server[MDM_QRTR_SERVERS];
+
     /* the QMI request in flight */
     uint16_t txn;
     bool waiting, answered;
     uint32_t service;
-    uint32_t client;      /* the port requests leave from and their answers come to: MDM_QRTR_CLIENT, MDM_QRTR_IMS or a reverse client */
+    uint32_t
+        client; /* the port requests leave from and their answers come to: MDM_QRTR_CLIENT, MDM_QRTR_IMS or a reverse client */
     uint8_t reply[4096]; /* (4096, the answer with a tunnel's keys can be 3625 bytes) */
     uint32_t reply_length;
-    bool door;            /* the request in hand is a tried one (mdm_try_allowed() decides) */
-    bool carry;           /* a program carries the reverse links' packets now: WDS 0x8f and 0x90 may be sent */
+    bool door;  /* the request in hand is a tried one (mdm_try_allowed() decides) */
+    bool carry; /* a program carries the reverse links' packets now: WDS 0x8f and 0x90 may be sent */
+
     /* a request whose answer is not waited for (mdm_qmi_later): its answer's result, error and TLV 0x01 */
     struct {
         bool waiting, answered;
         uint16_t txn, error;
         uint32_t client, service, result, handle;
     } later;
+
     /* what a service says by itself (QMI indications) to one of our client ports: kept until mdm_run
        takes it. They can hold a message's text or a caller's number: a slot is wiped when it is taken. */
     struct mdm_qmi_event {
         uint32_t service, port; /* (port: the client it was said to) */
         uint16_t message, length;
-        uint32_t whole;         /* its length as sent: more than length (then 0) when it was too long to keep */
+        uint32_t whole; /* its length as sent: more than length (then 0) when it was too long to keep */
         uint8_t tlvs[MDM_QMI_EVENT];
     } event[MDM_QMI_EVENTS];
+
     uint32_t event_in, event_out, event_dropped;
 };
 
@@ -449,19 +504,25 @@ struct mdm_diag {
        milliseconds to this side's */
     uint32_t traces, traced, heard, unheard, skew;
     uint32_t trace_kinds[32]; /* packets by kind */
+
     struct {
         uint32_t number, count;
     } odd[MDM_TRACE_ODD]; /* the first different messages of neither list */
+
     bool clocked, tracing;
+
     struct {
         uint8_t command;
         uint32_t count;
     } kinds[MDM_DIAG_KINDS];
 };
+
 void mdm_diag_init(struct mdm_diag *d, const struct mdm_platform *p, struct hk_mhi *mhi);
 int mdm_diag_switch(struct mdm_diag *d, bool on);
+
 /* the trace stream of the modem's IMS, registration and data systems (clients 52 and 89) */
 enum mdm_trace_ask { MDM_TRACE_ON = 4, MDM_TRACE_SEND = 5, MDM_TRACE_FLUSH = 6, MDM_TRACE_OFF = 7 };
+
 int mdm_diag_trace(struct mdm_diag *d, enum mdm_trace_ask what);
 uint32_t mdm_trace_allow_count(void);
 uint32_t mdm_trace_allow_at(uint32_t i);
@@ -478,7 +539,7 @@ uint32_t mdm_diag_allow_at(uint32_t i);
 
 #define MDM_TFTP_SERVICE  4096u
 #define MDM_TFTP_PORT     0x4002u
-#define MDM_TFTP_BLOCK    1024u   /* the largest block offered (XNU's modem_blk; the modem asks for 7680) */
+#define MDM_TFTP_BLOCK    1024u /* the largest block offered (XNU's modem_blk; the modem asks for 7680) */
 #define MDM_TFTP_SESSIONS 8
 #define MDM_TFTP_FILES    8
 #define MDM_TFTP_FILE_MAX 0x10000u
@@ -486,9 +547,9 @@ uint32_t mdm_diag_allow_at(uint32_t i);
 struct mdm_tftp_session {
     bool used, writing;
     uint32_t node, port, serial;
-    uint32_t block;   /* read: the block last sent (0: OACK sent); write: the block last acknowledged */
+    uint32_t block; /* read: the block last sent (0: OACK sent); write: the block last acknowledged */
     uint32_t blksize, base, size;
-    int store;        /* a /readwrite file: index in store[]; -1: a file of modem_a */
+    int store; /* a /readwrite file: index in store[]; -1: a file of modem_a */
     struct mdm_file file;
     char name[96];
 };
@@ -532,14 +593,14 @@ void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uin
 struct mdm_dcm {
     const struct mdm_platform *p;
     struct mdm_qrtr *q;
-    uint32_t from;          /* our port: MDM_DCM_PORT or MDM_DCM_PORT2 */
+    uint32_t from; /* our port: MDM_DCM_PORT or MDM_DCM_PORT2 */
     uint8_t pdp;
-    uint32_t node, port;    /* the modem's IMS, our client: where indications go; port 0 before its first request */
+    uint32_t node, port; /* the modem's IMS, our client: where indications go; port 0 before its first request */
     /* asked and not yet done by mdm_run's thread: the network's end (before a start); its start; its address again */
     bool close, activate, address;
     uint32_t sequence, word12, family, profile; /* of the last PDP_ACTIVATE_REQ; family 0 IPv4, 1 IPv6 */
     uint32_t requests, activations, deactivations, indications, said;
-    char text[48];          /* the network's address as text, for the modem's IMS only: never logged */
+    char text[48]; /* the network's address as text, for the modem's IMS only: never logged */
 };
 
 void mdm_dcm_init(struct mdm_dcm *d, const struct mdm_platform *p, struct mdm_qrtr *q, uint32_t instance);
@@ -548,7 +609,8 @@ void mdm_dcm_packet(struct mdm_dcm *d, uint32_t node, uint32_t port, const uint8
 /* the same for two cards. Both cards' IMS talk to one of our two services (measured); which card a request
    is for is in it: 0x20's TLV 0x11 (0 the first subscription, 1 the second), later the number the first answer gave its
    network. `to`: our port it came to. `second` may be NULL. */
-void mdm_dcm_request(struct mdm_dcm *first, struct mdm_dcm *second, uint32_t to, uint32_t node, uint32_t port, const uint8_t *message, uint32_t size);
+void mdm_dcm_request(struct mdm_dcm *first, struct mdm_dcm *second, uint32_t to, uint32_t node, uint32_t port,
+                     const uint8_t *message, uint32_t size);
 /* d->text from an IPv6 address (the longest has 39 letters) */
 void mdm_dcm_ipv6(struct mdm_dcm *d, const uint8_t a[16]);
 /* The indication that ends that work: how the network's start went (`activate`), or its address again. An empty
@@ -564,18 +626,22 @@ int mdm_dcm_closed(struct mdm_dcm *d);
  * card states and the SIM or USIM application to use. Only states are kept. The application's identifier stays in this
  * structure for the provisioning request: it is never logged and never put in the result.
  */
-struct mdm_sim_app { uint32_t index, type, state; uint8_t aid_len, aid[32]; }; /* index: slot << 8 | application, 0xffff none */
+struct mdm_sim_app {
+    uint32_t index, type, state;
+    uint8_t aid_len, aid[32];
+}; /* index: slot << 8 | application, 0xffff none */
+
 struct mdm_sim {
-    bool known;             /* a present card has a SIM (1) or USIM (2) application: the fields below are of the best */
-    bool bound;             /* that application is a subscription already */
-    uint32_t session;       /* UIM's session of it: 0 the primary GW subscription, 2 the secondary */
+    bool known;       /* a present card has a SIM (1) or USIM (2) application: the fields below are of the best */
+    bool bound;       /* that application is a subscription already */
+    uint32_t session; /* UIM's session of it: 0 the primary GW subscription, 2 the secondary */
     uint32_t slots;
     uint32_t card_state[2], card_error[2], card_apps[2]; /* state: 0 absent, 1 present, 2 error */
-    uint32_t gw_index;      /* the primary GW subscription: slot << 8 | application, 0xffff none */
-    uint32_t second_index;  /* the secondary GW subscription, the same */
+    uint32_t gw_index;        /* the primary GW subscription: slot << 8 | application, 0xffff none */
+    uint32_t second_index;    /* the secondary GW subscription, the same */
     struct mdm_sim_app of[2]; /* the best application of each slot */
-    uint32_t slot;          /* of the application, from 1 */
-    uint32_t want;          /* the slot chosen (1, 2), 0 none; set before mdm_sim_parse(), which keeps it. A
+    uint32_t slot;            /* of the application, from 1 */
+    uint32_t want;            /* the slot chosen (1, 2), 0 none; set before mdm_sim_parse(), which keeps it. A
                                chosen slot without a usable card counts as none */
     uint32_t app_type, app_state, perso_state, pin1_state; /* app_state: 1 detected, 2 PIN, 3 PUK, 4 perso, 7 ready */
 };
@@ -584,11 +650,13 @@ struct mdm_sim {
 int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n);
 /* The slot (1, 2) a subscription's index is of; 0 none. */
 uint32_t mdm_sim_slot(uint32_t index);
+
 /* The next UIM Change Provisioning Session (0x38), its TLVs in out (*n bytes) and the slot it is about. with two
    cards the first usable USIM is the primary subscription and the other slot's the secondary, both in standby; one that
    stands is left alone. `one`: only the card in use is a subscription, the other is given back first. A card that waits for
    its PIN is not usable: none is ever sent from here. */
 enum { MDM_SIM_NOTHING, MDM_SIM_TAKE_FIRST, MDM_SIM_TAKE_SECOND, MDM_SIM_GIVE_FIRST, MDM_SIM_GIVE_SECOND };
+
 uint32_t mdm_sim_next(const struct mdm_sim *s, bool one, uint32_t *slot, uint8_t *out, uint32_t size, uint32_t *n);
 
 /* ---- mdm_data.c ---- */
@@ -603,14 +671,15 @@ uint32_t mdm_sim_next(const struct mdm_sim *s, bool one, uint32_t *slot, uint8_t
 #define MDM_DATA_MUX 1u
 /* the first reverse link's mux id, the number this phone's Android gives it (netmgrd: 17 forward links, then
    the reverse ones from 18). The modem sends on it what it wants carried out over Wi-Fi. */
-#define MDM_REV_MUX  18u
+#define MDM_REV_MUX 18u
 /* what this phone's Android also tells the modem when Wi-Fi comes up (its CnE's start-up notifications) */
-#define MDM_WIFI_SWITCH  1u  /* the Wi-Fi switch is on (DSD 0x34) */
-#define MDM_WIFI_QUALITY 2u  /* the program measured the link and found it good enough: the answer to the modem's
+#define MDM_WIFI_SWITCH 1u /* the Wi-Fi switch is on (DSD 0x34) */
+#define MDM_WIFI_QUALITY \
+    2u                      /* the program measured the link and found it good enough: the answer to the modem's
                                 question for the Wi-Fi's quality (DSD 0x3f, answered with 0x43); without it: not good */
-#define MDM_WIFI_ABLE    4u  /* Wi-Fi service capability 1 (DSD 0x53) */
-#define MDM_WIFI_CARRY   8u  /* this side can carry Wi-Fi calling's packets (service 0x49, 0x2b = 0) */
-#define MDM_WIFI_ASSIST 16u  /* this side picks each access point's system (DSD 0x65 = 1, wishes heard: 0x38) */
+#define MDM_WIFI_ABLE   4u  /* Wi-Fi service capability 1 (DSD 0x53) */
+#define MDM_WIFI_CARRY  8u  /* this side can carry Wi-Fi calling's packets (service 0x49, 0x2b = 0) */
+#define MDM_WIFI_ASSIST 16u /* this side picks each access point's system (DSD 0x65 = 1, wishes heard: 0x38) */
 /* "Wi-Fi is up" in full: associated as a station, connected, the default route (DSD 0x20's 0x1f = 2,
    0x21 = 2, 0x24 = 1, as this phone's CnE fills them). Only with them does the modem count the link and start
    toward the operator's gateway, so it is said only while a program holds the pipe. */
@@ -652,17 +721,35 @@ uint32_t mdm_address_kind(uint32_t address);
 /* ---- mdm_cell.c ---- */
 
 /* MBIM 1.0's numbers for the states Windows is told */
-enum { MDM_READY_OFF, MDM_READY_INITIALIZED, MDM_READY_NO_SIM, MDM_READY_BAD_SIM, MDM_READY_FAILURE,
-       MDM_READY_NOT_ACTIVATED, MDM_READY_LOCKED };
-enum { MDM_REG_UNKNOWN, MDM_REG_DEREGISTERED, MDM_REG_SEARCHING, MDM_REG_HOME, MDM_REG_ROAMING, MDM_REG_PARTNER,
-       MDM_REG_DENIED };
+enum {
+    MDM_READY_OFF,
+    MDM_READY_INITIALIZED,
+    MDM_READY_NO_SIM,
+    MDM_READY_BAD_SIM,
+    MDM_READY_FAILURE,
+    MDM_READY_NOT_ACTIVATED,
+    MDM_READY_LOCKED
+};
+
+enum {
+    MDM_REG_UNKNOWN,
+    MDM_REG_DEREGISTERED,
+    MDM_REG_SEARCHING,
+    MDM_REG_HOME,
+    MDM_REG_ROAMING,
+    MDM_REG_PARTNER,
+    MDM_REG_DENIED
+};
+
 enum { MDM_PACKET_UNKNOWN, MDM_PACKET_ATTACHING, MDM_PACKET_ATTACHED, MDM_PACKET_DETACHING, MDM_PACKET_DETACHED };
+
 enum { MDM_ACT_UNKNOWN, MDM_ACT_ACTIVATED, MDM_ACT_ACTIVATING, MDM_ACT_DEACTIVATED, MDM_ACT_DEACTIVATING };
-#define MDM_CLASS_GPRS 0x01u
-#define MDM_CLASS_UMTS 0x04u
-#define MDM_CLASS_LTE  0x20u
-#define MDM_CLASS_NSA  0x40u /* 5G beside LTE, and 5G on its own (MBIM's extensions 2.0) */
-#define MDM_CLASS_SA   0x80u
+
+#define MDM_CLASS_GPRS   0x01u
+#define MDM_CLASS_UMTS   0x04u
+#define MDM_CLASS_LTE    0x20u
+#define MDM_CLASS_NSA    0x40u /* 5G beside LTE, and 5G on its own (MBIM's extensions 2.0) */
+#define MDM_CLASS_SA     0x80u
 #define MDM_RSRP_UNKNOWN 127u
 #define MDM_SNR_UNKNOWN  128u
 
@@ -673,35 +760,36 @@ enum { MDM_ACT_UNKNOWN, MDM_ACT_ACTIVATED, MDM_ACT_ACTIVATING, MDM_ACT_DEACTIVAT
  * logged and never put in the result, which only says how long each is.
  */
 struct mdm_cell {
-    bool modem;                 /* the modem answered: its DMS service is there */
-    char device_id[16];         /* IMEI */
+    bool modem;         /* the modem answered: its DMS service is there */
+    char device_id[16]; /* IMEI */
     char firmware[31], hardware[31];
-    uint32_t ready;             /* MDM_READY_* */
-    uint32_t pin;               /* what the card waits for: 0 nothing, 1 PIN1, 2 PUK1 */
+    uint32_t ready; /* MDM_READY_* */
+    uint32_t pin;   /* what the card waits for: 0 nothing, 1 PIN1, 2 PUK1 */
     char subscriber_id[16], iccid[21];
-    bool radio;                 /* online */
+    bool radio; /* online */
     /* Windows' switch is off and the modem stays online for
        calls and messages: Windows is told of a radio that is off, with no network and no data */
     bool data_off;
-    bool sms_road;              /* a network or the IMS of the card messages go out by stands, whatever the switch says */
+    bool sms_road; /* a network or the IMS of the card messages go out by stands, whatever the switch says */
     char home_id[7], home_name[21];
-    uint32_t reg, packet;       /* MDM_REG_*, MDM_PACKET_* */
-    uint32_t data_class;        /* MDM_CLASS_* of the serving radio */
-    uint32_t classes;           /* what the cell offers: data_class, and 5G beside it when it says so */
-    uint32_t nr_rsrp, nr_snr;   /* the 5G signal on MBIM's scales, MDM_RSRP_UNKNOWN and MDM_SNR_UNKNOWN when not measured */
+    uint32_t reg, packet; /* MDM_REG_*, MDM_PACKET_* */
+    uint32_t data_class;  /* MDM_CLASS_* of the serving radio */
+    uint32_t classes;     /* what the cell offers: data_class, and 5G beside it when it says so */
+    uint32_t nr_rsrp,
+        nr_snr; /* the 5G signal on MBIM's scales, MDM_RSRP_UNKNOWN and MDM_SNR_UNKNOWN when not measured */
     uint32_t slot, slot_state[2]; /* the slot in use (1, 2; 0 none), the two slots as MBIM's UICC slot states */
     char serving_id[7], serving_name[21];
-    uint32_t rssi;              /* 0..31, 99 unknown */
-    bool sms_ims;               /* the modem's IMS carries messages now, over Wi-Fi: no cellular network is needed */
-    bool wifi_calls;            /* the card's IMS stands and its voice goes over Wi-Fi */
-    uint32_t slot_kept;         /* the slot chosen before; Windows' question at the start can come before the card is read */
-    uint64_t up_bps, down_bps;  /* the channel's highest rates, 0 unknown */
-    uint32_t activation;        /* MDM_ACT_* of the one session */
-    uint32_t nw_error;          /* the network's cause when the last start was refused, 0 none */
+    uint32_t rssi;      /* 0..31, 99 unknown */
+    bool sms_ims;       /* the modem's IMS carries messages now, over Wi-Fi: no cellular network is needed */
+    bool wifi_calls;    /* the card's IMS stands and its voice goes over Wi-Fi */
+    uint32_t slot_kept; /* the slot chosen before; Windows' question at the start can come before the card is read */
+    uint64_t up_bps, down_bps;                    /* the channel's highest rates, 0 unknown */
+    uint32_t activation;                          /* MDM_ACT_* of the one session */
+    uint32_t nw_error;                            /* the network's cause when the last start was refused, 0 none */
     uint32_t address, gateway, mask, dns[2], mtu; /* a.b.c.d as a << 24 | b << 16 | c << 8 | d */
-    bool profile;               /* the modem's default profile was read */
+    bool profile;                                 /* the modem's default profile was read */
     char apn[101];
-    uint32_t profile_auth;      /* MBIM: 0 none, 1 PAP, 2 CHAP */
+    uint32_t profile_auth; /* MBIM: 0 none, 1 PAP, 2 CHAP */
     uint64_t in_octets, in_packets, out_octets, out_packets;
     uint32_t in_discards, out_discards;
 };
@@ -739,8 +827,15 @@ struct mdm_connect {
     uint32_t ip_type;                      /* MBIM: 0 default, 1 IPv4, 3 and 4 both */
 };
 
-enum { MDM_REFRESH_CARD, MDM_REFRESH_RADIO, MDM_REFRESH_HOME, MDM_REFRESH_NETWORK, MDM_REFRESH_SESSION,
-       MDM_REFRESH_PROFILE, MDM_REFRESH_COUNTS };
+enum {
+    MDM_REFRESH_CARD,
+    MDM_REFRESH_RADIO,
+    MDM_REFRESH_HOME,
+    MDM_REFRESH_NETWORK,
+    MDM_REFRESH_SESSION,
+    MDM_REFRESH_PROFILE,
+    MDM_REFRESH_COUNTS
+};
 
 /* The three things Windows can change, and the cell brought up to date before an answer. All on the modem's thread. */
 /* messages. What came from the network waits here, in memory only, until Windows has read and deleted it:
@@ -748,18 +843,23 @@ enum { MDM_REFRESH_CARD, MDM_REFRESH_RADIO, MDM_REFRESH_HOME, MDM_REFRESH_NETWOR
    message itself. Never logged; a slot is wiped when it is freed. */
 #define MDM_SMS_SLOTS 16u
 #define MDM_SMS_PDU   184u
+
 enum { MDM_SMS_FREE, MDM_SMS_NEW, MDM_SMS_READ };
+
 struct mdm_sms {
-    bool ready;       /* the modem's message service tells this side of arrivals */
+    bool ready; /* the modem's message service tells this side of arrivals */
+
     struct {
         uint8_t status, length;
         uint8_t pdu[MDM_SMS_PDU];
         uint32_t order; /* counts arrivals: which came first */
     } slot[MDM_SMS_SLOTS];
+
     uint32_t orders;
     uint32_t arrived; /* the slot (1..) of an arrival Windows has not been told of, 0 none */
     uint32_t in, out, unsent, no_room;
 };
+
 /* A message kept: its slot (1..), or 0 when all are taken by messages Windows has not read. (With all taken, the one
    Windows has read that came first gives its place: Windows keeps its own copy, and does not delete here.) */
 uint32_t mdm_sms_keep(struct mdm_sms *s, const uint8_t *centre_and_message, uint32_t n);
@@ -769,7 +869,7 @@ struct mdm_mbim_ops {
     int (*radio)(void *ctx, bool on);                       /* 0 (cell->radio says the state now) or an errno */
     int (*connect)(void *ctx, const struct mdm_connect *c); /* 0 (activation, addresses) or an errno (nw_error) */
     int (*disconnect)(void *ctx);
-    void (*refresh)(void *ctx, unsigned what);              /* MDM_REFRESH_* */
+    void (*refresh)(void *ctx, unsigned what); /* MDM_REFRESH_* */
     /* a message Windows composed, service-centre field first: 0 and the network's reference, or an errno
        (ETIMEDOUT: no answer). NULL: none can be sent. */
     int (*sms_send)(void *ctx, const uint8_t *pdu, uint32_t n, uint32_t *reference);
@@ -782,27 +882,30 @@ struct mdm_mbim_ops {
 struct mdm_mbim {
     struct mdm_cell *cell;
     const struct mdm_mbim_ops *ops;
-    struct mdm_sms *sms;        /* set after mdm_mbim_init(); NULL: the message service is not offered */
-    bool other;                 /* set after mdm_mbim_init(): the second interface: a modem of its own with one
+    struct mdm_sms *sms; /* set after mdm_mbim_init(); NULL: the message service is not offered */
+    bool other;          /* set after mdm_mbim_init(): the second interface: a modem of its own with one
                                    slot, the card in cell->slot_state[0] */
     bool open;
-    uint32_t events;            /* bit n: Windows wants the notification of Basic Connect command n */
-    uint32_t sms_events;        /* the same for the message service's commands */
-    uint32_t ex_events;         /* the same for the extensions' commands */
-    bool ex2;                   /* Windows speaks the extensions 2.0: three answers have more fields */
+    uint32_t events;     /* bit n: Windows wants the notification of Basic Connect command n */
+    uint32_t sms_events; /* the same for the message service's commands */
+    uint32_t ex_events;  /* the same for the extensions' commands */
+    bool ex2;            /* Windows speaks the extensions 2.0: three answers have more fields */
     bool told_sms_ready;
     uint32_t signal_interval, rssi_threshold, error_threshold; /* as Windows set them; 0: ours */
-    uint8_t context_type[16];   /* of the session Windows activated */
-    uint8_t whole[MDM_MBIM_MESSAGE]; /* a command arriving in fragments */
+    uint8_t context_type[16];                                  /* of the session Windows activated */
+    uint8_t whole[MDM_MBIM_MESSAGE];                           /* a command arriving in fragments */
     uint32_t have, have_tid, have_next;
-    struct {                    /* what Windows was told last */
+
+    struct { /* what Windows was told last */
         uint32_t ready, reg, reg_class, packet, packet_class, rssi, activation, address, gateway, dns[2], mtu;
         uint32_t classes, nr_rsrp, slot_state[2];
         bool ready_ids, radio, wifi_calls;
         char serving_id[7], serving_name[21];
     } told;
+
     uint32_t opens, closes, commands, indications, errors, unsupported, last_cid, last_status, cids;
     uint32_t radio_sets, connects, disconnects, apn_given, apn_chars, user_given;
+
     /* each kind of command Windows sent and how it was answered, once each: the service's first four bytes, the
        command, query or set, the status. For the log; nothing of the command's content. */
     struct {
@@ -810,6 +913,7 @@ struct mdm_mbim {
         uint16_t cid;
         uint8_t set, status;
     } seen[64];
+
     uint32_t seen_n;
 };
 
@@ -829,10 +933,11 @@ uint32_t mdm_mbim_notify(struct mdm_mbim *m, uint8_t *out, uint32_t size);
 #define MDM_SAT_MESSAGE 1024u /* the longest message either way */
 
 struct hk_mhi;
+
 struct mdm_sat {
     const struct mdm_platform *p;
     struct hk_mhi *mhi;
-    bool hello;        /* the DSP has been told of this run of the modem */
+    bool hello; /* the DSP has been told of this run of the modem */
     uint16_t seq;
     uint32_t hellos, answers, maps, contexts, starts, resets, refused, bad, said;
 };
@@ -866,27 +971,29 @@ enum {
 };
 
 struct mdm_result {
-    uint32_t version;  /* 7  */
+    uint32_t version; /* 7  */
     uint32_t stage;
-    int32_t error;     /* errno of the step that stopped, 0 */
+    int32_t error; /* errno of the step that stopped, 0 */
     uint32_t sbl_bytes, sbl_sum;
     uint32_t ee_sbl, images, bytes_lo, bytes_hi, unknown_id, read_errors;
-    uint32_t mission_ms;        /* from the boot loader's hand-over */
-    uint32_t loopback;          /* echoes */
+    uint32_t mission_ms; /* from the boot loader's hand-over */
+    uint32_t loopback;   /* echoes */
     uint32_t qrtr_in, qrtr_out, hellos, servers, resumes;
     uint32_t dms_node, dms_port;
     uint32_t mode_before, mode_after; /* DMS operating mode before and after the online request, 0xff unknown */
-    uint32_t online_result, online_error; /* 0 accepted, 1 refused (online_error), 2 not sent (already online), ~0 no answer */
+    uint32_t online_result,
+        online_error; /* 0 accepted, 1 refused (online_error), 2 not sent (already online), ~0 no answer */
     uint32_t efs_syncs;
     uint32_t ee_end, mhistatus_end, link_down, held_s;
     uint32_t queue_drops, sys_errors, qrtr_lookups, qrtr_dropped;
     uint32_t ee_start, mhistatus_start;
-    uint32_t mode_settled, online_tries;       /* mode_settled: not read any more, stays 0xff (the layout is kept) */
-    uint32_t off_result, off_error, mode_end;  /* the radio off (low power) when stopped: as online_result */
-    uint32_t uim_result, uim_error, uim_slots; /* uim_result as online_result; card state 0 absent, 1 present, 2 error */
+    uint32_t mode_settled, online_tries;      /* mode_settled: not read any more, stays 0xff (the layout is kept) */
+    uint32_t off_result, off_error, mode_end; /* the radio off (low power) when stopped: as online_result */
+    uint32_t uim_result, uim_error,
+        uim_slots; /* uim_result as online_result; card state 0 absent, 1 present, 2 error */
     uint32_t card_state[2], card_error[2], card_apps[2];
     uint32_t nas_result, nas_error, nas_polls, registration, cs_attach, ps_attach, radio_count, radio_first;
-    uint32_t registered_polls, searching_polls;  /* polls that read 1 (registered) and 2 (searching) */
+    uint32_t registered_polls, searching_polls; /* polls that read 1 (registered) and 2 (searching) */
     uint32_t signal_result, signal_error, signal_radio;
     int32_t signal_dbm;
     uint32_t tftp_reads, tftp_writes, tftp_missing, tftp_refused, tftp_done, tftp_client_errors, tftp_announced;
@@ -903,16 +1010,16 @@ struct mdm_result {
     uint32_t data_to_modem, data_from_modem, data_dropped, data_commands, data_other_mux, data_ms;
     uint32_t stop_result, stop_error;
     /* Windows' side. Counts, states and lengths only: no identifier is ever put here. */
-    uint32_t net_adapter;       /* the driver's own: 0 made and started, else the NTSTATUS; ~0 Windows asked for none yet */
+    uint32_t net_adapter; /* the driver's own: 0 made and started, else the NTSTATUS; ~0 Windows asked for none yet */
     uint32_t net_link, net_from_host, net_not_ip4, net_dropped;
     uint32_t net_tx_queues, net_rx_queues, net_tx_lost, net_rx_lost, net_adapters, net_asked; /* the driver's own */
-    uint32_t mbb_in, mbb_fetched, mbb_refused, mbb_lost, mbb_empty;                /* the driver's own message queues */
-    uint32_t ready_wait_ms;     /* the driver's own: how long D0Entry waited for the start; ~0 it gave up */
+    uint32_t mbb_in, mbb_fetched, mbb_refused, mbb_lost, mbb_empty; /* the driver's own message queues */
+    uint32_t ready_wait_ms; /* the driver's own: how long D0Entry waited for the start; ~0 it gave up */
     uint32_t mbim_in, mbim_out, mbim_opens, mbim_closes, mbim_commands, mbim_indications, mbim_errors;
     uint32_t mbim_unsupported, mbim_last_cid, mbim_last_status, mbim_cids; /* mbim_cids: bit n, command n was asked */
     uint32_t mbim_open, mbim_events;
     uint32_t radio_sets, radio_on, connects, disconnects, activation, nw_error;
-    uint32_t apn_given, apn_chars, user_given;   /* of Windows' last connect: whether it named an access point */
+    uint32_t apn_given, apn_chars, user_given; /* of Windows' last connect: whether it named an access point */
     /* each *_result as online_result; the lengths of what was read, never the text */
     uint32_t id_result, id_error, device_id_digits;
     uint32_t iccid_result, iccid_error, iccid_digits, imsi_result, imsi_error, imsi_digits;

@@ -39,15 +39,13 @@ static const uint32_t traced[] = {
 #if __has_include("mdm_trace_allow.inc")
 #include "mdm_trace_allow.inc"
 #endif
-    0xffffffffu
-};
+    0xffffffffu};
 #define TRACED (sizeof(traced) / sizeof(traced[0]) - 1)
 static const uint32_t heard[] = {
 #if __has_include("mdm_trace_heard.inc")
 #include "mdm_trace_heard.inc"
 #endif
-    0xffffffffu
-};
+    0xffffffffu};
 #define HEARD (sizeof(heard) / sizeof(heard[0]) - 1)
 
 uint32_t mdm_trace_allow_count(void) { return (uint32_t)TRACED; }
@@ -131,8 +129,18 @@ int mdm_diag_switch(struct mdm_diag *d, bool on)
     int error = on ? send_request(d, version, 1) : 0;
     for (unsigned i = 0; i < sizeof(subsystems) / sizeof(subsystems[0]); i++) {
         uint8_t mask = on ? 0xff : 0;
-        uint8_t set[12] = {0x7d, 0x04, (uint8_t)subsystems[i], (uint8_t)(subsystems[i] >> 8), (uint8_t)subsystems[i],
-                           (uint8_t)(subsystems[i] >> 8), 0, 0, mask, mask, mask, mask};
+        uint8_t set[12] = {0x7d,
+                           0x04,
+                           (uint8_t)subsystems[i],
+                           (uint8_t)(subsystems[i] >> 8),
+                           (uint8_t)subsystems[i],
+                           (uint8_t)(subsystems[i] >> 8),
+                           0,
+                           0,
+                           mask,
+                           mask,
+                           mask,
+                           mask};
         int e = send_request(d, set, sizeof(set));
         if (!error)
             error = e;
@@ -149,7 +157,10 @@ static void put_le32(uint8_t *b, uint32_t v)
     b[3] = (uint8_t)(v >> 24);
 }
 
-static uint32_t get_le32(const uint8_t *b) { return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
+static uint32_t get_le32(const uint8_t *b)
+{
+    return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
 
 /* the trace stream: its action's words after 0x4b 0x44 0x01 0x90 and their count */
 static int trace_request(struct mdm_diag *d, const uint32_t *words, uint32_t n)
@@ -169,6 +180,7 @@ static int trace_request(struct mdm_diag *d, const uint32_t *words, uint32_t n)
    FLUSH: what the keeping buffers hold now (action 5). OFF: no client at all (action 1 with an empty list). The modem
    keeps none of it over a restart. */
 enum { TRACE_DATA = 52, TRACE_IMS = 89 };
+
 int mdm_diag_trace(struct mdm_diag *d, enum mdm_trace_ask what)
 {
     static const uint32_t on[5] = {1, 0, 2, TRACE_DATA | 0x1e << 16, TRACE_IMS | 0x03 << 16},
@@ -357,7 +369,8 @@ static void take_frame(struct mdm_diag *d, uint32_t ms)
     else if (f[0] == 0x9d && n >= 8)
         take_trace_packet(d, f, n, ms);
     else if (f[0] == 0x4b && n >= 8 && f[1] == 68) /* the answer to a request for the trace stream */
-        mdm_say(d->p, "diag: the trace stream's answer: status %u (0 done, 1 not accepted, 3 logging off)", get_le32(f + 4));
+        mdm_say(d->p, "diag: the trace stream's answer: status %u (0 done, 1 not accepted, 3 logging off)",
+                get_le32(f + 4));
     else if (f[0] == 0x7d && n >= 8 && f[1] == 0x04) /* the answer to a mask: which subsystems, and 1 = taken */
         mdm_say(d->p, "diag: the mask of subsystems %u to %u: status %u", f[2] | f[3] << 8, f[4] | f[5] << 8, f[6]);
     else if (f[0] >= 0x13 && f[0] <= 0x15 && n >= 2) /* bad command, bad parameters, bad length: the request follows */
@@ -398,20 +411,26 @@ void mdm_diag_say(const struct mdm_diag *d)
     uint32_t used = 0;
     kinds[0] = 0;
     for (unsigned i = 0; i < MDM_DIAG_KINDS && d->kinds[i].count; i++)
-        used += (uint32_t)snprintf_mdm(kinds + used, sizeof(kinds) - used, " %x:%u", d->kinds[i].command, d->kinds[i].count);
-    mdm_say(d->p, "diag: %s; %u frames, %u on the list of %u, %u by number only, %u by place only, %u cut, %u damaged, %u too long; first bytes:%s (+%u)",
-            d->on ? "asking" : "not asking", d->frames, d->kept, mdm_diag_allow_count(), d->bare, d->places, d->dropped, d->damaged,
-            d->too_long, kinds, d->other_kinds);
+        used += (uint32_t)snprintf_mdm(kinds + used, sizeof(kinds) - used, " %x:%u", d->kinds[i].command,
+                                       d->kinds[i].count);
+    mdm_say(
+        d->p,
+        "diag: %s; %u frames, %u on the list of %u, %u by number only, %u by place only, %u cut, %u damaged, %u too long; first bytes:%s (+%u)",
+        d->on ? "asking" : "not asking", d->frames, d->kept, mdm_diag_allow_count(), d->bare, d->places, d->dropped,
+        d->damaged, d->too_long, kinds, d->other_kinds);
     if (d->traces || d->tracing) {
         kinds[used = 0] = 0;
         for (unsigned i = 0; i < 32 && used + 16 < sizeof(kinds); i++)
             if (d->trace_kinds[i])
                 used += (uint32_t)snprintf_mdm(kinds + used, sizeof(kinds) - used, " %u:%u", i, d->trace_kinds[i]);
-        mdm_say(d->p, "diag: trace stream %s; %u packets, %u messages on the list of %u, %u by number only, %u of others; packet kinds:%s",
-                d->tracing ? "on" : "off", d->traces, d->traced, mdm_trace_allow_count(), d->heard, d->unheard, kinds);
+        mdm_say(
+            d->p,
+            "diag: trace stream %s; %u packets, %u messages on the list of %u, %u by number only, %u of others; packet kinds:%s",
+            d->tracing ? "on" : "off", d->traces, d->traced, mdm_trace_allow_count(), d->heard, d->unheard, kinds);
         kinds[used = 0] = 0;
         for (unsigned i = 0; i < MDM_TRACE_ODD && d->odd[i].count && used + 16 < sizeof(kinds); i++)
-            used += (uint32_t)snprintf_mdm(kinds + used, sizeof(kinds) - used, " %x:%u", d->odd[i].number, d->odd[i].count);
+            used +=
+                (uint32_t)snprintf_mdm(kinds + used, sizeof(kinds) - used, " %x:%u", d->odd[i].number, d->odd[i].count);
         if (used)
             mdm_say(d->p, "diag: trace stream: others, number and count:%s", kinds);
     }

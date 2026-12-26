@@ -32,12 +32,14 @@ PMBB_DRIVER_GLOBALS MbbDriverGlobals;
 MBBFUNC MbbFunctions[MbbFunctionTableNumEntries];
 C_ASSERT(MbbFunctionTableNumEntries == 15);
 __declspec(allocate(".kmdfclassbind$b")) OP8_CLASS_BIND Op8MbbClassBind = {
-    sizeof(OP8_CLASS_BIND), L"MbbCx", 1, 0, 0, MbbFunctions, MbbFunctionTableNumEntries, &MbbDriverGlobals, NULL, NULL, NULL,
+    sizeof(OP8_CLASS_BIND),     L"MbbCx",          1,    0,    0,    MbbFunctions,
+    MbbFunctionTableNumEntries, &MbbDriverGlobals, NULL, NULL, NULL,
 };
 
-#define MESSAGE 4096u /* the longest message either way: what Windows is told in Op8MbbPrepare (../inc/mdm.h MDM_MBIM_MESSAGE) */
-#define INQ     8u
-#define OUTQ    32u
+#define MESSAGE \
+    4096u /* the longest message either way: what Windows is told in Op8MbbPrepare (../inc/mdm.h MDM_MBIM_MESSAGE) */
+#define INQ  8u
+#define OUTQ 32u
 
 struct op8mbb {
     WDFDEVICE dev;

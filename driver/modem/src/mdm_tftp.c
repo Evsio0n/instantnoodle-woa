@@ -154,7 +154,8 @@ static int store_find(struct mdm_tftp *t, const char *name)
     return -1;
 }
 
-static void handle_request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t opcode, const uint8_t *d, uint32_t length)
+static void handle_request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t opcode, const uint8_t *d,
+                           uint32_t length)
 {
     const char *at = (const char *)d + 2, *stop = (const char *)d + length, *rest;
     char name[sizeof(t->s[0].name)], options[160];
@@ -300,7 +301,8 @@ static void handle_request(struct mdm_tftp *t, uint32_t node, uint32_t port, uin
 
 void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uint8_t *d, uint32_t length)
 {
-    uint32_t opcode = length >= 2 ? (uint32_t)(d[0] << 8 | d[1]) : 0, block = length >= 4 ? (uint32_t)(d[2] << 8 | d[3]) : 0;
+    uint32_t opcode = length >= 2 ? (uint32_t)(d[0] << 8 | d[1]) : 0,
+             block = length >= 4 ? (uint32_t)(d[2] << 8 | d[3]) : 0;
     unsigned i;
 
     t->packets++;

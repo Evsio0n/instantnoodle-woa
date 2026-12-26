@@ -13,7 +13,7 @@
  */
 #include "mdm.h"
 
-#define QUEUE 32
+#define QUEUE  32
 #define PACKET 0x2000u
 
 static struct {
@@ -31,21 +31,31 @@ static struct mdm_qrtr qrtr;
 static struct mdm_tftp tftp;
 static struct mdm_data data;
 static uint32_t data_handle;
-static bool data_formatted, data_bound[2]; /* (bound: our first client, the second card's) */
+static bool data_formatted, data_bound[2];   /* (bound: our first client, the second card's) */
 static uint32_t data_port = MDM_QRTR_CLIENT; /* the client Windows' session is of */
 static struct mdm_cell cell;
 static struct mdm_mbim mbim;
 static struct mdm_dcm dcm, dcm2; /* (dcm2, the second card's) */
-static struct mdm_diag diag; /* the modem's own messages, through a list */
-static struct mdm_sms sms;     /* messages waiting for Windows */
-static struct mdm_sat sat;     /* the audio DSP's road to the modem */
-static struct mdm_phone phone; /* what the phone device says */
-static struct mdm_ussd ussd;   /* a code to the network and its answer */
-static struct mdm_fix fix;     /* the receiver's last report; wiped when nobody wants it */
-static struct { bool on; uint32_t interval, reports, places, skies, best, most; uint64_t since, retry_at, say_at; } gnss;
-static uint32_t run_id;        /* this run of the modem, for the DSP's driver; never 0 */
+static struct mdm_diag diag;     /* the modem's own messages, through a list */
+static struct mdm_sms sms;       /* messages waiting for Windows */
+static struct mdm_sat sat;       /* the audio DSP's road to the modem */
+static struct mdm_phone phone;   /* what the phone device says */
+static struct mdm_ussd ussd;     /* a code to the network and its answer */
+static struct mdm_fix fix;       /* the receiver's last report; wiped when nobody wants it */
+
+static struct {
+    bool on;
+    uint32_t interval, reports, places, skies, best, most;
+    uint64_t since, retry_at, say_at;
+} gnss;
+
+static uint32_t run_id;                 /* this run of the modem, for the DSP's driver; never 0 */
 static const struct mdm_platform *host; /* NULL: Windows has no adapter of ours */
-static struct { uint32_t from_host, not_ip4, dropped, link; } net;
+
+static struct {
+    uint32_t from_host, not_ip4, dropped, link;
+} net;
+
 /* (the three things Windows changes are asked through mdm_mbim.c, on mdm_run's thread: what they work with) */
 static struct {
     const struct mdm_platform *p;
@@ -53,6 +63,7 @@ static struct {
     const struct hk_mhi_ops *ops;
     void *ctx;
 } run;
+
 static uint64_t radio_at, poll_at, fresh[7];
 static uint32_t iccid_tries, imsi_tries, home_tries, profile_tries, rates_class;
 
@@ -88,12 +99,23 @@ void mdm_status(enum hk_mhi_status what)
 static void dispatch_packet(unsigned channel, const uint8_t *d, uint32_t n)
 {
     switch (channel) {
-    case 3: mdm_sahara_packet(&sahara, d, n); break;
-    case 11: mdm_efs_packet(&sahara, d, n); break;
-    case 21: mdm_qrtr_packet(&qrtr, d, n); break;
-    case 1: in.loopback++; break;
-    case MDM_DATA_DL: mdm_data_packet(&data, d, n); break;
-    default: break;
+    case 3:
+        mdm_sahara_packet(&sahara, d, n);
+        break;
+    case 11:
+        mdm_efs_packet(&sahara, d, n);
+        break;
+    case 21:
+        mdm_qrtr_packet(&qrtr, d, n);
+        break;
+    case 1:
+        in.loopback++;
+        break;
+    case MDM_DATA_DL:
+        mdm_data_packet(&data, d, n);
+        break;
+    default:
+        break;
     }
 }
 
@@ -103,14 +125,15 @@ static struct {
     uint32_t why;
     uint64_t since, until, look_at, ask_at;
     bool allowed;
-    uint32_t dsp;           /* the DSP's channel commands seen */
-    uint32_t looks, asleep; /* the modem's state read once a second */
+    uint32_t dsp;                                             /* the DSP's channel commands seen */
+    uint32_t looks, asleep;                                   /* the modem's state read once a second */
     uint32_t cycles, cycle_end, cycle_m3, cycle_m0, cycle_ms; /* struct mdm_rest */
     /* quiet: the screen is dark and there is no call; rang: a call that comes in was seen */
     bool quiet, rang;
     uint64_t full_at, dark_since;
     uint32_t stirs, dark_ms, dark_stirs, dark_looks, dark_asleep, lit;
 } resting;
+
 static uint64_t run_ms(void) { return run.p ? ms_now(run.p) : 0; }
 
 /* a packet of the session, for Windows as it is */
@@ -258,7 +281,7 @@ static void fill_result(struct mdm_result *r, const struct hk_mhi_ops *ops, void
 }
 
 static void enter_stage(struct mdm_result *r, const struct mdm_platform *p, const struct hk_mhi_ops *ops, void *ctx,
-                  uint32_t s)
+                        uint32_t s)
 {
     r->stage = s;
     fill_result(r, ops, ctx);
@@ -273,23 +296,28 @@ static void enter_stage(struct mdm_result *r, const struct mdm_platform *p, cons
    goes by, with everything as before; the second shows the other card (other_look). Each has its own road and state. */
 static struct mdm_mbim mbim_other;
 static struct mdm_cell other;
+
 static struct {
     struct mdm_mbim *m;
     uint8_t held[MDM_MBIM_MESSAGE];
     uint32_t held_n, said;
 } windows[2] = {{.m = &mbim}, {.m = &mbim_other}};
+
 static bool window_there(const struct mdm_platform *p, uint32_t i)
 {
     return i ? p->other_take && p->other_give : p->mbim_take && p->mbim_give;
 }
+
 static uint32_t window_take(const struct mdm_platform *p, uint32_t i, uint8_t *message, uint32_t size)
 {
     return (i ? p->other_take : p->mbim_take)(p->ctx, message, size);
 }
+
 static void window_give(const struct mdm_platform *p, uint32_t i, const uint8_t *message, uint32_t n)
 {
     (i ? p->other_give : p->mbim_give)(p->ctx, message, n);
 }
+
 static void mbim_meanwhile(const struct mdm_platform *p)
 {
     static uint8_t answer[MDM_MBIM_MESSAGE];
@@ -315,12 +343,14 @@ static void mbim_meanwhile(const struct mdm_platform *p)
 
 /* a request the modem took longer than a second over, or never answered: which one, 24 lines a start at most */
 static uint32_t slow_lines;
+
 static void slow_said(const struct mdm_platform *p, uint32_t service, uint16_t message, uint32_t ms, bool answered)
 {
     if (ms < 1000 || slow_lines >= 24)
         return;
     slow_lines++;
-    mdm_say(p, "qmi: service %u message 0x%04x: %s after %u ms", service, message, answered ? "answered" : "no answer", ms);
+    mdm_say(p, "qmi: service %u message 0x%04x: %s after %u ms", service, message, answered ? "answered" : "no answer",
+            ms);
 }
 
 static void pipe_meanwhile(const struct mdm_platform *p);
@@ -350,7 +380,8 @@ static int qmi_at(const struct mdm_platform *p, uint32_t service, uint16_t messa
     return 0;
 }
 
-static int send_dms_request(const struct mdm_platform *p, uint16_t message, const uint8_t *tlvs, uint32_t n, uint32_t ms)
+static int send_dms_request(const struct mdm_platform *p, uint16_t message, const uint8_t *tlvs, uint32_t n,
+                            uint32_t ms)
 {
     return qmi_at(p, 2, message, tlvs, n, ms, false);
 }
@@ -373,18 +404,24 @@ static void wait_ms(const struct mdm_platform *p, uint32_t ms)
 
 static struct mdm_sim card;
 static uint32_t card_view;
-static struct fifth { uint64_t at; uint32_t said; } nr[2]; /* of each interface's card: 5G's signal was last measured; what was said */
-static uint32_t calls_n; /* (the calls: below) */
-static bool voice_events;  /* the modem tells of call events by itself (Voice 0x03 taken) */
-static bool sms_told;      /* and of messages (WMS 0x01 taken); sms.ready stays, for Windows, while it is asked again */
+
+static struct fifth {
+    uint64_t at;
+    uint32_t said;
+} nr[2]; /* of each interface's card: 5G's signal was last measured; what was said */
+
+static uint32_t calls_n;  /* (the calls: below) */
+static bool voice_events; /* the modem tells of call events by itself (Voice 0x03 taken) */
+static bool sms_told;     /* and of messages (WMS 0x01 taken); sms.ready stays, for Windows, while it is asked again */
 
 /* the slot whose card is used: 0 as before (the subscription's,
    else a ready one). What was read from the other slot's card is forgotten with it. */
 static uint32_t slot_want, slot_read;
 /* Both cards are subscriptions, each in standby with a client of ours: the first (as with one card: Wi-Fi calling is its)
    and the second. Windows is told of one: the slot chosen, or while none was, the one that has a network (slot_auto). */
-static bool slot_one;        /* one card at a time: asked for (SlotKeep's bit 4), or the modem refused a second subscription */
+static bool slot_one; /* one card at a time: asked for (SlotKeep's bit 4), or the modem refused a second subscription */
 static uint32_t slot_auto, slot_better, session_tries[5], slot1_waits, cards_there;
+
 static struct {
     bool nas, wds, voice, wms, ims, events, sms, looked;
     bool first_voice, first_wms; /* our first client's calls and messages are the first card's only */
@@ -395,13 +432,25 @@ static struct {
 } two;
 
 /* the client of the card Windows is told of */
-static uint32_t card_port(void) { return card.known && card.bound && card.session == 2 ? MDM_QRTR_SECOND : MDM_QRTR_CLIENT; }
-static bool second_stands(void) { return card.second_index != 0xffff && mdm_sim_slot(card.second_index) != 0 && card.slots != 0; }
+static uint32_t card_port(void)
+{
+    return card.known && card.bound && card.session == 2 ? MDM_QRTR_SECOND : MDM_QRTR_CLIENT;
+}
+
+static bool second_stands(void)
+{
+    return card.second_index != 0xffff && mdm_sim_slot(card.second_index) != 0 && card.slots != 0;
+}
+
 /* the client of a slot's card, 0 when that card is no subscription */
 static uint32_t slot_port(uint32_t slot)
 {
-    return !slot || !card.slots ? 0 : slot == mdm_sim_slot(card.second_index) ? MDM_QRTR_SECOND : slot == mdm_sim_slot(card.gw_index) ? MDM_QRTR_CLIENT : 0;
+    return !slot || !card.slots                      ? 0
+           : slot == mdm_sim_slot(card.second_index) ? MDM_QRTR_SECOND
+           : slot == mdm_sim_slot(card.gw_index)     ? MDM_QRTR_CLIENT
+                                                     : 0;
 }
+
 /* the client calls, messages and codes go out by: the slot the user picked for them, else Windows' card */
 static uint32_t line_port(void)
 {
@@ -478,18 +527,20 @@ static void read_card_status(const struct mdm_platform *p, struct mdm_result *r)
     r->gw_bound = card.bound;
     view = (card.second_index & 0x1ff) * 0x9e3779b1u ^ (card.gw_index & 0x1ff) * 0x85ebca6bu;
     view ^= card.card_state[0] | card.card_state[1] << 4 | card.slot << 8 | card.app_type << 12 | card.app_state << 16 |
-           card.perso_state << 20 | (uint32_t)card.bound << 24 | (uint32_t)card.known << 25 | card.pin1_state << 26;
+            card.perso_state << 20 | (uint32_t)card.bound << 24 | (uint32_t)card.known << 25 | card.pin1_state << 26;
     if (view == card_view)
         return;
     card_view = view;
     mdm_say(p, "uim: %u slots, card states %u %u (0 absent, 1 present, 2 error), errors %u %u, applications %u %u",
-            card.slots, card.card_state[0], card.card_state[1], card.card_error[0], card.card_error[1], card.card_apps[0],
-            card.card_apps[1]);
+            card.slots, card.card_state[0], card.card_state[1], card.card_error[0], card.card_error[1],
+            card.card_apps[0], card.card_apps[1]);
     if (card.known)
-        mdm_say(p, "uim: application in slot %u: type %u (1 SIM, 2 USIM), state %u (1 detected, 2 PIN, 3 PUK, 7 ready), "
-                   "personalisation %u, PIN1 state %u, a subscription %s; the first is of slot %u, the second of slot %u (0 none)",
-                card.slot, card.app_type, card.app_state, card.perso_state, card.pin1_state, card.bound ? "yes" : "no",
-                mdm_sim_slot(card.gw_index), mdm_sim_slot(card.second_index));
+        mdm_say(
+            p,
+            "uim: application in slot %u: type %u (1 SIM, 2 USIM), state %u (1 detected, 2 PIN, 3 PUK, 7 ready), "
+            "personalisation %u, PIN1 state %u, a subscription %s; the first is of slot %u, the second of slot %u (0 none)",
+            card.slot, card.app_type, card.app_state, card.perso_state, card.pin1_state, card.bound ? "yes" : "no",
+            mdm_sim_slot(card.gw_index), mdm_sim_slot(card.second_index));
     if (card.known && (card.app_state == 2 || card.app_state == 3))
         mdm_say(p, "uim: the card asks for its PIN or PUK: none is ever sent, the owner unlocks it elsewhere");
 }
@@ -501,7 +552,9 @@ static void provision_card(const struct mdm_platform *p, struct mdm_result *r)
     static const char *const asked[5] = {"", "made the first subscription", "made the second subscription",
                                          "to give the first subscription back", "to give the second subscription back"};
     uint8_t tlvs[10 + sizeof(card.of[0].aid)];
-    uint32_t n, slot, error = 0, result, what = mdm_sim_next(&card, slot_one || session_tries[MDM_SIM_TAKE_SECOND] >= 3, &slot, tlvs, sizeof(tlvs), &n);
+    uint32_t n, slot,
+        error = 0, result,
+        what = mdm_sim_next(&card, slot_one || session_tries[MDM_SIM_TAKE_SECOND] >= 3, &slot, tlvs, sizeof(tlvs), &n);
     int e;
     if (what == MDM_SIM_NOTHING) {
         if (r->provision_tries == 0 && card.known && card.bound)
@@ -549,7 +602,10 @@ static void add_tlv32(uint8_t *t, uint32_t *k, uint8_t type, uint32_t v)
     add_tlv(t, k, type, b, 4);
 }
 
-static uint32_t get_le32(const uint8_t *c) { return (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24; }
+static uint32_t get_le32(const uint8_t *c)
+{
+    return (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24;
+}
 
 /* a TLV of four bytes in the last response, 0 when it is not there */
 static uint32_t reply_tlv32(uint8_t type)
@@ -565,12 +621,14 @@ static uint32_t operating_mode(const struct mdm_platform *p)
     uint32_t n;
     const uint8_t *v;
     uint16_t error;
-    if (send_dms_request(p, 0x002d, NULL, 0, 3000) || mdm_qmi_result(&qrtr, &error) != 0 || !(v = mdm_qmi_tlv(&qrtr, 1, &n)) || n < 1)
+    if (send_dms_request(p, 0x002d, NULL, 0, 3000) || mdm_qmi_result(&qrtr, &error) != 0 ||
+        !(v = mdm_qmi_tlv(&qrtr, 1, &n)) || n < 1)
         return 0xff;
     return v[0];
 }
 
 static bool radio_went;
+
 static void radio_is(const struct mdm_platform *p, bool on)
 {
     if (on && !cell.radio && !radio_at)
@@ -621,7 +679,8 @@ static const uint8_t *card_file(const struct mdm_platform *p, uint8_t session, u
     add_tlv(t, &k, 0x03, whole, 4);
     e = qmi_at(p, 11, 0x0020, t, k, 5000, false);
     *result = request_outcome(e, error);
-    if (*result != 0 || !(v = mdm_qmi_tlv(&qrtr, 0x11, &size)) || size < 2 || (*n = (uint32_t)(v[0] | v[1] << 8)) > size - 2)
+    if (*result != 0 || !(v = mdm_qmi_tlv(&qrtr, 0x11, &size)) || size < 2 ||
+        (*n = (uint32_t)(v[0] | v[1] << 8)) > size - 2)
         return NULL;
     return v + 2;
 }
@@ -645,7 +704,8 @@ static void card_ids(const struct mdm_platform *p, struct mdm_result *r)
     }
     if (!cell.subscriber_id[0] && card.bound && card.app_state == 7 && imsi_tries < 5) {
         imsi_tries++;
-        v = card_file(p, (uint8_t)card.session, 0x6f07, card.app_type == 2 ? 0x7fff : 0x7f20, &r->imsi_result, &r->imsi_error, &n);
+        v = card_file(p, (uint8_t)card.session, 0x6f07, card.app_type == 2 ? 0x7fff : 0x7f20, &r->imsi_result,
+                      &r->imsi_error, &n);
         if (v)
             r->imsi_digits = mdm_imsi_text(v, n, cell.subscriber_id, sizeof(cell.subscriber_id));
         mdm_qmi_forget(&qrtr);
@@ -714,13 +774,16 @@ static void home_from_card(const struct mdm_platform *p, struct mdm_cell *c, uin
             mdm_spn_text(v, n, c->home_name, sizeof(c->home_name));
     }
     mdm_qmi_forget(&qrtr);
-    mdm_say(p, "uim: the card's own network read from the card: results %u and %u, a code of %u digits, a name of %u characters",
-            result, name_result, (uint32_t)strlen(c->home_id), (uint32_t)strlen(c->home_name));
+    mdm_say(
+        p,
+        "uim: the card's own network read from the card: results %u and %u, a code of %u digits, a name of %u characters",
+        result, name_result, (uint32_t)strlen(c->home_id), (uint32_t)strlen(c->home_name));
 }
 
 /* NAS Get Home Network (0x25), of the client asking: the code and the name of the card's own network, once the subscription
    is ready; else, or without a name , from the card. */
-static uint32_t home_read(const struct mdm_platform *p, struct mdm_cell *c, uint32_t session, uint32_t type, uint32_t try_n, uint32_t *error)
+static uint32_t home_read(const struct mdm_platform *p, struct mdm_cell *c, uint32_t session, uint32_t type,
+                          uint32_t try_n, uint32_t *error)
 {
     uint32_t n = 0, wn = 0, result = request_outcome(qmi_at(p, 3, 0x0025, NULL, 0, 3000, false), error);
     const uint8_t *v, *w;
@@ -733,8 +796,8 @@ static uint32_t home_read(const struct mdm_platform *p, struct mdm_cell *c, uint
         mdm_name_text(v + 5, chars < n - 5 ? chars : n - 5, c->home_name, sizeof(c->home_name));
     }
     mdm_qmi_forget(&qrtr);
-    mdm_say(p, "nas home network (try %u): result %u error %u, a code of %u digits, a name of %u characters", try_n, result, *error,
-            (uint32_t)strlen(c->home_id), (uint32_t)strlen(c->home_name));
+    mdm_say(p, "nas home network (try %u): result %u error %u, a code of %u digits, a name of %u characters", try_n,
+            result, *error, (uint32_t)strlen(c->home_id), (uint32_t)strlen(c->home_name));
     if (!c->home_id[0] || !c->home_name[0])
         home_from_card(p, c, session, type);
     return result;
@@ -790,8 +853,11 @@ static void nr_look(const struct mdm_platform *p, struct mdm_cell *c, struct fif
     }
     key = 1 | radio << 1 | offered << 8 | kept << 16 | (uint32_t)(c->nr_rsrp != MDM_RSRP_UNKNOWN) << 24 | result << 25;
     if (key != was->said)
-        mdm_say(p, "nas 5g: serving radio %u (8 LTE, 12 5G); beside LTE offered %u, kept from it %u (255 not said); 5G signal: result %u "
-                   "error %u, %d dBm, SNR %d tenths", radio, offered, kept, result, error, rsrp, snr);
+        mdm_say(
+            p,
+            "nas 5g: serving radio %u (8 LTE, 12 5G); beside LTE offered %u, kept from it %u (255 not said); 5G signal: result %u "
+            "error %u, %d dBm, SNR %d tenths",
+            radio, offered, kept, result, error, rsrp, snr);
     was->said = key;
 }
 
@@ -804,6 +870,7 @@ struct system_now {
     uint32_t reg, ps, roaming, radio, cause;
     char id[7];
 };
+
 static uint32_t system_info(const struct mdm_platform *p, struct system_now *s, uint32_t *error)
 {
     static const uint8_t kind[4][3] = {{0x4a, 0x4b, 12}, {0x14, 0x19, 8}, {0x13, 0x18, 5}, {0x12, 0x17, 4}};
@@ -954,9 +1021,11 @@ static void read_serving_network(const struct mdm_platform *p, struct mdm_result
         /* without the indicator: roaming is a network other than the card's own */
         if (!roaming_said)
             r->roaming = r->registration == 1 && cell.home_id[0] && id[0] && memcmp(id, cell.home_id, sizeof(id)) != 0;
-        cell.reg = r->registration == 1 ? (r->roaming ? MDM_REG_ROAMING : MDM_REG_HOME) :
-                   r->registration == 2 ? MDM_REG_SEARCHING : r->registration == 3 ? MDM_REG_DENIED :
-                   r->registration == 0 ? MDM_REG_DEREGISTERED : MDM_REG_UNKNOWN;
+        cell.reg = r->registration == 1   ? (r->roaming ? MDM_REG_ROAMING : MDM_REG_HOME)
+                   : r->registration == 2 ? MDM_REG_SEARCHING
+                   : r->registration == 3 ? MDM_REG_DENIED
+                   : r->registration == 0 ? MDM_REG_DEREGISTERED
+                                          : MDM_REG_UNKNOWN;
         cell.packet = r->registration == 1 && r->ps_attach == 1 ? MDM_PACKET_ATTACHED : MDM_PACKET_DETACHED;
         cell.data_class = r->registration == 1 ? mdm_data_class(r->radio_first) : 0;
         memcpy(cell.serving_id, id, sizeof(id));
@@ -990,16 +1059,17 @@ told:
         }
         r->rate_up_kbps = (uint32_t)(cell.up_bps / 1000);
         r->rate_down_kbps = (uint32_t)(cell.down_bps / 1000);
-        mdm_say(p, "wds channel rates: result %u error %u, up %u kbit/s, down %u kbit/s", r->rates_result, r->rates_error,
-                r->rate_up_kbps, r->rate_down_kbps);
+        mdm_say(p, "wds channel rates: result %u error %u, up %u kbit/s, down %u kbit/s", r->rates_result,
+                r->rates_error, r->rate_up_kbps, r->rate_down_kbps);
     }
     if (r->nas_polls == 1 || before != (r->registration | r->ps_attach << 8 | r->radio_first << 16 | r->roaming << 24))
-        mdm_say(p, "nas: result %u error %u; registration %u (0 no, 1 yes, 2 searching, 3 denied), CS %u, PS %u, %u radio "
-                   "interfaces, first %u, roaming %u; a code of %u digits, a name of %u characters; signal result %u "
-                   "error %u, %d dBm on %u",
-                r->nas_result, r->nas_error, r->registration, r->cs_attach, r->ps_attach, r->radio_count, r->radio_first,
-                r->roaming, (uint32_t)strlen(cell.serving_id), (uint32_t)strlen(cell.serving_name), r->signal_result,
-                r->signal_error, r->signal_dbm, r->signal_radio);
+        mdm_say(p,
+                "nas: result %u error %u; registration %u (0 no, 1 yes, 2 searching, 3 denied), CS %u, PS %u, %u radio "
+                "interfaces, first %u, roaming %u; a code of %u digits, a name of %u characters; signal result %u "
+                "error %u, %d dBm on %u",
+                r->nas_result, r->nas_error, r->registration, r->cs_attach, r->ps_attach, r->radio_count,
+                r->radio_first, r->roaming, (uint32_t)strlen(cell.serving_id), (uint32_t)strlen(cell.serving_name),
+                r->signal_result, r->signal_error, r->signal_dbm, r->signal_radio);
     if (cell.data_off)
         windows_sees_off(&cell);
 }
@@ -1081,8 +1151,8 @@ static void session_check(const struct mdm_platform *p, struct mdm_result *r)
    A QMI client is about one subscription. Ours of old is about the first; MDM_QRTR_SECOND is told once that it is about the
    second, for the network (NAS), data (WDS), calls (Voice), messages (WMS) and the state of its IMS (IMSA). Each lasts as
    long as the client: nothing is stored in the modem. */
-static bool client_bind(const struct mdm_platform *p, uint32_t client, uint32_t service, uint16_t message, uint8_t type, uint8_t value, bool wide,
-                        const char *what)
+static bool client_bind(const struct mdm_platform *p, uint32_t client, uint32_t service, uint16_t message, uint8_t type,
+                        uint8_t value, bool wide, const char *what)
 {
     uint8_t t[7] = {type, wide ? 4 : 1, 0, value, 0, 0, 0};
     uint32_t node, port, error = 0, result;
@@ -1091,10 +1161,13 @@ static bool client_bind(const struct mdm_platform *p, uint32_t client, uint32_t 
     qrtr.client = client;
     result = request_outcome(qmi_at(p, service, message, t, wide ? 7 : 4, 3000, false), &error);
     qrtr.client = MDM_QRTR_CLIENT;
-    mdm_say(p, "%s card: our client for %s is about its subscription: result %u error %u", client == MDM_QRTR_SECOND ? "second" : "first", what, result, error);
+    mdm_say(p, "%s card: our client for %s is about its subscription: result %u error %u",
+            client == MDM_QRTR_SECOND ? "second" : "first", what, result, error);
     return result == 0;
 }
-static bool second_bind(const struct mdm_platform *p, uint32_t service, uint16_t message, uint8_t type, uint8_t value, bool wide, const char *what)
+
+static bool second_bind(const struct mdm_platform *p, uint32_t service, uint16_t message, uint8_t type, uint8_t value,
+                        bool wide, const char *what)
 {
     return client_bind(p, MDM_QRTR_SECOND, service, message, type, value, wide, what);
 }
@@ -1119,20 +1192,26 @@ static void second_step(const struct mdm_platform *p)
             room[3] = v[1];
         }
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "two cards: the modem's room: result %u error %u; subscriptions %u (%u ways); at most %u, %u at once (255 not said)", result, error,
-                room[0], room[1], room[2], room[3]);
+        mdm_say(
+            p,
+            "two cards: the modem's room: result %u error %u; subscriptions %u (%u ways); at most %u, %u at once (255 not said)",
+            result, error, room[0], room[1], room[2], room[3]);
         result = request_outcome(qmi_at(p, 3, 0x0049, NULL, 0, 3000, false), &error);
         for (uint32_t i = 0; result == 0 && i < 3; i++)
             if ((v = mdm_qmi_tlv(&qrtr, (uint8_t)(0x10 + i), &n)) && n >= 2)
                 modes[i] = (uint32_t)(v[0] | v[1] << 8);
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "two cards: radio preference of each subscription: result %u error %u; %#x, %#x, %#x (a bit a kind: 4 GSM, 8 UMTS, 10 LTE, "
-                   "40 5G; ffff not said)", result, error, modes[0], modes[1], modes[2]);
+        mdm_say(
+            p,
+            "two cards: radio preference of each subscription: result %u error %u; %#x, %#x, %#x (a bit a kind: 4 GSM, 8 UMTS, 10 LTE, "
+            "40 5G; ffff not said)",
+            result, error, modes[0], modes[1], modes[2]);
         result = request_outcome(qmi_at(p, 3, 0x0003, standby, sizeof(standby), 3000, false), &error);
         mdm_say(p, "two cards: the modem asked to tell of its standby settings: result %u error %u", result, error);
     }
-    if (!second_stands() || two.tries >= 5 || ms_now(p) < two.bind_at || (two.nas && two.wds && two.voice && two.wms && two.ims && two.events && two.sms &&
-         two.first_voice && two.first_wms))
+    if (!second_stands() || two.tries >= 5 || ms_now(p) < two.bind_at ||
+        (two.nas && two.wds && two.voice && two.wms && two.ims && two.events && two.sms && two.first_voice &&
+         two.first_wms))
         return;
     two.tries++;
     two.bind_at = ms_now(p) + 10000;
@@ -1175,6 +1254,7 @@ static void second_step(const struct mdm_platform *p)
    (5 s): not during a call. */
 static uint32_t data_sub; /* the one that carries data now, 0 not read */
 static uint64_t data_sub_at;
+
 static void data_card(const struct mdm_platform *p)
 {
     uint32_t want = card_port() == MDM_QRTR_SECOND ? 2 : 1, before = 0, error = 0, result, node, port;
@@ -1184,7 +1264,8 @@ static void data_card(const struct mdm_platform *p)
         radio_went = false;
         data_sub = 0;
     }
-    if (!cell.radio || data_sub == want || calls_n || ms_now(p) < data_sub_at || !mdm_qrtr_find(&qrtr, 0x2a, &node, &port))
+    if (!cell.radio || data_sub == want || calls_n || ms_now(p) < data_sub_at ||
+        !mdm_qrtr_find(&qrtr, 0x2a, &node, &port))
         return;
     if (want == 2 ? !second_stands() || !two.wds : data_sub != 2 && !second_stands())
         return;
@@ -1206,13 +1287,14 @@ static void data_card(const struct mdm_platform *p)
         wait_ms(p, 200);
     }
     data_sub_at = data_sub == want ? 0 : ms_now(p) + 10000; /* (refused: tried again) */
-    mdm_say(p, "two cards: data is carried by subscription %u (it was %u; %u wanted, %s): result %u error %u", data_sub, before, want,
-            asked ? "asked for" : "not asked for", result, error);
+    mdm_say(p, "two cards: data is carried by subscription %u (it was %u; %u wanted, %s): result %u error %u", data_sub,
+            before, want, asked ? "asked for" : "not asked for", result, error);
 }
 
 static uint32_t ims_registration; /* (below: IMSA's of the first card) */
-static uint8_t wifi_setting[2];   /* each subscription's voice over Wi-Fi in the operator's settings: 0 not read, 1 off, 2 on */
-static uint32_t wifi_second;      /* the second one's: 0 not looked at yet, 1 without its IMS, 2 with */
+static uint8_t
+    wifi_setting[2]; /* each subscription's voice over Wi-Fi in the operator's settings: 0 not read, 1 off, 2 on */
+static uint32_t wifi_second; /* the second one's: 0 not looked at yet, 1 without its IMS, 2 with */
 
 /* How the two subscriptions stand: Windows' card from what was just read, the other from its own client (registration and
    radio only; the network's and the cell's identifiers in the answers are not looked at). Said when it changes. */
@@ -1263,14 +1345,16 @@ static void other_device(const struct mdm_platform *p)
         memset(other.device_id, 0, sizeof(other.device_id));
     }
     qrtr.client = MDM_QRTR_CLIENT;
-    mdm_say(p, "other card: its own device number (try %u): result %u error %u, %u digits, %s by value %u", more.device_tries, result, error, digits,
-            other.device_id[0] ? "found" : "none that differs from the first", value);
+    mdm_say(p, "other card: its own device number (try %u): result %u error %u, %u digits, %s by value %u",
+            more.device_tries, result, error, digits, other.device_id[0] ? "found" : "none that differs from the first",
+            value);
 }
 
 /* `s`: the other card's network now, NULL when it was not read */
 static void other_look(const struct mdm_platform *p, const struct system_now *s)
 {
-    uint32_t slot = card.known && (card.slot == 1 || card.slot == 2) ? 3 - card.slot : more.slot, port, session, n = 0, result = 0, error = 0;
+    uint32_t slot = card.known && (card.slot == 1 || card.slot == 2) ? 3 - card.slot : more.slot, port, session, n = 0,
+             result = 0, error = 0;
     const struct mdm_sim_app *a;
     const uint8_t *v;
     bool there;
@@ -1305,15 +1389,16 @@ static void other_look(const struct mdm_platform *p, const struct system_now *s)
         if ((v = card_file(p, slot == 2 ? 7 : 6, 0x2fe2, 0, &result, &error, &n)))
             mdm_bcd_text(v, n, other.iccid, sizeof(other.iccid));
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "other card: its number read (try %u): result %u error %u, %u digits", more.iccid_tries, result, error, (uint32_t)strlen(other.iccid));
+        mdm_say(p, "other card: its number read (try %u): result %u error %u, %u digits", more.iccid_tries, result,
+                error, (uint32_t)strlen(other.iccid));
     }
     if (there && port && a->state == 7 && !other.subscriber_id[0] && more.imsi_tries < 5) {
         more.imsi_tries++;
         if ((v = card_file(p, (uint8_t)session, 0x6f07, a->type == 2 ? 0x7fff : 0x7f20, &result, &error, &n)))
             mdm_imsi_text(v, n, other.subscriber_id, sizeof(other.subscriber_id));
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "other card: the subscriber's number read (try %u): result %u error %u, %u digits", more.imsi_tries, result, error,
-                (uint32_t)strlen(other.subscriber_id));
+        mdm_say(p, "other card: the subscriber's number read (try %u): result %u error %u, %u digits", more.imsi_tries,
+                result, error, (uint32_t)strlen(other.subscriber_id));
     }
     if (there && port && a->state == 7 && !other.home_id[0] && more.home_tries < 5) {
         qrtr.client = port;
@@ -1323,7 +1408,8 @@ static void other_look(const struct mdm_platform *p, const struct system_now *s)
     }
     if (!there) {
         other.pin = 0;
-        other.ready = card.card_state[slot - 1] == 2 && card.card_error[slot - 1] != 3 ? MDM_READY_BAD_SIM : MDM_READY_NO_SIM;
+        other.ready =
+            card.card_state[slot - 1] == 2 && card.card_error[slot - 1] != 3 ? MDM_READY_BAD_SIM : MDM_READY_NO_SIM;
     } else {
         other.ready = ready_of(a->state, port && other.subscriber_id[0] && other.iccid[0], &other.pin);
     }
@@ -1354,8 +1440,10 @@ static void other_look(const struct mdm_platform *p, const struct system_now *s)
         if (!other.device_id[0]) /* (the modem has one number for both) */
             memcpy(other.device_id, cell.device_id, sizeof(other.device_id));
         more.shown = true;
-        mdm_say(p, "other card: ready for Windows' second cellular interface, for the card in slot %u: state %u, registration %u, signal %u", slot,
-                other.ready, other.reg, other.rssi);
+        mdm_say(
+            p,
+            "other card: ready for Windows' second cellular interface, for the card in slot %u: state %u, registration %u, signal %u",
+            slot, other.ready, other.reg, other.rssi);
     }
 }
 
@@ -1385,13 +1473,17 @@ static void second_look(const struct mdm_platform *p, struct mdm_result *r)
     if (two.ims && ms_now(p) >= two.ims_at) {
         two.ims_at = ms_now(p) + 10000;
         qrtr.client = MDM_QRTR_SECOND;
-        if (request_outcome(qmi_at(p, 0x21, 0x0020, NULL, 0, 3000, false), &n) == 0 && (v = mdm_qmi_tlv(&qrtr, 0x12, &n)) && n >= 1)
+        if (request_outcome(qmi_at(p, 0x21, 0x0020, NULL, 0, 3000, false), &n) == 0 &&
+            (v = mdm_qmi_tlv(&qrtr, 0x12, &n)) && n >= 1)
             two.service[1] = v[0];
         mdm_qmi_forget(&qrtr);
-        two.wifi[1] = two.service[1] == 2 && request_outcome(qmi_at(p, 0x21, 0x0021, NULL, 0, 3000, false), &n) == 0 && voice_by_wifi();
+        two.wifi[1] = two.service[1] == 2 && request_outcome(qmi_at(p, 0x21, 0x0021, NULL, 0, 3000, false), &n) == 0 &&
+                      voice_by_wifi();
         mdm_qmi_forget(&qrtr);
         /* the operator's settings of its card, read only, as wifi_look() does for the first */
-        if ((two.service[1] == 2 ? wifi_second < 2 : !wifi_second && two.reg[1] == 1 && ms_now(p) >= radio_at + 60000) && mdm_qrtr_find(&qrtr, 0x12, &n, &error)) {
+        if ((two.service[1] == 2 ? wifi_second < 2
+                                 : !wifi_second && two.reg[1] == 1 && ms_now(p) >= radio_at + 60000) &&
+            mdm_qrtr_find(&qrtr, 0x12, &n, &error)) {
             static const uint8_t its[7] = {0x01, 4, 0, 1, 0, 0, 0};
             uint32_t bind, result;
             wifi_second = two.service[1] == 2 ? 2 : 1;
@@ -1400,26 +1492,38 @@ static void second_look(const struct mdm_platform *p, struct mdm_result *r)
             if (result == 0 && (v = mdm_qmi_tlv(&qrtr, 0x15, &n)) && n >= 1)
                 wifi_setting[1] = v[0] ? 2 : 1;
             mdm_qmi_forget(&qrtr);
-            mdm_say(p, "wifi calling: the second card's IMS settings: bound %u, result %u error %u; voice over Wi-Fi %u (2 on, 1 off, 0 not said)", bind,
-                    result, error, wifi_setting[1]);
+            mdm_say(
+                p,
+                "wifi calling: the second card's IMS settings: bound %u, result %u error %u; voice over Wi-Fi %u (2 on, 1 off, 0 not said)",
+                bind, result, error, wifi_setting[1]);
         }
     }
     qrtr.client = MDM_QRTR_CLIENT;
     cell.wifi_calls = two.wifi[mine];
     other_look(p, read ? &s : NULL);
     /* no slot chosen yet and Windows' card has no network while the other one has: that one, from the third look on */
-    slot_better = !slot_want && !slot_auto && two.reg[mine] != 1 && two.reg[other_of] == 1 && cell.activation != MDM_ACT_ACTIVATED ? slot_better + 1 : 0;
+    slot_better =
+        !slot_want && !slot_auto && two.reg[mine] != 1 && two.reg[other_of] == 1 && cell.activation != MDM_ACT_ACTIVATED
+            ? slot_better + 1
+            : 0;
     if (slot_better >= 3) {
         slot_auto = mdm_sim_slot(other_of ? card.second_index : card.gw_index);
         slot_better = 0;
-        mdm_say(p, "two cards: Windows is told of the one in slot %u: it has a network, the other has none, and none was chosen", slot_auto);
+        mdm_say(
+            p,
+            "two cards: Windows is told of the one in slot %u: it has a network, the other has none, and none was chosen",
+            slot_auto);
         poll_at = 0;
     }
-    key = 1 | two.reg[0] << 1 | two.reg[1] << 3 | (two.radio[0] & 31) << 5 | (two.radio[1] & 31) << 10 | (ims_registration & 3) << 15 | (two.service[1] & 3) << 17 | (s.cause & 255) << 19 | mine << 27;
+    key = 1 | two.reg[0] << 1 | two.reg[1] << 3 | (two.radio[0] & 31) << 5 | (two.radio[1] & 31) << 10 |
+          (ims_registration & 3) << 15 | (two.service[1] & 3) << 17 | (s.cause & 255) << 19 | mine << 27;
     if (key != two.key)
-        mdm_say(p, "two cards: slot %u: network %u on %u, IMS %u; slot %u: network %u on %u, IMS %u (1 has it, 2 looks; 8 LTE, 12 5G; IMS 2 registered); "
-                   "Windows' slot %u; other refused %u", mdm_sim_slot(card.gw_index), two.reg[0], two.radio[0], ims_registration,
-                mdm_sim_slot(card.second_index), two.reg[1], two.radio[1], two.service[1], card.slot, s.cause);
+        mdm_say(
+            p,
+            "two cards: slot %u: network %u on %u, IMS %u; slot %u: network %u on %u, IMS %u (1 has it, 2 looks; 8 LTE, 12 5G; IMS 2 registered); "
+            "Windows' slot %u; other refused %u",
+            mdm_sim_slot(card.gw_index), two.reg[0], two.radio[0], ims_registration, mdm_sim_slot(card.second_index),
+            two.reg[1], two.radio[1], two.service[1], card.slot, s.cause);
     two.key = key;
 }
 
@@ -1444,8 +1548,9 @@ static void poll_modem(const struct mdm_platform *p, struct mdm_result *r)
     session_check(p, r);
     second_look(p, r);
     /* whether a message can go: the card it goes by has a network, or its IMS stands */
-    cell.sms_road = cell.radio && (line_port() == MDM_QRTR_SECOND ? two.reg[1] == 1 || two.service[1] == 2 :
-                                   (second_stands() ? two.reg[0] : r->registration) == 1 || cell.sms_ims);
+    cell.sms_road = cell.radio && (line_port() == MDM_QRTR_SECOND
+                                       ? two.reg[1] == 1 || two.service[1] == 2
+                                       : (second_stands() ? two.reg[0] : r->registration) == 1 || cell.sms_ims);
 }
 
 /* ---- calls: looked at while a program or the Voice setting asks for it ----
@@ -1460,12 +1565,19 @@ static bool list_has(const uint8_t *v, uint32_t n, uint8_t id)
             return true;
     return false;
 }
-static struct { uint8_t id, state, kind, direction, network; uint32_t port; uint8_t how, n; char who[MDM_PARTY_DIGITS + 3]; } calls[4]; /* (port: our client of its card) */
+
+static struct {
+    uint8_t id, state, kind, direction, network;
+    uint32_t port;
+    uint8_t how, n;
+    char who[MDM_PARTY_DIGITS + 3];
+} calls[4]; /* (port: our client of its card) */
+
 static uint32_t calls_said[2], ims_said;
-static uint32_t ims_registration; /* IMSA's: 0 not registered, 1 registering, 2 registered, 3 limited */
+static uint32_t ims_registration;  /* IMSA's: 0 not registered, 1 registering, 2 registered, 3 limited */
 static bool ims_bound, ims_silent; /* told the subscription; a look that got no answer (the next is a minute later) */
 static uint64_t voice_at, voice_slow_at, ims_at, setup_at, sat_at, sat_told_at;
-static bool speaker;       /* the call's sound on the loudspeakers, not the earpiece */
+static bool speaker; /* the call's sound on the loudspeakers, not the earpiece */
 static uint32_t dropped_said;
 
 /* one TLV of a message's body, or NULL */
@@ -1494,7 +1606,8 @@ static bool call_of(uint32_t port, uint8_t id)
 }
 
 /* the calls out of a list (a count, then 7 bytes a call); true when they are not what was said last */
-static bool calls_read(const struct mdm_platform *p, uint32_t port, const uint8_t *v, uint32_t n, uint32_t result, uint32_t error)
+static bool calls_read(const struct mdm_platform *p, uint32_t port, const uint8_t *v, uint32_t n, uint32_t result,
+                       uint32_t error)
 {
     uint32_t key, first = 0, second = port == MDM_QRTR_SECOND;
     for (uint32_t i = 0; i < calls_n; i++) /* (the other card's calls stay) */
@@ -1519,14 +1632,16 @@ static bool calls_read(const struct mdm_platform *p, uint32_t port, const uint8_
         }
     key = 1 + result * 7 + error * 31 + (calls_n - first) * 131;
     for (uint32_t i = first; i < calls_n; i++)
-        key = key * 33 + (uint32_t)(calls[i].id | calls[i].state << 8 | calls[i].kind << 16 | calls[i].network << 24) + calls[i].direction;
+        key = key * 33 + (uint32_t)(calls[i].id | calls[i].state << 8 | calls[i].kind << 16 | calls[i].network << 24) +
+              calls[i].direction;
     if (key == calls_said[second])
         return false;
     calls_said[second] = key;
     mdm_say(p, "voice%s: result %u error %u, %u calls", second ? " (second card)" : "", result, error, calls_n - first);
     for (uint32_t i = first; i < calls_n; i++)
-        mdm_say(p, "voice: call %u state %u (1 dialling, 2 incoming, 3 talking, 5 alerting, 8 ending, 9 ended), kind %u "
-                   "(0 voice, 2 voice over IP), direction %u (1 out, 2 in), network %u (2 GSM, 3 UMTS, 4 LTE)",
+        mdm_say(p,
+                "voice: call %u state %u (1 dialling, 2 incoming, 3 talking, 5 alerting, 8 ending, 9 ended), kind %u "
+                "(0 voice, 2 voice over IP), direction %u (1 out, 2 in), network %u (2 GSM, 3 UMTS, 4 LTE)",
                 calls[i].id, calls[i].state, calls[i].kind, calls[i].direction, calls[i].network);
     return true;
 }
@@ -1578,7 +1693,8 @@ static bool voice_list(const struct mdm_platform *p)
 }
 
 /* a request about calls by the client of their card */
-static int voice_at_port(const struct mdm_platform *p, uint32_t port, uint16_t message, const uint8_t *t, uint32_t n, uint32_t ms)
+static int voice_at_port(const struct mdm_platform *p, uint32_t port, uint16_t message, const uint8_t *t, uint32_t n,
+                         uint32_t ms)
 {
     int e;
     qrtr.client = port;
@@ -1611,8 +1727,11 @@ static void voice_manage(const struct mdm_platform *p, uint32_t how)
     }
     result = request_outcome(voice_at_port(p, calls[0].port, 0x0031, t, sizeof(t), 5000), &error);
     mdm_qmi_forget(&qrtr);
-    mdm_say(p, "voice: calls changed (%u: 1 the other ended, 2 this one ended and the other taken, 3 this one held and the other "
-               "taken): result %u error %u", how, result, error);
+    mdm_say(
+        p,
+        "voice: calls changed (%u: 1 the other ended, 2 this one ended and the other taken, 3 this one held and the other "
+        "taken): result %u error %u",
+        how, result, error);
 }
 
 /* 2: the ringing call answered (0x22; a waiting one: the talking one is held for it); 3: every call ended (0x21). TLV 1 is
@@ -1629,9 +1748,11 @@ static void voice_act(const struct mdm_platform *p, uint32_t what)
         uint32_t error = 0, result;
         if (what == 2 ? calls[i].state != 2 : calls[i].state == 9)
             continue;
-        result = request_outcome(voice_at_port(p, calls[i].port, what == 2 ? 0x0022 : 0x0021, t, sizeof(t), 5000), &error);
+        result =
+            request_outcome(voice_at_port(p, calls[i].port, what == 2 ? 0x0022 : 0x0021, t, sizeof(t), 5000), &error);
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "voice: call %u %s: result %u error %u", calls[i].id, what == 2 ? "answered" : "ended", result, error);
+        mdm_say(p, "voice: call %u %s: result %u error %u", calls[i].id, what == 2 ? "answered" : "ended", result,
+                error);
     }
 }
 
@@ -1700,13 +1821,15 @@ static bool keys_step(const struct mdm_platform *p)
         keys_failed++;
         keys_at = ms_now(p) + 100;
     }
-    mdm_say(p, "voice: a key to the other side: result %u error %u (%u taken, %u not, %u waiting)", result, error, keys_sent, keys_failed, keys_n);
+    mdm_say(p, "voice: a key to the other side: result %u error %u (%u taken, %u not, %u waiting)", result, error,
+            keys_sent, keys_failed, keys_n);
     return true;
 }
 
 /* read once per run of the modem when its IMS is registered: whether the
    modem's IMS settings have voice over Wi-Fi on, and the data systems it sees. Read only; flags and numbers, no names. */
 static uint32_t wifi_looked; /* 0 not yet; 1 without IMS registered (a card the network refuses); 2 with */
+
 static void wifi_look(const struct mdm_platform *p)
 {
     uint32_t error = 0, result, node, port, n = 0, systems = ~0u, first[2] = {~0u, ~0u};
@@ -1721,15 +1844,19 @@ static void wifi_look(const struct mdm_platform *p)
         uint32_t k = 0;
         add_tlv32(t, &k, 0x01, 0);
         result = request_outcome(qmi_at(p, 0x12, 0x0098, t, k, 3000, false), &error);
-        mdm_say(p, "wifi calling: the IMS settings bound to the primary subscription: result %u error %u", result, error);
+        mdm_say(p, "wifi calling: the IMS settings bound to the primary subscription: result %u error %u", result,
+                error);
         result = request_outcome(qmi_at(p, 0x12, 0x0090, NULL, 0, 3000, false), &error);
         for (uint32_t i = 0; result == 0 && i < 4; i++)
             if ((v = mdm_qmi_tlv(&qrtr, which[i], &n)) && n >= 1)
                 flag[i] = v[0];
         mdm_qmi_forget(&qrtr);
         wifi_setting[0] = flag[2] < 0 ? 0 : flag[2] ? 2 : 1;
-        mdm_say(p, "wifi calling: the modem's IMS settings: result %u error %u; voice over LTE %d, video %d, voice over Wi-Fi %d, "
-                   "registration %d (1 on, 0 off, -1 not said)", result, error, flag[0], flag[1], flag[2], flag[3]);
+        mdm_say(
+            p,
+            "wifi calling: the modem's IMS settings: result %u error %u; voice over LTE %d, video %d, voice over Wi-Fi %d, "
+            "registration %d (1 on, 0 off, -1 not said)",
+            result, error, flag[0], flag[1], flag[2], flag[3]);
     }
     if (dsd) {
         result = request_outcome(qmi_at(p, 0x2a, 0x0024, NULL, 0, 3000, false), &error);
@@ -1741,10 +1868,14 @@ static void wifi_look(const struct mdm_platform *p)
             }
         }
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "wifi calling: the modem's data systems: result %u error %u; %u available, the first: network %u (0 3GPP, 1 3GPP2, "
-                   "2 WLAN), technology %u", result, error, systems, first[0], first[1]);
+        mdm_say(
+            p,
+            "wifi calling: the modem's data systems: result %u error %u; %u available, the first: network %u (0 3GPP, 1 3GPP2, "
+            "2 WLAN), technology %u",
+            result, error, systems, first[0], first[1]);
     }
-    mdm_say(p, "wifi calling: services the modem offers: IMS settings %s, data system determination %s", settings ? "yes" : "no", dsd ? "yes" : "no");
+    mdm_say(p, "wifi calling: services the modem offers: IMS settings %s, data system determination %s",
+            settings ? "yes" : "no", dsd ? "yes" : "no");
 }
 
 /* Why the network has not taken the phone: NAS 0x4d, read only, while the radio is on and the phone is not
@@ -1757,6 +1888,7 @@ static void wifi_look(const struct mdm_platform *p)
    flag at 16 with domain and cause at 17 and 18. */
 static uint32_t refusal_said;
 static uint64_t refusal_at;
+
 static void refusal_look(const struct mdm_platform *p)
 {
     static const uint8_t status[4] = {0x12, 0x13, 0x14, 0x4a}, info[4] = {0x17, 0x18, 0x19, 0x4b};
@@ -1811,7 +1943,8 @@ static void calls_guard(const struct mdm_platform *p)
             continue;
         result = request_outcome(voice_at_port(p, calls[i].port, 0x0021, t, sizeof(t), 5000), &error);
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "voice: call %u out is of kind %u (an emergency call): ENDED, result %u error %u", calls[i].id, k, result, error);
+        mdm_say(p, "voice: call %u out is of kind %u (an emergency call): ENDED, result %u error %u", calls[i].id, k,
+                result, error);
     }
 }
 
@@ -1882,8 +2015,13 @@ static void sms_arrival(const struct mdm_platform *p, const uint8_t *b, uint32_t
             uint8_t t[13] = {0x01, 0x06, 0x00, v[1], v[2], v[3], v[4], 1, 1, 0x12, 0x01, 0x00, 1};
             result = request_outcome(qmi_at(p, 5, 0x0037, t, by_ims ? 13 : 9, 3000, false), &error);
         }
-        mdm_say(p, "sms: a message of %u octets came (format %u%s): %s, slot %u, acknowledgement %s: result %u error %u",
-                bytes, format, by_ims ? ", by IMS" : "", slot ? "kept" : "NOT kept", slot, !slot ? "withheld" : v[0] == 0 ? "sent" : "not asked", result, error);
+        mdm_say(p,
+                "sms: a message of %u octets came (format %u%s): %s, slot %u, acknowledgement %s: result %u error %u",
+                bytes, format, by_ims ? ", by IMS" : "", slot ? "kept" : "NOT kept", slot,
+                !slot       ? "withheld"
+                : v[0] == 0 ? "sent"
+                            : "not asked",
+                result, error);
     }
     if ((v = tlv_in(b, n, 0x10, &l)) && l >= 5) {
         uint8_t t[12], mode = 1;
@@ -1900,8 +2038,8 @@ static void sms_arrival(const struct mdm_platform *p, const uint8_t *b, uint32_t
                 arrival_mark(d + 4, bytes);
         }
         mdm_qmi_forget(&qrtr);
-        mdm_say(p, "sms: a stored message (storage %u) read: result %u error %u, %u octets, %s", v[0], result, error, bytes,
-                slot ? "kept" : "NOT kept");
+        mdm_say(p, "sms: a stored message (storage %u) read: result %u error %u, %u octets, %s", v[0], result, error,
+                bytes, slot ? "kept" : "NOT kept");
     }
 }
 
@@ -1939,18 +2077,22 @@ static int op_sms_send(void *ctx, const uint8_t *pdu, uint32_t n, uint32_t *refe
         sms.out++;
     else
         sms.unsent++;
-    mdm_say(p, "sms: a message of %u octets from Windows%s, %s: result %u error %u", n, by == MDM_QRTR_SECOND ? " by the second card" : "", ims ? "by IMS over Wi-Fi" : "by the cellular network", result, error);
+    mdm_say(p, "sms: a message of %u octets from Windows%s, %s: result %u error %u", n,
+            by == MDM_QRTR_SECOND ? " by the second card" : "", ims ? "by IMS over Wi-Fi" : "by the cellular network",
+            result, error);
     return e ? e : result ? EIO : 0;
 }
 
 /* what the services said by themselves since the last time */
-static void rev_event(const struct mdm_platform *p, uint32_t client, uint16_t message, const uint8_t *b, uint32_t n); /* (Wi-Fi calling, below) */
+static void rev_event(const struct mdm_platform *p, uint32_t client, uint16_t message, const uint8_t *b,
+                      uint32_t n); /* (Wi-Fi calling, below) */
 static void systems_say(const struct mdm_platform *p, const char *how, const uint8_t *b, uint32_t n);
 static uint32_t sys_changed;
 static void pdc_said(const struct mdm_platform *p, uint16_t message, const uint8_t *b, uint32_t n);
 static void wishes_say(const struct mdm_platform *p, uint16_t message, const uint8_t *b, uint32_t n);
 static void tlvs_brief(char *line, uint32_t size, const uint8_t *b, uint32_t n);
 static void quality_question(const struct mdm_platform *p, const uint8_t *b, uint32_t n);
+
 /* ---- a code to the network and its answer ---- */
 
 /* The network's text out of an indication, never said; only its form is. The same text may come as UTF-16 (type `wide`,
@@ -1969,8 +2111,8 @@ static uint32_t ussd_plain(const uint8_t *v, uint32_t units, bool high_first)
     uint32_t good = 0;
     for (uint32_t i = 0; i < units; i++) {
         uint32_t u = high_first ? (uint32_t)(v[2 * i] << 8 | v[2 * i + 1]) : (uint32_t)(v[2 * i] | v[2 * i + 1] << 8);
-        good += u == 10 || u == 13 || (u >= 0x20 && u < 0x17f) || (u >= 0x2010 && u < 0x2070) || (u >= 0x3000 && u < 0x3100) ||
-                (u >= 0x4e00 && u < 0xa000) || (u >= 0xff00 && u < 0xfff0);
+        good += u == 10 || u == 13 || (u >= 0x20 && u < 0x17f) || (u >= 0x2010 && u < 0x2070) ||
+                (u >= 0x3000 && u < 0x3100) || (u >= 0x4e00 && u < 0xa000) || (u >= 0xff00 && u < 0xfff0);
     }
     return good;
 }
@@ -1980,7 +2122,11 @@ static uint32_t ussd_utf8(const uint8_t *v, uint32_t n)
 {
     uint32_t units = 0;
     for (uint32_t i = 0; i < n;) {
-        uint32_t c = v[i], more = c < 0x80 ? 0 : c >= 0xc2 && c < 0xe0 ? 1 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xf0 && c < 0xf5 ? 3 : 9;
+        uint32_t c = v[i], more = c < 0x80                ? 0
+                                  : c >= 0xc2 && c < 0xe0 ? 1
+                                  : c >= 0xe0 && c < 0xf0 ? 2
+                                  : c >= 0xf0 && c < 0xf5 ? 3
+                                                          : 9;
         if (!c || more == 9 || i + more >= n || units + 2 > MDM_USSD_OUT)
             return 0;
         c = more ? c & (0x3fu >> more) : c;
@@ -1999,7 +2145,8 @@ static uint32_t ussd_utf8(const uint8_t *v, uint32_t n)
     return units;
 }
 
-static void ussd_text(const struct mdm_platform *p, const uint8_t *b, uint32_t n, uint8_t coded, uint8_t wide, uint8_t longer)
+static void ussd_text(const struct mdm_platform *p, const uint8_t *b, uint32_t n, uint8_t coded, uint8_t wide,
+                      uint8_t longer)
 {
     uint32_t lc = 0, lw = 0, ll = 0, count, units = 0;
     const uint8_t *c = tlv_in(b, n, coded, &lc), *w = tlv_in(b, n, wide, &lw), *g = tlv_in(b, n, longer, &ll);
@@ -2015,20 +2162,29 @@ static void ussd_text(const struct mdm_platform *p, const uint8_t *b, uint32_t n
         if (c[0] != 3 && (units = ussd_utf8(c + 2, count)) == 0)
             memset(ussd.text, 0, sizeof(ussd.text));
         if (!units && count >= 2 && (c[0] == 3 || (count % 2 == 0 && ussd_plain(c + 2, count / 2, true) == count / 2)))
-            units = ussd_units(c + 2, count / 2, ussd_plain(c + 2, count / 2, true) >= ussd_plain(c + 2, count / 2, false));
+            units =
+                ussd_units(c + 2, count / 2, ussd_plain(c + 2, count / 2, true) >= ussd_plain(c + 2, count / 2, false));
         if (!units)
             for (units = 0; units < count; units++)
                 ussd.text[units] = c[2 + units];
     }
     ussd.length = units;
-    mdm_say(p, "ussd: the network's words came as: coded %u bytes (scheme %u, count %u), UTF-16 %u bytes (count %u), longer %u bytes (count %u)",
-            lc, c && lc ? c[0] : 0, c && lc > 1 ? c[1] : 0, lw, w && lw ? w[0] : 0, ll, g && ll > 1 ? (uint32_t)(g[0] | g[1] << 8) : 0);
+    mdm_say(
+        p,
+        "ussd: the network's words came as: coded %u bytes (scheme %u, count %u), UTF-16 %u bytes (count %u), longer %u bytes (count %u)",
+        lc, c && lc ? c[0] : 0, c && lc > 1 ? c[1] : 0, lw, w && lw ? w[0] : 0, ll,
+        g && ll > 1 ? (uint32_t)(g[0] | g[1] << 8) : 0);
 }
 
 static void ussd_now(const struct mdm_platform *p, uint32_t state, uint32_t error, uint32_t cause)
 {
-    static const char *const words[] = {"nothing", "sent, the network's answer awaited", "answered", "answered, with a question", "failed",
-                                        "not a code this driver sends", "ended by the network"};
+    static const char *const words[] = {"nothing",
+                                        "sent, the network's answer awaited",
+                                        "answered",
+                                        "answered, with a question",
+                                        "failed",
+                                        "not a code this driver sends",
+                                        "ended by the network"};
     if (state != MDM_USSD_TOLD && state != MDM_USSD_ASKED && state != MDM_USSD_ENDED) {
         memset(ussd.text, 0, sizeof(ussd.text));
         ussd.length = 0;
@@ -2075,6 +2231,7 @@ static void ussd_event(const struct mdm_platform *p, uint16_t message, const uin
 
 /* What a program asked: a code sent, an answer to the network's question, or all of it ended and wiped. */
 static uint32_t ussd_port = MDM_QRTR_CLIENT; /* the client of the card the exchange is of */
+
 static void ussd_step(const struct mdm_platform *p)
 {
     char text[MDM_USSD_TEXT + 1];
@@ -2092,7 +2249,9 @@ static void ussd_step(const struct mdm_platform *p)
             mdm_say(p, "ussd: ended here: result %u error %u", result, error);
         }
         ussd_now(p, MDM_USSD_NONE, 0, 0);
-    } else if (!cell.modem || (what == MDM_USSD_SEND ? !mdm_ussd_allowed(text, n) : ussd.state != MDM_USSD_ASKED || !mdm_ussd_answer_allowed(text, n))) {
+    } else if (!cell.modem ||
+               (what == MDM_USSD_SEND ? !mdm_ussd_allowed(text, n)
+                                      : ussd.state != MDM_USSD_ASKED || !mdm_ussd_answer_allowed(text, n))) {
         ussd_now(p, MDM_USSD_BAD, 0, 0);
     } else {
         raw[0] = 1;
@@ -2101,7 +2260,8 @@ static void ussd_step(const struct mdm_platform *p)
         add_tlv(t, &k, 0x01, raw, 2 + n);
         ussd_now(p, MDM_USSD_WAITING, 0, 0); /* (first: the network may be quicker than the modem's own answer) */
         ussd_port = what == MDM_USSD_SEND ? line_port() : ussd_port;
-        result = request_outcome(voice_at_port(p, ussd_port, what == MDM_USSD_SEND ? 0x0043 : 0x003b, t, k, 15000), &error);
+        result =
+            request_outcome(voice_at_port(p, ussd_port, what == MDM_USSD_SEND ? 0x0043 : 0x003b, t, k, 15000), &error);
         mdm_qmi_forget(&qrtr);
         if (result)
             ussd_now(p, MDM_USSD_FAILED, error, 0);
@@ -2116,7 +2276,8 @@ static void ussd_step(const struct mdm_platform *p)
    words no longer asked for and the last place wiped. A start that fails is tried again after 30 s. */
 static void loc_step(const struct mdm_platform *p)
 {
-    uint32_t node, port, want = p->loc_want && cell.modem ? p->loc_want(p->ctx) : 0, error[3] = {0, 0, 0}, result[3] = {0, 0, 0};
+    uint32_t node, port, want = p->loc_want && cell.modem ? p->loc_want(p->ctx) : 0, error[3] = {0, 0, 0},
+                         result[3] = {0, 0, 0};
     uint64_t now = ms_now(p), utc;
     uint8_t t[32];
     want = want && want < 1000 ? 1000 : want > 3600000 ? 3600000 : want;
@@ -2126,9 +2287,12 @@ static void loc_step(const struct mdm_platform *p)
         result[0] = request_outcome(qmi_at(p, 0x10, 0x0023, t, mdm_loc_stop(t), 3000, false), &error[0]);
         if (!want)
             result[1] = request_outcome(qmi_at(p, 0x10, 0x0021, t, mdm_loc_events(t, false), 3000, false), &error[1]);
-        mdm_say(p, "gps: stopped after %u s: result %u error %u, no more words asked for: %u/%u; %u reports, %u with a place, %u times "
-                   "satellites (at most %u with a signal, the best %u.%u dB-Hz)", (uint32_t)((now - gnss.since) / 1000), result[0], error[0],
-                result[1], error[1], gnss.reports, gnss.places, gnss.skies, gnss.most, gnss.best / 10, gnss.best % 10);
+        mdm_say(
+            p,
+            "gps: stopped after %u s: result %u error %u, no more words asked for: %u/%u; %u reports, %u with a place, %u times "
+            "satellites (at most %u with a signal, the best %u.%u dB-Hz)",
+            (uint32_t)((now - gnss.since) / 1000), result[0], error[0], result[1], error[1], gnss.reports, gnss.places,
+            gnss.skies, gnss.most, gnss.best / 10, gnss.best % 10);
         memset(&gnss, 0, sizeof(gnss));
         memset(&fix, 0, sizeof(fix));
         if (!want)
@@ -2144,8 +2308,10 @@ static void loc_step(const struct mdm_platform *p)
         result[0] = request_outcome(qmi_at(p, 0x10, 0x0038, t, mdm_loc_time(t, utc), 3000, false), &error[0]);
     result[1] = request_outcome(qmi_at(p, 0x10, 0x0021, t, mdm_loc_events(t, true), 3000, false), &error[1]);
     result[2] = request_outcome(qmi_at(p, 0x10, 0x0022, t, mdm_loc_start(t, want), 5000, false), &error[2]);
-    mdm_say(p, "gps: started, a report every %u ms: the time given %u: %u/%u, its words asked for: %u/%u, the start: %u/%u (result/error)",
-            want, utc != 0, result[0], error[0], result[1], error[1], result[2], error[2]);
+    mdm_say(
+        p,
+        "gps: started, a report every %u ms: the time given %u: %u/%u, its words asked for: %u/%u, the start: %u/%u (result/error)",
+        want, utc != 0, result[0], error[0], result[1], error[1], result[2], error[2]);
     if (result[1] || result[2])
         return;
     gnss.on = true;
@@ -2172,19 +2338,23 @@ static void loc_event(const struct mdm_platform *p, uint16_t message, const uint
         if (place) {
             fix.serial++;
             if (!gnss.places++)
-                mdm_say(p, "gps: the first place after %u ms (status %u, %u satellites in it)", (uint32_t)(now - gnss.since), fix.status, fix.used);
+                mdm_say(p, "gps: the first place after %u ms (status %u, %u satellites in it)",
+                        (uint32_t)(now - gnss.since), fix.status, fix.used);
             if (p->loc_tell)
                 p->loc_tell(p->ctx, &fix);
         }
     } else {
-        mdm_say(p, "gps: the receiver said 0x%04x (%u bytes)%s", message, n, message == 0x002b && n >= 4 ? b[3] == 1 ? ": on" : ": off" : "");
+        mdm_say(p, "gps: the receiver said 0x%04x (%u bytes)%s", message, n,
+                message == 0x002b && n >= 4 ? b[3] == 1 ? ": on" : ": off" : "");
         return;
     }
     if (now >= gnss.say_at) { /* (every 20 s in the first 5 minutes, then every 5 minutes) */
         gnss.say_at = now + (now - gnss.since < 300000 ? 20000 : 300000);
-        mdm_say(p, "gps: +%u s: %u satellites listed, %u with a signal, the best %u.%u dB-Hz; %u reports, %u with a place, the last status %u",
-                (uint32_t)((now - gnss.since) / 1000), fix.sky.n, fix.sky.signals, fix.sky.best / 10, fix.sky.best % 10, gnss.reports, gnss.places,
-                fix.status);
+        mdm_say(
+            p,
+            "gps: +%u s: %u satellites listed, %u with a signal, the best %u.%u dB-Hz; %u reports, %u with a place, the last status %u",
+            (uint32_t)((now - gnss.since) / 1000), fix.sky.n, fix.sky.signals, fix.sky.best / 10, fix.sky.best % 10,
+            gnss.reports, gnss.places, fix.status);
     }
 }
 
@@ -2209,7 +2379,8 @@ static void heat_say(const struct mdm_platform *p)
             continue;
         most = heat.now.sensor[i].c > most ? heat.now.sensor[i].c : most;
         if (k + MDM_HEAT_NAME + 8 < sizeof(line))
-            k += (uint32_t)snprintf_mdm(line + k, sizeof(line) - k, " %s %d", heat.now.sensor[i].name, heat.now.sensor[i].c);
+            k += (uint32_t)snprintf_mdm(line + k, sizeof(line) - k, " %s %d", heat.now.sensor[i].name,
+                                        heat.now.sensor[i].c);
     }
     if (most == MDM_HEAT_NONE || (ms_now(p) < heat.say_at && most < heat.said + 3 && most > heat.said - 3))
         return;
@@ -2236,7 +2407,8 @@ static void heat_step(const struct mdm_platform *p)
             heat.listed = heat.now.sensors != 0;
             heat.at = heat.listed ? 0 : heat.at;
         }
-        mdm_say(p, "heat: the modem's sensors: result %u error %u, %u of them, %u more", result, error, heat.now.sensors, heat.now.more);
+        mdm_say(p, "heat: the modem's sensors: result %u error %u, %u of them, %u more", result, error,
+                heat.now.sensors, heat.now.more);
         return;
     }
     if (heat.next < heat.now.sensors) {
@@ -2371,7 +2543,8 @@ static void rest_tell(const struct mdm_platform *p)
     v.held = resting.held;
     v.why = resting.why;
     v.run_ms = (uint32_t)(ms_now(p) - resting.since);
-    v.rested_ms = (uint32_t)((mhi.rested_ns + (mhi.rest_since ? p->nanoseconds(p->ctx) - mhi.rest_since : 0)) / 1000000u);
+    v.rested_ms =
+        (uint32_t)((mhi.rested_ns + (mhi.rest_since ? p->nanoseconds(p->ctx) - mhi.rest_since : 0)) / 1000000u);
     v.idles = mhi.idles;
     v.rests = mhi.rests;
     v.wakes_waited = mhi.wakes_waited;
@@ -2397,7 +2570,8 @@ static bool events_take(const struct mdm_platform *p)
             /* (settings and roles, all small numbers) */
             char brief[110];
             tlvs_brief(brief, sizeof(brief), e.tlvs, e.length);
-            mdm_say(p, "two cards: the modem's %s:%s", e.message == 0x0047 ? "standby settings" : "word on a subscription", brief);
+            mdm_say(p, "two cards: the modem's %s:%s",
+                    e.message == 0x0047 ? "standby settings" : "word on a subscription", brief);
         } else if (e.service == 9 && e.message == 0x002e) {
             /* All Call Status: the calls as they are now (TLV 1; the numbers in the others are not looked at) */
             uint32_t n = 0;
@@ -2429,7 +2603,8 @@ static bool events_take(const struct mdm_platform *p)
         } else if (e.service == 0x2a) {
             char brief[110];
             tlvs_brief(brief, sizeof(brief), e.tlvs, e.length);
-            mdm_say(p, "wifi calling: the data system determination said 0x%04x by itself (%u bytes):%s", e.message, e.whole, brief);
+            mdm_say(p, "wifi calling: the data system determination said 0x%04x by itself (%u bytes):%s", e.message,
+                    e.whole, brief);
         } else if (e.service == 0x49) {
             mdm_say(p, "wifi calling: the packets' service said 0x%04x by itself (%u bytes)", e.message, e.whole);
         }
@@ -2482,8 +2657,11 @@ static void phone_step(const struct mdm_platform *p)
             phone.dial = e ? MDM_DIAL_NO_ANSWER : result ? MDM_DIAL_REFUSED : MDM_DIAL_DONE;
         }
         phone.dial_error = error;
-        mdm_say(p, "voice: a dial asked: %u (1 the modem took it, 2 it refused, 3 a number this driver does not dial, 4 a call is "
-                   "there, 5 no answer), error %u", phone.dial, error);
+        mdm_say(
+            p,
+            "voice: a dial asked: %u (1 the modem took it, 2 it refused, 3 a number this driver does not dial, 4 a call is "
+            "there, 5 no answer), error %u",
+            phone.dial, error);
         voice_at = 0;
         break;
     }
@@ -2512,7 +2690,8 @@ static void phone_step(const struct mdm_platform *p)
             }
         keys_failed += n - taken;
         if (taken != n)
-            mdm_say(p, "voice: %u of %u keys not taken (%s)", n - taken, n, talking ? "not a key, or too many waiting" : "no call is talking");
+            mdm_say(p, "voice: %u of %u keys not taken (%s)", n - taken, n,
+                    talking ? "not a key, or too many waiting" : "no call is talking");
         break;
     }
     case MDM_PHONE_SPEAKER:
@@ -2599,7 +2778,8 @@ static void phone_tell(const struct mdm_platform *p)
         phone.call[i].kind = calls[i].kind;
         phone.call[i].direction = calls[i].direction;
         phone.call[i].network = calls[i].network;
-        phone.call[i].reserved[0] = (uint8_t)mdm_sim_slot(calls[i].port == MDM_QRTR_SECOND ? card.second_index : card.gw_index);
+        phone.call[i].reserved[0] =
+            (uint8_t)mdm_sim_slot(calls[i].port == MDM_QRTR_SECOND ? card.second_index : card.gw_index);
     }
     phone.data_slot = cell.slot;
     phone.second = more.shown;
@@ -2654,7 +2834,8 @@ static void phone_tell(const struct mdm_platform *p)
 static bool ims_state(const struct mdm_platform *p)
 {
     char line[200];
-    uint32_t k = 0, key = 1, size = 0, error = 0, result, lte = 0xff, ims = 0xff, domain = 0xff, message_service, message_radio;
+    uint32_t k = 0, key = 1, size = 0, error = 0, result, lte = 0xff, ims = 0xff, domain = 0xff, message_service,
+             message_radio;
     const uint8_t *v;
     if (!ims_bound) {
         uint8_t t[7];
@@ -2672,7 +2853,8 @@ static bool ims_state(const struct mdm_platform *p)
         result = request_outcome(qmi_at(p, 0x21, message, NULL, 0, 3000, false), &error);
         ims_silent = ims_silent || (result == 0xffffffffu && error == ETIMEDOUT);
         key = key * 33 + result * 7 + error;
-        k += (uint32_t)snprintf_mdm(line + k, sizeof(line) - k, "%s%#x: result %u error %u", k ? "; " : "", message, result, error);
+        k += (uint32_t)snprintf_mdm(line + k, sizeof(line) - k, "%s%#x: result %u error %u", k ? "; " : "", message,
+                                    result, error);
         for (uint32_t at = 0; result == 0 && at + 3 <= qrtr.reply_length && k < sizeof(line) - 24;) {
             uint32_t n = (uint32_t)(qrtr.reply[at + 1] | qrtr.reply[at + 2] << 8), value = 0;
             if (at + 3 + n > qrtr.reply_length)
@@ -2712,8 +2894,10 @@ static bool ims_state(const struct mdm_platform *p)
         return false;
     ims_said = key;
     mdm_say(p, "ims %s", line);
-    mdm_say(p, "nas voice: result %u error %u; voice on LTE %u, IMS voice %u, voice domain %u (0 none, 1 IMS, 3 circuit-"
-               "switched fallback; 255 not said)", result, error, lte, ims, domain);
+    mdm_say(p,
+            "nas voice: result %u error %u; voice on LTE %u, IMS voice %u, voice domain %u (0 none, 1 IMS, 3 circuit-"
+            "switched fallback; 255 not said)",
+            result, error, lte, ims, domain);
     return true;
 }
 
@@ -2722,8 +2906,9 @@ static bool ims_state(const struct mdm_platform *p)
 /* The radio. On: DMS Set Operating Mode online, as the XNU path's modem_bringup; refused with 52 (device not ready)
    while the modem is still starting, so asked again every 3 s, 20 s at most. Off: the session first, then low
    power. */
-static uint64_t radio_step_at; /* the next look at airplane mode against the radio */
+static uint64_t radio_step_at;        /* the next look at airplane mode against the radio */
 static bool switch_off, switch_known; /* Windows' cellular switch, as it last asked (over a modem's restart too) */
+
 static int radio_set(const struct mdm_platform *p, struct mdm_result *r, bool on, const char *who)
 {
     static const uint8_t online[4] = {0x01, 0x01, 0x00, 0x00}, low[4] = {0x01, 0x01, 0x00, 0x01};
@@ -2743,7 +2928,8 @@ static int radio_set(const struct mdm_platform *p, struct mdm_result *r, bool on
         }
         /* (an accepted request shows in the mode a little later: read until it does, 10 s at most) */
         mode = operating_mode(p);
-        for (uint64_t until = ms_now(p) + 10000; mode != want && result == 0 && ms_now(p) < until && !p->stopping(p->ctx);) {
+        for (uint64_t until = ms_now(p) + 10000;
+             mode != want && result == 0 && ms_now(p) < until && !p->stopping(p->ctx);) {
             wait_ms(p, 300);
             mode = operating_mode(p);
         }
@@ -2753,8 +2939,8 @@ static int radio_set(const struct mdm_platform *p, struct mdm_result *r, bool on
         r->online_error = error;
         r->mode_after = mode;
     }
-    mdm_say(p, "radio %s asked by %s: result %u error %u (2: it was so already), mode %u", on ? "on" : "off", who, result,
-            error, mode);
+    mdm_say(p, "radio %s asked by %s: result %u error %u (2: it was so already), mode %u", on ? "on" : "off", who,
+            result, error, mode);
     if (mode != 0xff)
         radio_is(p, mode == 0);
     if (!cell.radio)
@@ -2851,7 +3037,8 @@ static struct ims_net {
     bool activate;
     uint32_t handle; /* of the network, for its end; 0: none known */
     uint32_t said;   /* the subscription its client was last bound to, for the log */
-} ims_start = {.dcm = &dcm, .client = MDM_QRTR_IMS, .mux = MDM_IMS_MUX}, ims_second = {.dcm = &dcm2, .client = MDM_QRTR_IMS2, .mux = MDM_IMS_MUX2};
+} ims_start = {.dcm = &dcm, .client = MDM_QRTR_IMS, .mux = MDM_IMS_MUX},
+  ims_second = {.dcm = &dcm2, .client = MDM_QRTR_IMS2, .mux = MDM_IMS_MUX2};
 
 static void ims_net_forget(struct ims_net *g, uint32_t handle)
 {
@@ -2899,7 +3086,8 @@ static void ims_network(const struct mdm_platform *p, struct mdm_result *r, stru
                 add_tlv32(t, &k, 0x01, sub);
                 result = request_outcome(qmi_at(p, QMI_WDS, 0x00af, t, k, 5000, false), &error);
                 if (result != 0 || g->said != sub)
-                    mdm_say(p, "dcm: the IMS network's client of mux %u is about subscription %u: result %u error %u", mux, sub, result, error);
+                    mdm_say(p, "dcm: the IMS network's client of mux %u is about subscription %u: result %u error %u",
+                            mux, sub, result, error);
                 g->said = sub;
                 k = 0;
             }
@@ -2981,19 +3169,22 @@ static void ims_done(const struct mdm_platform *p, struct ims_net *g)
     set = request_outcome(qmi_at(p, QMI_WDS, 0x002d, t, k, 5000, false), &set_e);
     if (set == 0 && g->dcm->family != 1 && (v = mdm_qmi_tlv(&qrtr, 0x1e, &n)) && n == 4)
         snprintf_mdm(g->dcm->text, sizeof(g->dcm->text), "%u.%u.%u.%u", v[3], v[2], v[1], v[0]);
-    if (set == 0 && g->dcm->family == 1 && (v = mdm_qmi_tlv(&qrtr, 0x25, &n)) && n == 17) /* (the address, its prefix' length) */
+    if (set == 0 && g->dcm->family == 1 && (v = mdm_qmi_tlv(&qrtr, 0x25, &n)) &&
+        n == 17) /* (the address, its prefix' length) */
         mdm_dcm_ipv6(g->dcm, v);
     mdm_qmi_forget(&qrtr);
     qrtr.client = MDM_QRTR_CLIENT;
     e = mdm_dcm_indicate(g->dcm, activate);
     if (activate)
-        mdm_say(p, "dcm: the IMS network: mux %u bound %u/%u, family %u %u/%u, start of profile %u %u/%u (handle %s), "
-                   "settings %u/%u: an address of %u letters after %u ms; told: %d",
-                g->mux, g->bind, g->bind_e, g->family, g->fam, g->fam_e, g->profile,
-                 g->start, g->start_e, g->handle ? "given" : "none", set, set_e,
-                (uint32_t)strlen(g->dcm->text), (uint32_t)(ms_now(p) - g->t0), e);
+        mdm_say(p,
+                "dcm: the IMS network: mux %u bound %u/%u, family %u %u/%u, start of profile %u %u/%u (handle %s), "
+                "settings %u/%u: an address of %u letters after %u ms; told: %d",
+                g->mux, g->bind, g->bind_e, g->family, g->fam, g->fam_e, g->profile, g->start, g->start_e,
+                g->handle ? "given" : "none", set, set_e, (uint32_t)strlen(g->dcm->text), (uint32_t)(ms_now(p) - g->t0),
+                e);
     else
-        mdm_say(p, "dcm: the IMS network's address asked again: settings result %u error %u, %u letters; indication: %d",
+        mdm_say(p,
+                "dcm: the IMS network's address asked again: settings result %u error %u, %u letters; indication: %d",
                 set, set_e, (uint32_t)strlen(g->dcm->text), e);
 }
 
@@ -3015,15 +3206,19 @@ static uint32_t rev_state;   /* the reverse link: 0 not set up, 1 bound and list
 static uint32_t rev_asks, rev_said;
 static uint64_t rev_at;
 
-static uint32_t rev_bound;   /* a bit per reverse client that is bound and listening */
-static uint32_t rev_works;   /* answers "it works" passed to the modem since Wi-Fi was last told up */
-static uint32_t wifi_full;   /* Wi-Fi was told up in full (MDM_WIFI_STATION): the modem counts on the program */
-static uint64_t pipe_seen;   /* when a program last held the pipe, by ms_now() */
-static uint32_t pipe_odd;    /* records of the program's that were not understood or not passed on */
+static uint32_t rev_bound; /* a bit per reverse client that is bound and listening */
+static uint32_t rev_works; /* answers "it works" passed to the modem since Wi-Fi was last told up */
+static uint32_t wifi_full; /* Wi-Fi was told up in full (MDM_WIFI_STATION): the modem counts on the program */
+static uint64_t pipe_seen; /* when a program last held the pipe, by ms_now() */
+static uint32_t pipe_odd;  /* records of the program's that were not understood or not passed on */
 #define PIPE_LATER 4u
-static struct { uint8_t link, n, d[66]; } pipe_later[PIPE_LATER]; /* its requests that came while another one waited */
+
+static struct {
+    uint8_t link, n, d[66];
+} pipe_later[PIPE_LATER]; /* its requests that came while another one waited */
+
 static uint32_t pipe_later_n;
-static uint32_t sys_told;    /* asked to be told when the data systems change */
+static uint32_t sys_told;                /* asked to be told when the data systems change */
 static uint32_t carry_told, assist_told; /* said that this side carries the packets / picks the systems */
 /* the modem's question for the Wi-Fi's quality */
 static uint32_t quality_heard;   /* it was told that this side hears the question */
@@ -3086,8 +3281,11 @@ static void systems_say(const struct mdm_platform *p, const char *how, const uin
             o += 16 * systems;
         }
     }
-    mdm_say(p, "wifi calling: data systems (%s): %u: %d/%d, %d/%d, %d/%d (network/technology, -1 none); first's options %#x; "
-               "%u access points, %u with WLAN, %u WLAN first", how, count, s[0], s[1], s[2], s[3], s[4], s[5], so, names, any, first);
+    mdm_say(
+        p,
+        "wifi calling: data systems (%s): %u: %d/%d, %d/%d, %d/%d (network/technology, -1 none); first's options %#x; "
+        "%u access points, %u with WLAN, %u WLAN first",
+        how, count, s[0], s[1], s[2], s[3], s[4], s[5], so, names, any, first);
 }
 
 static void systems_look(const struct mdm_platform *p, const char *how)
@@ -3115,8 +3313,8 @@ static void quality_question(const struct mdm_platform *p, const uint8_t *b, uin
         token = 1;
     }
     quality_due = quality_asked != 0 && token;
-    mdm_say(p, "wifi calling: the modem asks for the Wi-Fi's quality: profiles 0x%08x%08x, %s token", (uint32_t)(quality_asked >> 32),
-            (uint32_t)quality_asked, token ? "with a" : "no");
+    mdm_say(p, "wifi calling: the modem asks for the Wi-Fi's quality: profiles 0x%08x%08x, %s token",
+            (uint32_t)(quality_asked >> 32), (uint32_t)quality_asked, token ? "with a" : "no");
 }
 
 /* A profile's number in the answer, from its bit in the question (the modem's own table: 1-3 are bits 0-2, 4-35 bits
@@ -3146,8 +3344,8 @@ static void quality_answer(const struct mdm_platform *p)
             break; /* (the rest would be refused, or not answered, the same way) */
         }
     }
-    mdm_say(p, "wifi calling: the Wi-Fi's quality answered: %s, %u profiles, %u refused (error %u)", good ? "met" : "not met", sent,
-            bad, bad_error);
+    mdm_say(p, "wifi calling: the Wi-Fi's quality answered: %s, %u profiles, %u refused (error %u)",
+            good ? "met" : "not met", sent, bad, bad_error);
 }
 
 /* What this phone's Android also tells the modem when Wi-Fi is up, as its CnE does at start (read from its libcne.so):
@@ -3167,8 +3365,10 @@ static void wifi_also(const struct mdm_platform *p, uint32_t also)
         add_tlv(t, &k, 0x01, able, 8);
         r[1] = (int)request_outcome(qmi_at(p, 0x2a, 0x0053, t, k, 3000, false), &e[1]);
     }
-    mdm_say(p, "wifi calling: also told: the Wi-Fi switch is on: %d/%u; Wi-Fi service capability 1: %d/%u (result/error, -1 not told)",
-            r[0], e[0], r[1], e[1]);
+    mdm_say(
+        p,
+        "wifi calling: also told: the Wi-Fi switch is on: %d/%u; Wi-Fi service capability 1: %d/%u (result/error, -1 not told)",
+        r[0], e[0], r[1], e[1]);
 }
 
 /* After everything above was told the modem still listed no Wi-Fi among its data systems, though its
@@ -3186,8 +3386,8 @@ static void wifi_first(const struct mdm_platform *p, uint32_t also)
         add_tlv(t, &k, 0x12, &on, 1);
         r[0] = (int)request_outcome(qmi_at(p, 0x2a, 0x0038, t, k, 3000, false), &e[0]);
         quality_heard = r[0] == 0;
-        mdm_say(p, "wifi calling: first told: questions for the Wi-Fi's quality wanted: %d/%u; the link is %s", r[0], e[0],
-                also & MDM_WIFI_QUALITY ? "good" : "not good");
+        mdm_say(p, "wifi calling: first told: questions for the Wi-Fi's quality wanted: %d/%u; the link is %s", r[0],
+                e[0], also & MDM_WIFI_QUALITY ? "good" : "not good");
         r[0] = -1;
         e[0] = k = 0;
     }
@@ -3216,8 +3416,11 @@ static void wifi_first(const struct mdm_platform *p, uint32_t also)
             carry_told = r[2] == 0;
         }
     }
-    mdm_say(p, "wifi calling: first told: this side picks the systems: %d/%u (the modem's answer %d, %d); wishes wanted: %d/%u; "
-               "it carries the packets: %d/%u (-1 not told, -2 no such service)", r[0], e[0], back[0], back[1], r[1], e[1], r[2], e[2]);
+    mdm_say(
+        p,
+        "wifi calling: first told: this side picks the systems: %d/%u (the modem's answer %d, %d); wishes wanted: %d/%u; "
+        "it carries the packets: %d/%u (-1 not told, -2 no such service)",
+        r[0], e[0], back[0], back[1], r[1], e[1], r[2], e[2]);
 }
 
 static void wifi_last(const struct mdm_platform *p)
@@ -3252,8 +3455,11 @@ static void wifi_last(const struct mdm_platform *p)
         r[0] = (int)request_outcome(qmi_at(p, 0x2a, 0x0065, t, k, 3000, false), &e[0]);
         assist_told = 0;
     }
-    mdm_say(p, "wifi calling: taken back: this side picks the systems: %d/%u; wishes wanted: %d/%u; it carries the packets: "
-               "%d/%u (-1 was not told)", r[0], e[0], r[1], e[1], r[2], e[2]);
+    mdm_say(
+        p,
+        "wifi calling: taken back: this side picks the systems: %d/%u; wishes wanted: %d/%u; it carries the packets: "
+        "%d/%u (-1 was not told)",
+        r[0], e[0], r[1], e[1], r[2], e[2]);
 }
 
 /* The modem's wish for its access points' systems (DSD 0x66), and the result of a pick (0x67). Said per access point:
@@ -3267,7 +3473,8 @@ static void wishes_say(const struct mdm_platform *p, uint16_t message, const uin
     line[0] = 0;
     if (message == 0x0067) {
         if (v && k >= 9 && 5u + v[4] + 4 <= k)
-            mdm_say(p, "wifi calling: a pick's result: %u, for an access point of %u letters, system %u", get_le32(v), v[4], get_le32(v + 5 + v[4]));
+            mdm_say(p, "wifi calling: a pick's result: %u, for an access point of %u letters, system %u", get_le32(v),
+                    v[4], get_le32(v + 5 + v[4]));
         else
             mdm_say(p, "wifi calling: a pick's result came, not understood (%u bytes)", n);
         return;
@@ -3280,7 +3487,8 @@ static void wishes_say(const struct mdm_platform *p, uint16_t message, const uin
                 break;
             if (shown < 5 && used + 28 < sizeof(line)) {
                 const uint8_t *x = v + o + 1 + letters;
-                used += (uint32_t)snprintf_mdm(line + used, sizeof(line) - used, " %u:%u/%u/%#x", letters, get_le32(x), get_le32(x + 4), get_le32(x + 8));
+                used += (uint32_t)snprintf_mdm(line + used, sizeof(line) - used, " %u:%u/%u/%#x", letters, get_le32(x),
+                                               get_le32(x + 4), get_le32(x + 8));
                 shown++;
             }
             o += 1 + letters + 24;
@@ -3352,19 +3560,22 @@ static bool try_step(const struct mdm_platform *p)
         mdm_say(p, "try: the modem offers no service %#x", try_one.service);
     } else {
         qrtr.door = true;
-        result = request_outcome(qmi_at(p, try_one.service, try_one.message, try_one.n ? try_one.tlvs : NULL, try_one.n, 3000, false), &error);
+        result = request_outcome(
+            qmi_at(p, try_one.service, try_one.message, try_one.n ? try_one.tlvs : NULL, try_one.n, 3000, false),
+            &error);
         qrtr.door = false;
         tlvs_brief(line, sizeof(line), qrtr.reply, qrtr.reply_length);
-        mdm_say(p, "try: %#x/%#06x with %u bytes: result %u error %u; the answer's %u bytes:%s", try_one.service, try_one.message,
-                try_one.n, result, error, qrtr.reply_length, line);
+        mdm_say(p, "try: %#x/%#06x with %u bytes: result %u error %u; the answer's %u bytes:%s", try_one.service,
+                try_one.message, try_one.n, result, error, qrtr.reply_length, line);
         if (try_one.show && try_one.service == 0x2a && (v = mdm_qmi_tlv(&qrtr, try_one.show, &k))) {
             for (uint32_t i = 0; i < k && i < 64; i++) {
-                bool name = (v[i] >= '0' && v[i] <= '9') || (v[i] >= 'a' && v[i] <= 'z') || (v[i] >= 'A' && v[i] <= 'Z') ||
-                            v[i] == '.' || v[i] == '-' || v[i] == '_';
-                used += (uint32_t)(name ? snprintf_mdm(line + used, sizeof(line) - used, "..") :
-                                          snprintf_mdm(line + used, sizeof(line) - used, "%02x", v[i]));
+                bool name = (v[i] >= '0' && v[i] <= '9') || (v[i] >= 'a' && v[i] <= 'z') ||
+                            (v[i] >= 'A' && v[i] <= 'Z') || v[i] == '.' || v[i] == '-' || v[i] == '_';
+                used += (uint32_t)(name ? snprintf_mdm(line + used, sizeof(line) - used, "..")
+                                        : snprintf_mdm(line + used, sizeof(line) - used, "%02x", v[i]));
             }
-            mdm_say(p, "try: TLV %#x of it, %u bytes, the first %u (letters and digits hidden): %s", try_one.show, k, k < 64 ? k : 64, line);
+            mdm_say(p, "try: TLV %#x of it, %u bytes, the first %u (letters and digits hidden): %s", try_one.show, k,
+                    k < 64 ? k : 64, line);
         }
         mdm_qmi_forget(&qrtr);
     }
@@ -3434,9 +3645,12 @@ static void rev_setup(const struct mdm_platform *p, struct mdm_result *r)
     }
     qrtr.client = MDM_QRTR_CLIENT;
     rev_state = rev_bound ? 1 : 2;
-    mdm_say(p, "wifi calling: reverse links, mux %u-%u, IPv4 and IPv6 clients: bound 0x%02x of 0x%02x, family taken by %u; "
-               "%u steps refused (first: client %u step %u error %u)", MDM_REV_MUX, MDM_REV_MUX + MDM_REV_LINKS - 1, rev_bound,
-            (1u << MDM_REV_PORTS) - 1, families, bad, bad_at, bad_step, bad_error);
+    mdm_say(
+        p,
+        "wifi calling: reverse links, mux %u-%u, IPv4 and IPv6 clients: bound 0x%02x of 0x%02x, family taken by %u; "
+        "%u steps refused (first: client %u step %u error %u)",
+        MDM_REV_MUX, MDM_REV_MUX + MDM_REV_LINKS - 1, rev_bound, (1u << MDM_REV_PORTS) - 1, families, bad, bad_at,
+        bad_step, bad_error);
 }
 
 /* The Wi-Fi link as a program told it, on to the modem; then the modem's Wi-Fi preference, read. */
@@ -3473,15 +3687,20 @@ static void wifi_tell(const struct mdm_platform *p, struct mdm_result *r)
            operator's gateway and wants its packets carried */
         full = (also & MDM_WIFI_STATION) && pipe_held(p) && rev_state == 1;
         if (full) {
-            add_tlv32(t, &k, 0x1f, 2); /* associated as a station */
-            add_tlv32(t, &k, 0x21, 2); /* connected */
+            add_tlv32(t, &k, 0x1f, 2);     /* associated as a station */
+            add_tlv32(t, &k, 0x21, 2);     /* connected */
             add_tlv(t, &k, 0x24, &one, 1); /* the default route */
         }
         result = request_outcome(qmi_at(p, 0x2a, 0x0020, t, k, 5000, false), &error);
-        mdm_say(p, "wifi calling: the modem told that Wi-Fi is up: result %u error %u (address kind %u, %u name servers, a name "
-                   "of %u letters)", result, error, kind, servers, letters);
-        mdm_say(p, "wifi calling: that was told %s", full ? "in full: a station, connected, the default route" :
-                also & MDM_WIFI_STATION ? "not in full: no program holds the pipe, or no reverse link" : "not in full: not asked");
+        mdm_say(
+            p,
+            "wifi calling: the modem told that Wi-Fi is up: result %u error %u (address kind %u, %u name servers, a name "
+            "of %u letters)",
+            result, error, kind, servers, letters);
+        mdm_say(p, "wifi calling: that was told %s",
+                full                      ? "in full: a station, connected, the default route"
+                : also & MDM_WIFI_STATION ? "not in full: no program holds the pipe, or no reverse link"
+                                          : "not in full: not asked");
         if (result == 0) {
             wifi_full = full;
             rev_works = 0;
@@ -3511,9 +3730,12 @@ static void wifi_tell(const struct mdm_platform *p, struct mdm_result *r)
     systems_look(p, "asked");
     pdc_ask(p);
     if (state == 3) {
-        mdm_say(p, "wifi calling: now: told %u (1 up, 2 gone; in full %u), reverse clients 0x%02x, %u requests, %u answers "
-                   "\"it works\", the pipe %s, %u odd records, %u changes lost", wifi_state, wifi_full, rev_bound, rev_asks,
-                rev_works, pipe_held(p) ? "held" : "not held", pipe_odd, qrtr.event_dropped);
+        mdm_say(
+            p,
+            "wifi calling: now: told %u (1 up, 2 gone; in full %u), reverse clients 0x%02x, %u requests, %u answers "
+            "\"it works\", the pipe %s, %u odd records, %u changes lost",
+            wifi_state, wifi_full, rev_bound, rev_asks, rev_works, pipe_held(p) ? "held" : "not held", pipe_odd,
+            qrtr.event_dropped);
         mdm_say(p, "wifi calling: now: packets from the modem %u (%u carried, %u dropped), to it %u (%u dropped)",
                 data.rev_packets, data.rev_carried, data.rev_dropped, data.rev_back, data.rev_back_dropped);
         services_say(p);
@@ -3521,7 +3743,8 @@ static void wifi_tell(const struct mdm_platform *p, struct mdm_result *r)
     result = request_outcome(qmi_at(p, 0x2a, 0x0023, NULL, 0, 3000, false), &error);
     if (result == 0 && (v = mdm_qmi_tlv(&qrtr, 0x10, &n)) && n >= 4)
         preference = (int)get_le32(v);
-    mdm_say(p, "wifi calling: the modem's Wi-Fi preference: result %u error %u, value %d (-1 not said)", result, error, preference);
+    mdm_say(p, "wifi calling: the modem's Wi-Fi preference: result %u error %u, value %d (-1 not said)", result, error,
+            preference);
     rev_at = ms_now(p) + 15000;
 }
 
@@ -3555,10 +3778,13 @@ static void rev_event(const struct mdm_platform *p, uint32_t client, uint16_t me
     four = tlv_in(b, n, 0x12, &k) != NULL;
     six = tlv_in(b, n, 0x14, &k) != NULL;
     rev_asks++;
-    mdm_say(p, "wifi calling: reverse link request %u, client %u (mux %u, IPv%u): status %u, technology 0x%04x, shared %d, "
-               "IPv4 %s, IPv6 %s; %s", rev_asks, client, MDM_REV_MUX + client / 2, client & 1 ? 6 : 4,
-            status, technology, shared, four ? "given" : "none", six ? "given" : "none",
-            handed ? "handed to the program" : "nobody holds the pipe: not answered");
+    mdm_say(
+        p,
+        "wifi calling: reverse link request %u, client %u (mux %u, IPv%u): status %u, technology 0x%04x, shared %d, "
+        "IPv4 %s, IPv6 %s; %s",
+        rev_asks, client, MDM_REV_MUX + client / 2, client & 1 ? 6 : 4, status, technology, shared,
+        four ? "given" : "none", six ? "given" : "none",
+        handed ? "handed to the program" : "nobody holds the pipe: not answered");
 }
 
 /* A request of the program's for a reverse client: its answer to the modem's request (WDS 0x90) or the
@@ -3570,9 +3796,11 @@ static void rev_request(const struct mdm_platform *p, uint32_t client, uint16_t 
     uint32_t result, error = 0, back;
     bool handed;
     int e;
-    if (client >= MDM_REV_PORTS || !(rev_bound >> client & 1) || (message != 0x008f && message != 0x0090) || !pipe_held(p)) {
+    if (client >= MDM_REV_PORTS || !(rev_bound >> client & 1) || (message != 0x008f && message != 0x0090) ||
+        !pipe_held(p)) {
         pipe_odd++;
-        mdm_say(p, "wifi calling: the program's request 0x%04x for reverse client %u is not passed on", message, client);
+        mdm_say(p, "wifi calling: the program's request 0x%04x for reverse client %u is not passed on", message,
+                client);
         return;
     }
     qrtr.client = MDM_QRTR_REV + client;
@@ -3594,11 +3822,13 @@ static void rev_request(const struct mdm_platform *p, uint32_t client, uint16_t 
         bool works = n >= 4 && t[3] == 1;
         if (result == 0 && works)
             rev_works++;
-        mdm_say(p, "wifi calling: reverse client %u: the program's answer to the modem, \"it %s\": result %u error %u", client,
-                works ? "works" : "does not work", result, error);
+        mdm_say(p, "wifi calling: reverse client %u: the program's answer to the modem, \"it %s\": result %u error %u",
+                client, works ? "works" : "does not work", result, error);
     } else {
-        mdm_say(p, "wifi calling: reverse client %u: the tunnel's keys asked for the program: result %u error %u, %u bytes, %s",
-                client, result, error, back, handed ? "handed over" : "not taken");
+        mdm_say(
+            p,
+            "wifi calling: reverse client %u: the tunnel's keys asked for the program: result %u error %u, %u bytes, %s",
+            client, result, error, back, handed ? "handed over" : "not taken");
     }
 }
 
@@ -3618,7 +3848,8 @@ static void pipe_meanwhile(const struct mdm_platform *p)
     uint32_t n = 0;
     if (!p->pipe_take || !cell.modem)
         return;
-    for (unsigned i = 0; i < 64 && pipe_later_n < PIPE_LATER && p->pipe_take(p->ctx, &kind, &link, packet, sizeof(packet), &n); i++) {
+    for (unsigned i = 0;
+         i < 64 && pipe_later_n < PIPE_LATER && p->pipe_take(p->ctx, &kind, &link, packet, sizeof(packet), &n); i++) {
         if (pipe_packet(kind, link)) {
             mdm_rev_send(&data, link, packet, n);
         } else if (kind == MDM_PIPE_QMI && n >= 2 && n <= sizeof(pipe_later[0].d)) {
@@ -3686,8 +3917,10 @@ static bool pipe_watch(const struct mdm_platform *p)
     if (ms_now(p) < pipe_seen + 10000)
         return false;
     result = request_outcome(qmi_at(p, 0x2a, 0x0021, NULL, 0, 5000, false), &error);
-    mdm_say(p, "wifi calling: the program that carries the packets is gone: the modem told that Wi-Fi is gone: result %u "
-               "error %u", result, error);
+    mdm_say(p,
+            "wifi calling: the program that carries the packets is gone: the modem told that Wi-Fi is gone: result %u "
+            "error %u",
+            result, error);
     wifi_last(p);
     wifi_full = 0;
     wifi_state = 2;
@@ -3699,7 +3932,8 @@ static bool pipe_watch(const struct mdm_platform *p)
    size and version, enough to find its file in the firmware, and whether another waits to be activated. Its
    description, a carrier's name, is not read. Nothing is selected or activated. */
 static uint8_t pdc_id[124];
-static uint32_t pdc_id_n, pdc_step; /* 0 idle; 1 the selection asked; 2 the active id is here; 3 its information asked */
+static uint32_t pdc_id_n,
+    pdc_step; /* 0 idle; 1 the selection asked; 2 the active id is here; 3 its information asked */
 
 static void pdc_forget(void)
 {
@@ -3737,8 +3971,11 @@ static void pdc_said(const struct mdm_platform *p, uint16_t message, const uint8
         }
         if ((v = tlv_in(b, n, 0x12, &k)) && k >= 1)
             pending = v[0];
-        mdm_say(p, "carrier config: selected: error %u; the active one's id has %u bytes, one waiting to be activated %u bytes "
-                   "(0: none)", error, pdc_id_n, pending);
+        mdm_say(
+            p,
+            "carrier config: selected: error %u; the active one's id has %u bytes, one waiting to be activated %u bytes "
+            "(0: none)",
+            error, pdc_id_n, pending);
         pdc_step = pdc_id_n ? 2 : 0;
     } else if (message == 0x0028) {
         uint32_t size = 0, version = 0, letters = 0;
@@ -3748,7 +3985,8 @@ static void pdc_said(const struct mdm_platform *p, uint16_t message, const uint8
             letters = v[0];
         if ((v = tlv_in(b, n, 0x13, &k)) && k >= 4)
             version = get_le32(v);
-        mdm_say(p, "carrier config: the active one: error %u, %u bytes, version %#x, a description of %u letters", error, size, version, letters);
+        mdm_say(p, "carrier config: the active one: error %u, %u bytes, version %#x, a description of %u letters",
+                error, size, version, letters);
         pdc_step = 0;
     }
 }
@@ -3791,10 +4029,12 @@ static bool wifi_step(const struct mdm_platform *p, struct mdm_result *r)
         rev_at = ms_now(p) + 15000;
         if (data.rev_packets != rev_said) {
             rev_said = data.rev_packets;
-            mdm_say(p, "wifi calling: reverse links: %u packets from the modem (%u bytes): %u name server, %u key exchange, %u "
-                       "port 4500, %u other; %u carried, %u dropped; %u back", data.rev_packets,
-                    (uint32_t)data.rev_bytes, data.rev_kind[0], data.rev_kind[1], data.rev_kind[2], data.rev_kind[3],
-                    data.rev_carried, data.rev_dropped, data.rev_back);
+            mdm_say(
+                p,
+                "wifi calling: reverse links: %u packets from the modem (%u bytes): %u name server, %u key exchange, %u "
+                "port 4500, %u other; %u carried, %u dropped; %u back",
+                data.rev_packets, (uint32_t)data.rev_bytes, data.rev_kind[0], data.rev_kind[1], data.rev_kind[2],
+                data.rev_kind[3], data.rev_carried, data.rev_dropped, data.rev_back);
         }
     }
     return false;
@@ -3858,8 +4098,9 @@ static int connect_session(const struct mdm_connect *c)
         r->end_type = (uint32_t)v[0] | (uint32_t)v[1] << 8;
         r->end_verbose = (uint32_t)v[2] | (uint32_t)v[3] << 8;
     }
-    mdm_say(p, "data: WDS start network asked by Windows (%u so far), %s access point name: result %u error %u, handle "
-               "%s, end reason %u, verbose %u/%u",
+    mdm_say(p,
+            "data: WDS start network asked by Windows (%u so far), %s access point name: result %u error %u, handle "
+            "%s, end reason %u, verbose %u/%u",
             r->start_tries, c->apn[0] ? "with an" : "without", r->start_result, r->start_error,
             data_handle ? "given" : "none", r->end_reason, r->end_type, r->end_verbose);
     if (!data_handle) {
@@ -3884,8 +4125,9 @@ static int connect_session(const struct mdm_connect *c)
     r->dns_servers = (data.dns[0] != 0) + (data.dns[1] != 0);
     r->mtu = data.mtu;
     r->data_ms = (uint32_t)(ms_now(p) - t0) | 1u;
-    mdm_say(p, "data: settings result %u error %u; the session is %s after %u ms: IPv4 address of kind %u (1 private, "
-               "2 carrier NAT, 3 192.0.0.x, 4 other), %u DNS servers, MTU %u",
+    mdm_say(p,
+            "data: settings result %u error %u; the session is %s after %u ms: IPv4 address of kind %u (1 private, "
+            "2 carrier NAT, 3 192.0.0.x, 4 other), %u DNS servers, MTU %u",
             r->settings_result, r->settings_error, data.address ? "UP" : "not up", r->data_ms, r->address_kind,
             r->dns_servers, r->mtu);
     if (!data.address) {
@@ -3991,7 +4233,8 @@ static int op_slot(void *ctx, uint32_t slot)
     return 0;
 }
 
-static const struct mdm_mbim_ops cell_ops = {NULL, op_radio, op_connect, op_disconnect, op_refresh, op_sms_send, op_slot};
+static const struct mdm_mbim_ops cell_ops = {NULL,       op_radio,    op_connect, op_disconnect,
+                                             op_refresh, op_sms_send, op_slot};
 
 /* the second interface. Its switch off: it shows nothing; the modem's radio is the first one's switch and airplane
    mode's. Data over it is not offered: never reached while it says "detached". */
@@ -4007,17 +4250,20 @@ static int other_radio(void *ctx, bool on)
     poll_at = 0;
     return 0;
 }
+
 static int other_connect(void *ctx, const struct mdm_connect *c)
 {
     (void)ctx;
     (void)c;
     return ENODEV;
 }
+
 static int other_disconnect(void *ctx)
 {
     (void)ctx;
     return 0;
 }
+
 static void other_refresh(void *ctx, unsigned what)
 {
     (void)ctx;
@@ -4027,13 +4273,15 @@ static void other_refresh(void *ctx, unsigned what)
         poll_at = ms_now(run.p);
     more.fresh = ms_now(run.p) + 500;
 }
+
 static int other_one_slot(void *ctx, uint32_t slot)
 {
     (void)ctx;
     (void)slot;
     return 0;
 }
-static const struct mdm_mbim_ops other_ops = {NULL, other_radio, other_connect, other_disconnect, other_refresh, NULL, other_one_slot};
+static const struct mdm_mbim_ops other_ops = {NULL,          other_radio, other_connect, other_disconnect,
+                                              other_refresh, NULL,        other_one_slot};
 
 static void other_start(void)
 {
@@ -4085,8 +4333,9 @@ static bool mbim_poll(const struct mdm_platform *p, struct mdm_result *r)
         if (*said > m->seen_n)
             *said = 0;
         for (; *said < m->seen_n; (*said)++)
-            mdm_say(p, "mbim%s: service %08x command %u %s: status %u", w ? " (the other card's)" : "", m->seen[*said].service,
-                    m->seen[*said].cid, m->seen[*said].set ? "set" : "query", m->seen[*said].status);
+            mdm_say(p, "mbim%s: service %08x command %u %s: status %u", w ? " (the other card's)" : "",
+                    m->seen[*said].service, m->seen[*said].cid, m->seen[*said].set ? "set" : "query",
+                    m->seen[*said].status);
     }
     if (any) {
         /* (they carried identifiers, or what Windows gave for an access point) */
@@ -4127,43 +4376,59 @@ static void copy_string(const struct mdm_platform *p, uint16_t message, char *ou
     mdm_say(p, "dms %#x: \"%s\"", message, out);
 }
 
-static void fill_host_config(struct hk_mhi_config *c, const struct mdm_platform *p, const uint8_t *sbl, uint32_t sbl_size)
+static void fill_host_config(struct hk_mhi_config *c, const struct mdm_platform *p, const uint8_t *sbl,
+                             uint32_t sbl_size)
 {
-    static const struct { uint32_t ul, ul_ring, dl_ring, elements, burst; } pairs[] = {
-        {0, 2, 2, 16, 0},   /* LOOPBACK */
-        {10, 1, 1, 16, 0},  /* EFS */
-        {20, 2, 2, 64, 0},  /* IPCR (QRTR) */
-        {100, 7, 8, 64, 3}, /* IP_HW0, the hardware channels: event rings 7 and 8, doorbell mode 3 */
+    static const struct {
+        uint32_t ul, ul_ring, dl_ring, elements, burst;
+    } pairs[] = {
+        {0, 2, 2, 16, 0},           /* LOOPBACK */
+        {10, 1, 1, 16, 0},          /* EFS */
+        {20, 2, 2, 64, 0},          /* IPCR (QRTR) */
+        {100, 7, 8, 64, 3},         /* IP_HW0, the hardware channels: event rings 7 and 8, doorbell mode 3 */
         {MDM_DIAG_UL, 1, 3, 16, 0}, /* DIAG, rings as the XNU path; open and silent until a system program asks */
     };
+
     /* the device tree's 17 event rings: elements, moderation, another client's. The device tree gives nine of
        them a message of their own; Windows gives this device one, and the modem adds the ring's number to it without
        looking at how many it has, which would be another device's interrupt: so all of them use number 0. */
-    static const struct { uint32_t elements, intmod; bool offload; } rings[17] = {
-        {32, 0, false},  {256, 0, false}, {256, 0, false}, {256, 0, false}, {512, 5, true},
-        {512, 5, true},  {64, 0, false},  {1024, 5, false}, {2048, 5, false}, {0, 0, true},
-        {1024, 5, false}, {0, 0, true},  {0, 0, true},     {0, 0, true},     {0, 0, true},
-        {1024, 1, false}, {1024, 0, false},
+    static const struct {
+        uint32_t elements, intmod;
+        bool offload;
+    } rings[17] = {
+        {32, 0, false}, {256, 0, false},  {256, 0, false},  {256, 0, false},  {512, 5, true},   {512, 5, true},
+        {64, 0, false}, {1024, 5, false}, {2048, 5, false}, {0, 0, true},     {1024, 5, false}, {0, 0, true},
+        {0, 0, true},   {0, 0, true},     {0, 0, true},     {1024, 1, false}, {1024, 0, false},
     };
+
     memset(c, 0, sizeof(*c));
     c->max_channels = 300;
     c->timeout_ms = 3000;
     c->buffer_length = PACKET;
-    c->channels[c->channel_count++] = (struct hk_mhi_channel_config){.number = 2, .elements = 32, .event_ring = 1, .ee_mask = 1u << 1};
-    c->channels[c->channel_count++] = (struct hk_mhi_channel_config){.number = 3, .elements = 32, .event_ring = 1, .inbound = true, .ee_mask = 1u << 1};
+    c->channels[c->channel_count++] =
+        (struct hk_mhi_channel_config){.number = 2, .elements = 32, .event_ring = 1, .ee_mask = 1u << 1};
+    c->channels[c->channel_count++] = (struct hk_mhi_channel_config){
+        .number = 3, .elements = 32, .event_ring = 1, .inbound = true, .ee_mask = 1u << 1};
     for (unsigned i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
-        c->channels[c->channel_count++] = (struct hk_mhi_channel_config){
-            .number = pairs[i].ul, .elements = pairs[i].elements, .event_ring = pairs[i].ul_ring, .ee_mask = 1u << 2,
-            .burst = pairs[i].burst};
-        c->channels[c->channel_count++] = (struct hk_mhi_channel_config){
-            .number = pairs[i].ul + 1, .elements = pairs[i].elements, .event_ring = pairs[i].dl_ring, .inbound = true,
-            .ee_mask = 1u << 2, .burst = pairs[i].burst};
+        c->channels[c->channel_count++] = (struct hk_mhi_channel_config){.number = pairs[i].ul,
+                                                                         .elements = pairs[i].elements,
+                                                                         .event_ring = pairs[i].ul_ring,
+                                                                         .ee_mask = 1u << 2,
+                                                                         .burst = pairs[i].burst};
+        c->channels[c->channel_count++] = (struct hk_mhi_channel_config){.number = pairs[i].ul + 1,
+                                                                         .elements = pairs[i].elements,
+                                                                         .event_ring = pairs[i].dl_ring,
+                                                                         .inbound = true,
+                                                                         .ee_mask = 1u << 2,
+                                                                         .burst = pairs[i].burst};
     }
     c->event_count = 17;
     c->hw_event_rings = 10;
     for (unsigned e = 0; e < 17; e++)
-        c->events[e] = (struct hk_mhi_event_config){.elements = rings[e].elements, .vector = 0,
-                                                    .moderation_ms = rings[e].intmod, .control = e == 0,
+        c->events[e] = (struct hk_mhi_event_config){.elements = rings[e].elements,
+                                                    .vector = 0,
+                                                    .moderation_ms = rings[e].intmod,
+                                                    .control = e == 0,
                                                     .offload = rings[e].offload};
     c->image = sbl;
     c->image_length = sbl_size;
@@ -4174,7 +4439,8 @@ static void fill_host_config(struct hk_mhi_config *c, const struct mdm_platform 
     c->no_bhie = true;
 }
 
-void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk_mhi_ops *ops, void *ctx, uint32_t watch_s)
+void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk_mhi_ops *ops, void *ctx,
+             uint32_t watch_s)
 {
     static struct hk_mhi_config cfg;
     struct mdm_file file;
@@ -4191,8 +4457,10 @@ void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk
     r->online_result = r->uim_result = r->nas_result = r->signal_result = r->off_result = 0xffffffffu;
     r->radio_first = 0xff;
     r->provision_result = 0xffffffffu;
-    r->format_result = r->bind_result = r->family_result = r->start_result = r->settings_result = r->stop_result = 0xffffffffu;
-    r->id_result = r->iccid_result = r->imsi_result = r->home_result = r->profile_result = r->rates_result = 0xffffffffu;
+    r->format_result = r->bind_result = r->family_result = r->start_result = r->settings_result = r->stop_result =
+        0xffffffffu;
+    r->id_result = r->iccid_result = r->imsi_result = r->home_result = r->profile_result = r->rates_result =
+        0xffffffffu;
     r->session_result = 0xffffffffu;
     memset(&data, 0, sizeof(data));
     data.mhi = &mhi;
@@ -4321,7 +4589,8 @@ void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk
     enter_stage(r, p, ops, ctx, MDM_STAGE_SBL);
 
     /* 4. Sahara until the modem has its images (60 s, as the XNU path's modem_secs) */
-    for (uint64_t until = ms_now(p) + 60000; !sahara.done && !sahara.finished && ms_now(p) < until && !p->stopping(p->ctx);) {
+    for (uint64_t until = ms_now(p) + 60000;
+         !sahara.done && !sahara.finished && ms_now(p) < until && !p->stopping(p->ctx);) {
         if (!link_up(ops, ctx)) {
             r->link_down = 1;
             break;
@@ -4336,7 +4605,8 @@ void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk
     enter_stage(r, p, ops, ctx, MDM_STAGE_IMAGES);
 
     /* 5. its mission on the same link: reported by an EE event (40 s at most) */
-    for (uint64_t until = ms_now(p) + 40000; !in.mission && mhi.ee != HK_MHI_EE_AMSS && ms_now(p) < until && !p->stopping(p->ctx);) {
+    for (uint64_t until = ms_now(p) + 40000;
+         !in.mission && mhi.ee != HK_MHI_EE_AMSS && ms_now(p) < until && !p->stopping(p->ctx);) {
         if (!link_up(ops, ctx)) {
             r->link_down = 1;
             break;
@@ -4527,7 +4797,8 @@ service:
             ims_at = ms_now(p) + 3000;
             report_at = 0;
         }
-        if (cell.modem && cell.radio && (r->registration == 1 || dcm.text[0] || ims_registration) && ms_now(p) >= ims_at) {
+        if (cell.modem && cell.radio && (r->registration == 1 || dcm.text[0] || ims_registration) &&
+            ms_now(p) >= ims_at) {
             /* IMS: every 10 s until it has registered, then every minute; said when it changes. Also without a cellular
                registration, while its network stands or it last said more than "none" (Wi-Fi calling). */
             if (ims_state(p))
@@ -4536,7 +4807,8 @@ service:
         }
         /* once with IMS registered; before that once, 30 s after the subscription is ready (a card that never registers) */
         if (cell.modem && cell.radio && card.known && card.bound &&
-            (ims_registration == 2 ? wifi_looked < 2 : !wifi_looked && r->ready_ms && ms_now(p) >= radio_at + r->ready_ms + 30000))
+            (ims_registration == 2 ? wifi_looked < 2
+                                   : !wifi_looked && r->ready_ms && ms_now(p) >= radio_at + r->ready_ms + 30000))
             wifi_look(p);
         if (cell.modem && cell.radio && card.known && card.bound && r->nas_result == 0 && r->registration != 1 &&
             ms_now(p) >= refusal_at) {
@@ -4577,7 +4849,11 @@ service:
             report_at = ms_now(p) + (resting.quiet ? 30000 : 5000);
         }
         /* (Windows' packets and messages end the sleep; so do the modem's) */
-        p->sleep_us(p->ctx, idle < 200 ? 500 : idle < 1000 ? 2000 : !resting.quiet ? 10000 : p->called && p->called(p->ctx) ? 500000 : 50000);
+        p->sleep_us(p->ctx, idle < 200                       ? 500
+                            : idle < 1000                    ? 2000
+                            : !resting.quiet                 ? 10000
+                            : p->called && p->called(p->ctx) ? 500000
+                                                             : 50000);
     }
 
 out:
@@ -4617,8 +4893,8 @@ out:
                 if (!run_host_events())
                     p->sleep_us(p->ctx, 1000);
         }
-        mdm_say(p, "dms set low power: result %u error %u, mode %u after %u ms", r->off_result, r->off_error, r->mode_end,
-                r->off_wait_ms);
+        mdm_say(p, "dms set low power: result %u error %u, mode %u after %u ms", r->off_result, r->off_error,
+                r->mode_end, r->off_wait_ms);
     } else {
         r->off_result = 2;
         r->mode_end = 0xff;

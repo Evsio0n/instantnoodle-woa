@@ -7,7 +7,13 @@
 #pragma once
 
 struct op8gnss;
-struct op8gnss_refused { ULONG code; NTSTATUS status; ULONG in, out; }; /* a request of Windows' this receiver refused */
+
+struct op8gnss_refused {
+    ULONG code;
+    NTSTATUS status;
+    ULONG in, out;
+}; /* a request of Windows' this receiver refused */
+
 /* Makes the child; without it the modem works as before. Freed with Op8GnssFree once the modem's device object goes. */
 NTSTATUS Op8GnssCreate(WDFDEVICE modem, PKEVENT wake, struct op8gnss **out);
 void Op8GnssFree(struct op8gnss *g);

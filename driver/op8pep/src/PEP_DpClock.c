@@ -19,9 +19,9 @@
 #define DP_CBCR_OFF   0x80000000u
 
 #ifndef OP8_HOST_TEST
-#define ReadDispReg(p, o)    READ_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)))
+#define ReadDispReg(p, o)     READ_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)))
 #define WriteDispReg(p, o, v) WRITE_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)), (v))
-#define DpStall(us)   KeStallExecutionProcessor(us)
+#define DpStall(us)           KeStallExecutionProcessor(us)
 #endif
 
 static BOOLEAN DpWait(PVOID Page, ULONG Offset, ULONG Bit, ULONG Limit)

@@ -3,44 +3,49 @@
 #include "dp_hw.h"
 
 /* usb3_dp_com */
-#define COM_PHY_MODE    0x00u   /* bit 0 USB3, bit 1 DP */
-#define COM_SW_RESET    0x04u
-#define COM_POWER       0x08u
-#define COM_SWI         0x0cu
-#define COM_TYPEC       0x10u   /* bit 1 set by software, bit 0 flipped */
-#define COM_RESET_OVRD  0x1cu   /* bits 1:0 DP half, 3:2 USB3 half: by software / held */
+#define COM_PHY_MODE   0x00u /* bit 0 USB3, bit 1 DP */
+#define COM_SW_RESET   0x04u
+#define COM_POWER      0x08u
+#define COM_SWI        0x0cu
+#define COM_TYPEC      0x10u /* bit 1 set by software, bit 0 flipped */
+#define COM_RESET_OVRD 0x1cu /* bits 1:0 DP half, 3:2 USB3 half: by software / held */
 /* dp_ahb */
-#define AHB_PHY_CTRL    0x14u
+#define AHB_PHY_CTRL 0x14u
 /* the PHYs' reference current (refgen-kona-regulator); without it AUX works but the main link sends nothing */
-#define REFGEN_ON       0x80u
+#define REFGEN_ON 0x80u
 /* the two transmitters */
-#define TX_PRE_STALL    0x20u
+#define TX_PRE_STALL 0x20u
 /* dp_link */
-#define LINK_CTRL       0x00u
-#define LINK_STATE      0x04u
-#define LINK_CONFIG     0x08u
+#define LINK_CTRL   0x00u
+#define LINK_STATE  0x04u
+#define LINK_CONFIG 0x08u
 /* USB controller, QSCRATCH_GENERAL_CFG */
-#define USB_GENERAL     0x08u
-#define PIPE_UTMI_SEL   (1u << 0)
-#define PIPE_STATUS_SW  (1u << 3)
-#define PIPE_UTMI_DIS   (1u << 8)
+#define USB_GENERAL    0x08u
+#define PIPE_UTMI_SEL  (1u << 0)
+#define PIPE_STATUS_SW (1u << 3)
+#define PIPE_UTMI_DIS  (1u << 8)
 
 uint32_t dp_clocks_missing(const struct dp_io *io)
 {
     /* branches: bit 0 asked for, bit 31 not running; voted ones may rest between uses; domains: bit 31 powered */
     enum { RUNS, VOTED, DOMAIN };
-    static const struct { uint8_t block, kind; uint16_t reg; } need[] = {
-        {DP_GCC, DOMAIN, 0xf004},      /* USB controller's domain */
-        {DP_GCC, RUNS, 0xf010},        /* its master clock */
-        {DP_GCC, VOTED, 0xf07c},       /* its way on the configuration bus */
-        {DP_GCC, RUNS, 0xf054},        /* PHY aux */
-        {DP_GCC, RUNS, 0xf058},        /* PHY com aux */
-        {DP_DISPCC, DOMAIN, 0x3000},   /* display domain */
-        {DP_DISPCC, RUNS, 0x2080},     /* display ahb */
-        {DP_DISPCC, RUNS, 0x2054},     /* dp aux */
-        {DP_DISPCC, RUNS, 0x2040},     /* dp link */
-        {DP_DISPCC, RUNS, 0x2044},     /* dp link interface */
+
+    static const struct {
+        uint8_t block, kind;
+        uint16_t reg;
+    } need[] = {
+        {DP_GCC, DOMAIN, 0xf004},    /* USB controller's domain */
+        {DP_GCC, RUNS, 0xf010},      /* its master clock */
+        {DP_GCC, VOTED, 0xf07c},     /* its way on the configuration bus */
+        {DP_GCC, RUNS, 0xf054},      /* PHY aux */
+        {DP_GCC, RUNS, 0xf058},      /* PHY com aux */
+        {DP_DISPCC, DOMAIN, 0x3000}, /* display domain */
+        {DP_DISPCC, RUNS, 0x2080},   /* display ahb */
+        {DP_DISPCC, RUNS, 0x2054},   /* dp aux */
+        {DP_DISPCC, RUNS, 0x2040},   /* dp link */
+        {DP_DISPCC, RUNS, 0x2044},   /* dp link interface */
     };
+
     uint32_t missing = 0, k, v;
     for (k = 0; k < sizeof(need) / sizeof(need[0]); k++) {
         v = io->rd(io->ctx, (enum dp_block)need[k].block, need[k].reg);
@@ -121,13 +126,13 @@ bool dp_match_output(const struct dp_io *io)
     bool changed = false;
     if (!(branch & 1) || branch >> 31)
         return false;
-    want = io->rd(io->ctx, DP_INTF, 0x60) & 1 ? 0x10 : 0;   /* INTF_CONFIG2, data bus widened */
-    have = io->rd(io->ctx, DP_P0, 0x14);                    /* MMSS_DP_INTF_CONFIG */
+    want = io->rd(io->ctx, DP_INTF, 0x60) & 1 ? 0x10 : 0; /* INTF_CONFIG2, data bus widened */
+    have = io->rd(io->ctx, DP_P0, 0x14);                  /* MMSS_DP_INTF_CONFIG */
     if ((have & 0x10) != want) {
         io->wr(io->ctx, DP_P0, 0x14, (have & ~0x10u) | want);
         changed = true;
     }
-    pace = io->rd(io->ctx, DP_P0, 0x7c);                    /* MMSS_DP_DSC_DTO, bit 1: takes pixels without waiting for them */
+    pace = io->rd(io->ctx, DP_P0, 0x7c); /* MMSS_DP_DSC_DTO, bit 1: takes pixels without waiting for them */
     if (pace & 2) {
         io->wr(io->ctx, DP_P0, 0x7c, pace & ~2u);
         changed = true;

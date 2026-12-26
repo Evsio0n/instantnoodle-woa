@@ -14,7 +14,11 @@ static int dev_read(struct mdm_fat *f, uint64_t offset, void *dst, uint32_t leng
 }
 
 static uint16_t get_le16(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static uint32_t get_le32(const uint8_t *b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
+
+static uint32_t get_le32(const uint8_t *b)
+{
+    return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
 
 void mdm_fat_unmount(struct mdm_fat *f)
 {
@@ -48,10 +52,12 @@ int mdm_fat_mount(struct mdm_fat *f, const struct mdm_platform *p, unsigned part
     fatsz = get_le16(b + 22);
     sectors = get_le16(b + 19) ? get_le16(b + 19) : get_le32(b + 32);
     /* (UFS: 4096-byte sectors on this phone) */
-    if (bps < 512 || bps > 4096 || (bps & (bps - 1)) || spc == 0 || (spc & (spc - 1)) || reserved == 0 || nfats == 0 || root_entries == 0 || fatsz == 0 ||
-        b[510] != 0x55 || b[511] != 0xaa || memcmp(b + 54, "FAT16", 5) != 0) {
-        mdm_say(p, "fat: not the FAT16 volume this reads (%u bytes a sector, %u a cluster, %u root entries, FAT %u sectors)",
-                bps, spc, root_entries, fatsz);
+    if (bps < 512 || bps > 4096 || (bps & (bps - 1)) || spc == 0 || (spc & (spc - 1)) || reserved == 0 || nfats == 0 ||
+        root_entries == 0 || fatsz == 0 || b[510] != 0x55 || b[511] != 0xaa || memcmp(b + 54, "FAT16", 5) != 0) {
+        mdm_say(
+            p,
+            "fat: not the FAT16 volume this reads (%u bytes a sector, %u a cluster, %u root entries, FAT %u sectors)",
+            bps, spc, root_entries, fatsz);
         return EINVAL;
     }
     f->cluster_bytes = spc * bps;
@@ -244,8 +250,9 @@ int mdm_fat_read(struct mdm_fat *f, struct mdm_file *file, uint64_t offset, void
         int e;
         while ((uint64_t)run * f->cluster_bytes < offset + length && next_cluster(f, c + run - 1) == c + run)
             run++;
-        take = (uint64_t)run * f->cluster_bytes - offset < length ? (uint32_t)((uint64_t)run * f->cluster_bytes - offset)
-                                                                    : length;
+        take = (uint64_t)run * f->cluster_bytes - offset < length
+                   ? (uint32_t)((uint64_t)run * f->cluster_bytes - offset)
+                   : length;
         e = dev_read(f, f->data_offset + (uint64_t)(c - 2) * f->cluster_bytes + offset, out, take);
         if (e)
             return e;

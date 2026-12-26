@@ -6,9 +6,11 @@
 #include "portbus.h"
 
 enum { IDLE, ACTIVE, GIVEN_UP };
-#define MISC_ATTACHED   0x01u   /* Type-C MISC_STATUS (peripheral 0x215, 0x0b): attached, bit 1 CC2, bit 3 settled, bit 6 source */
-#define MISC_CC2        0x02u
-#define MISC_READY      0x49u
+
+#define MISC_ATTACHED \
+    0x01u /* Type-C MISC_STATUS (peripheral 0x215, 0x0b): attached, bit 1 CC2, bit 3 settled, bit 6 source */
+#define MISC_CC2   0x02u
+#define MISC_READY 0x49u
 
 static KEVENT Wake;
 static volatile LONG Stop, Replay;
@@ -24,21 +26,38 @@ static struct dp_panel_kept Panel;
 static struct dp_phy_kept Kept;
 
 /* ---- registers of the PHY and the DP block ---- */
-static const struct { ULONGLONG pa; ULONG bytes; } Blocks[DP_BLOCKS] = {
-    [DP_GCC] = {0x00100000, 0x10000}, [DP_DISPCC] = {0x0af00000, 0x4000}, [DP_AHB] = {0x0ae90000, 0x100}, [DP_AUX] = {0x0ae90200, 0x100},
-    [DP_PHY] = {0x088eaa00, 0x200}, [DP_PLL] = {0x088ea000, 0x200}, [DP_COM] = {0x088e8000, 0x20}, [DP_USB] = {0x0a6f8800, 0x100},
-    [DP_REFGEN] = {0x088e7000, 0x100}, [DP_LINK] = {0x0ae90400, 0x100}, [DP_TX0] = {0x088ea200, 0x100}, [DP_TX1] = {0x088ea600, 0x100},
-    [DP_P0] = {0x0ae91000, 0x100}, [DP_INTF] = {0x0ae6b000, 0x300}, [DP_MDP] = {0x0ae01000, 0x100}, [DP_PANEL] = {0x0ae6b800, 0x300},
-    [DP_CTL] = {0x0ae02000, 0xc00}};
+static const struct {
+    ULONGLONG pa;
+    ULONG bytes;
+} Blocks[DP_BLOCKS] = {
+    [DP_GCC] = {0x00100000, 0x10000}, [DP_DISPCC] = {0x0af00000, 0x4000}, [DP_AHB] = {0x0ae90000, 0x100},
+    [DP_AUX] = {0x0ae90200, 0x100},   [DP_PHY] = {0x088eaa00, 0x200},     [DP_PLL] = {0x088ea000, 0x200},
+    [DP_COM] = {0x088e8000, 0x20},    [DP_USB] = {0x0a6f8800, 0x100},     [DP_REFGEN] = {0x088e7000, 0x100},
+    [DP_LINK] = {0x0ae90400, 0x100},  [DP_TX0] = {0x088ea200, 0x100},     [DP_TX1] = {0x088ea600, 0x100},
+    [DP_P0] = {0x0ae91000, 0x100},    [DP_INTF] = {0x0ae6b000, 0x300},    [DP_MDP] = {0x0ae01000, 0x100},
+    [DP_PANEL] = {0x0ae6b800, 0x300}, [DP_CTL] = {0x0ae02000, 0xc00}};
+
 static volatile UCHAR *Block[DP_BLOCKS];
-static uint32_t IoRead(void *ctx, enum dp_block b, uint32_t o) { UNREFERENCED_PARAMETER(ctx); return ReadReg(Block[b], o); }
-static void IoWrite(void *ctx, enum dp_block b, uint32_t o, uint32_t v) { UNREFERENCED_PARAMETER(ctx); WriteReg(Block[b], o, v); }
+
+static uint32_t IoRead(void *ctx, enum dp_block b, uint32_t o)
+{
+    UNREFERENCED_PARAMETER(ctx);
+    return ReadReg(Block[b], o);
+}
+
+static void IoWrite(void *ctx, enum dp_block b, uint32_t o, uint32_t v)
+{
+    UNREFERENCED_PARAMETER(ctx);
+    WriteReg(Block[b], o, v);
+}
+
 static VOID Sleep(ULONG ms)
 {
     LARGE_INTEGER d;
     d.QuadPart = -(LONGLONG)ms * 10000;
     KeWaitForSingleObject(&Wake, Executive, KernelMode, FALSE, &d);
 }
+
 /* as Sleep, but a stop does not cut it short */
 static VOID Pause(ULONG ms)
 {
@@ -46,6 +65,7 @@ static VOID Pause(ULONG ms)
     d.QuadPart = -(LONGLONG)ms * 10000;
     KeDelayExecutionThread(KernelMode, FALSE, &d);
 }
+
 static void IoWait(void *ctx, uint32_t us)
 {
     UNREFERENCED_PARAMETER(ctx);
@@ -56,9 +76,12 @@ static const struct dp_io Io = {IoRead, IoWrite, IoWait, NULL};
 /* ---- the connector driver (op8dpport): portbus.h and its README give the word ---- */
 static VOID NTAPI AskedAgain(PVOID ctx, PVOID a, PVOID b)
 {
-    UNREFERENCED_PARAMETER(ctx); UNREFERENCED_PARAMETER(a); UNREFERENCED_PARAMETER(b);
+    UNREFERENCED_PARAMETER(ctx);
+    UNREFERENCED_PARAMETER(a);
+    UNREFERENCED_PARAMETER(b);
     InterlockedExchange(&Replay, 1);
 }
+
 static VOID Publish(BOOLEAN irq)
 {
     ULONG word = 0;
@@ -69,13 +92,19 @@ static VOID Publish(BOOLEAN irq)
 }
 
 /* ---- the plug ---- */
-static UCHAR ReadTypecReg(UCHAR reg) { UCHAR v = 0xee; return SpmiRead(Tc, reg, &v) ? v : 0xee; }
+static UCHAR ReadTypecReg(UCHAR reg)
+{
+    UCHAR v = 0xee;
+    return SpmiRead(Tc, reg, &v) ? v : 0xee;
+}
+
 static VOID VconnOff(VOID)
 {
     UCHAR v;
     if (SpmiRead(Tc, 0x46, &v))
         SpmiWrite(Tc, 0x46, (UCHAR)((v & ~3) | 1));
 }
+
 /* A sink that waited too long for our offer gives up PD: off for 1.5 s, then it starts over. The port never stays off. */
 static VOID Detach(VOID)
 {
@@ -89,11 +118,13 @@ static VOID Detach(VOID)
         KeStallExecutionProcessor(1000);
     DetachedAt = NowMs();
 }
+
 /* on a crash: VCONN off, or the recovery mode is not seen by a computer afterwards. No mapping at this level. */
 static VOID NTAPI OnCrash(PVOID buffer, ULONG length)
 {
     ULONG k;
-    UNREFERENCED_PARAMETER(buffer); UNREFERENCED_PARAMETER(length);
+    UNREFERENCED_PARAMETER(buffer);
+    UNREFERENCED_PARAMETER(length);
     WriteReg(VconnPage, 0x10, 0x01);
     WriteReg(VconnPage, 0, 0x46u << 4);
     for (k = 0; k < 2000 && !(ReadReg(VconnPage, 8) & 1); k++)
@@ -117,15 +148,19 @@ static BOOLEAN AskDisplay(VOID)
         LogPrint("[%5lu] aux: the display's abilities: %u (causes %08x)\n", NowMs() - T0, r, raw);
         return FALSE;
     }
-    LogPrint("[%5lu] aux: DPCD %02x, up to %u.%02u Gbit/s on %u lanes, port behind %02x\n", NowMs() - T0, d[0], d[1] * 27 / 100, d[1] * 27 % 100, d[2] & 0x1f, d[5]);
-    LogPrint("[%5lu] aux: abilities %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", NowMs() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6],
-        d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14]);
+    LogPrint("[%5lu] aux: DPCD %02x, up to %u.%02u Gbit/s on %u lanes, port behind %02x\n", NowMs() - T0, d[0],
+             d[1] * 27 / 100, d[1] * 27 % 100, d[2] & 0x1f, d[5]);
+    LogPrint("[%5lu] aux: abilities %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+             NowMs() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13],
+             d[14]);
     SaveValue(L"Rate", d[1]);
     SaveValue(L"Lanes", d[2] & 0x1f);
     if ((d[14] & 0x80) && dp_dpcd_read(&Io, 0x2200, d, 16, &raw) == DP_AUX_OK)
-        LogPrint("[%5lu] aux: more abilities %02x %02x %02x %02x %02x %02x %02x\n", NowMs() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
+        LogPrint("[%5lu] aux: more abilities %02x %02x %02x %02x %02x %02x %02x\n", NowMs() - T0, d[0], d[1], d[2],
+                 d[3], d[4], d[5], d[6]);
     if (dp_dpcd_read(&Io, 0x200, d, 6, &raw) == DP_AUX_OK)
-        LogPrint("[%5lu] aux: %u displays behind it, status %02x %02x %02x %02x\n", NowMs() - T0, d[0] & 0x3f, d[2], d[3], d[4], d[5]);
+        LogPrint("[%5lu] aux: %u displays behind it, status %02x %02x %02x %02x\n", NowMs() - T0, d[0] & 0x3f, d[2],
+                 d[3], d[4], d[5]);
     r = dp_edid_read(&Io, 0, edid, &raw);
     if (r == DP_AUX_OK)
         good = dp_edid_good(edid, 0);
@@ -134,11 +169,12 @@ static BOOLEAN AskDisplay(VOID)
         SaveValue(L"Width", w);
         SaveValue(L"Height", h);
     }
-    LogPrint("[%5lu] aux: EDID %u (causes %08x), %s, wants %u x %u at %u.%02u, %u more blocks\n", NowMs() - T0, r, raw, good ? "right" : "NOT right", w, h, f / 100,
-        f % 100, good ? edid[126] : 0);
+    LogPrint("[%5lu] aux: EDID %u (causes %08x), %s, wants %u x %u at %u.%02u, %u more blocks\n", NowMs() - T0, r, raw,
+             good ? "right" : "NOT right", w, h, f / 100, f % 100, good ? edid[126] : 0);
     RtlZeroMemory(edid, sizeof(edid));
     return TRUE;
 }
+
 static VOID HpdSet(ULONG hpd, BOOLEAN irq)
 {
     BOOLEAN rose = hpd && !Hpd, fell = !hpd && Hpd;
@@ -151,12 +187,14 @@ static VOID HpdSet(ULONG hpd, BOOLEAN irq)
     if (rose)
         Shown = ReadValue(L"Tell", 0) == 1;
     if (Shown && (rose || fell || irq)) {
-        LogPrint("[%5lu] display driver told: %s%s\n", NowMs() - T0, hpd ? "a display is there" : "gone", irq ? ", it asks for attention" : "");
+        LogPrint("[%5lu] display driver told: %s%s\n", NowMs() - T0, hpd ? "a display is there" : "gone",
+                 irq ? ", it asks for attention" : "");
         LogFlush();
         Publish(irq);
     }
     LogFlush();
 }
+
 VOID MatchOutput(VOID)
 {
     static ULONG lines;
@@ -245,7 +283,8 @@ static ULONG Negotiate(UCHAR misc, UCHAR src)
         return 86;
     Cc = misc & MISC_CC2 ? 1 : 0;
     Pin = pin == 4 ? 3 : 5;
-    LogPrint("[%5lu] DisplayPort mode: plug side %lu, pins %c, status %08lx\n", NowMs() - T0, Cc + 1, pin == 4 ? 'C' : 'E', status);
+    LogPrint("[%5lu] DisplayPort mode: plug side %lu, pins %c, status %08lx\n", NowMs() - T0, Cc + 1,
+             pin == 4 ? 'C' : 'E', status);
     if (FsaSet(Cc ? 2 : 1))
         return 87;
     missing = dp_clocks_missing(&Io);
@@ -255,8 +294,8 @@ static ULONG Negotiate(UCHAR misc, UCHAR src)
     }
     PhyTouched = TRUE;
     got = dp_phy_to_dp(&Io, &Kept, Cc);
-    LogPrint("[%5lu] phy: was mode %x (1 USB3, 2 DP) side %x, USB clock %x, reference current %x; now %s\n", NowMs() - T0, Kept.mode, Kept.typec, Kept.usb, Kept.refgen,
-        got ? "DP" : "NOT DP");
+    LogPrint("[%5lu] phy: was mode %x (1 USB3, 2 DP) side %x, USB clock %x, reference current %x; now %s\n",
+             NowMs() - T0, Kept.mode, Kept.typec, Kept.usb, Kept.refgen, got ? "DP" : "NOT DP");
     if (!got)
         return 89;
     Configured = TRUE;
@@ -265,6 +304,7 @@ static ULONG Negotiate(UCHAR misc, UCHAR src)
         HpdSet(1, FALSE);
     return 0;
 }
+
 /* in the mode: whatever the adapter says; FALSE: start over */
 static BOOLEAN AnswerMessages(VOID)
 {
@@ -292,7 +332,6 @@ static BOOLEAN AnswerMessages(VOID)
     return !PdWasReset();
 }
 
-
 /* the picture as the display driver meant it, and one line for each change of the main link */
 static VOID WatchLink(VOID)
 {
@@ -304,13 +343,22 @@ static VOID WatchLink(VOID)
     now = dp_link_now(&Io);
     if (now != last && lines++ < 200)
         LogPrint("[%5lu] link: %s, %lu lanes, %s (%03lx)\n", NowMs() - T0, now & 1 ? "on" : "off", now >> 4 & 7,
-            now >> 23 & 1 ? "picture" : now >> 24 & 1 ? "idle" : now >> 16 ? "training" : "nothing", now >> 16);
+                 now >> 23 & 1   ? "picture"
+                 : now >> 24 & 1 ? "idle"
+                 : now >> 16     ? "training"
+                                 : "nothing",
+                 now >> 16);
     last = now;
 }
+
 /* the PHY's two supplies, shared with others: only looked at */
 static VOID LogSupplies(VOID)
 {
-    static const struct { ULONG peripheral; PCSTR name; } s[] = {{0x151, "L18A"}, {0x148, "L9A"}};
+    static const struct {
+        ULONG peripheral;
+        PCSTR name;
+    } s[] = {{0x151, "L18A"}, {0x148, "L9A"}};
+
     ULONG k;
     for (k = 0; k < RTL_NUMBER_OF(s); k++) {
         LONG c = SpmiChannel(s[k].peripheral, FALSE);
@@ -319,7 +367,8 @@ static VOID LogSupplies(VOID)
         SpmiRead(c, 0x41, &high);
         SpmiRead(c, 0x45, &mode);
         SpmiRead(c, 0x46, &on);
-        LogPrint("[%5lu] supply %s: %u mV, mode %02x (7 full, 4 low), enable %02x\n", NowMs() - T0, s[k].name, low | high << 8, mode, on);
+        LogPrint("[%5lu] supply %s: %u mV, mode %02x (7 full, 4 low), enable %02x\n", NowMs() - T0, s[k].name,
+                 low | high << 8, mode, on);
     }
 }
 
@@ -332,7 +381,8 @@ static VOID KeeperMain(PVOID ctx)
     KeSetSystemAffinityThreadEx(0xf0);
     Publish(FALSE);
     LogSupplies();
-    LogPrint("[%5lu] panel: its tear check %s\n", NowMs() - T0, dp_panel_keep(&Io, &Panel) ? "kept" : "NOT kept, not a panel's own values");
+    LogPrint("[%5lu] panel: its tear check %s\n", NowMs() - T0,
+             dp_panel_keep(&Io, &Panel) ? "kept" : "NOT kept, not a panel's own values");
     while (!Stop) {
         if (InterlockedExchange(&Replay, 0))
             Publish(FALSE);
@@ -433,6 +483,7 @@ static VOID Release(VOID)
     FsaUnmap();
     SpmiUnmap();
 }
+
 NTSTATUS KeeperStart(VOID)
 {
     OBJECT_ATTRIBUTES oa;
@@ -456,7 +507,7 @@ NTSTATUS KeeperStart(VOID)
         goto out;
     ResyncCall = ExRegisterCallback(Resync.Object, AskedAgain, NULL);
     VconnPage = SpmiWritePage(Tc);
-    if (!ResyncCall || !VconnPage || !KeRegisterBugCheckCallback(&BugRecord, OnCrash, NULL, 0, (PUCHAR)"op8dp"))
+    if (!ResyncCall || !VconnPage || !KeRegisterBugCheckCallback(&BugRecord, OnCrash, NULL, 0, (PUCHAR) "op8dp"))
         goto poor;
     InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
     s = PsCreateSystemThread(&Thread, SYNCHRONIZE, &oa, NULL, NULL, KeeperMain, NULL);
@@ -469,6 +520,7 @@ out:
     Release();
     return s;
 }
+
 VOID KeeperStop(VOID)
 {
     InterlockedExchange(&Stop, 1);

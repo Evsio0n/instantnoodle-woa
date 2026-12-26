@@ -9,7 +9,8 @@ typedef struct {
     ULONG64 gain, level, envelope, digitalLevel;
     LONG64 x1[2], x2[2], y1[2], y2[2];
     ULONG64 rms[2], fast[2], slow[2];
-    ULONG64 leastGain; ULONG limited;
+    ULONG64 leastGain;
+    ULONG limited;
 } GUARD_STATE;
 
 extern GUARD_STATE Gd;

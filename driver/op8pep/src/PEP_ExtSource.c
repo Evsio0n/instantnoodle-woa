@@ -181,14 +181,14 @@ static const OP8_EXT_CLOCK Op8ExtClock[] = {
 };
 
 /* Flags of a domain record. */
-#define OP8_EXT_SNAPSHOT   0x01u /* CMD/CFG were read for the last request */
-#define OP8_EXT_MATCH      0x02u /* the live registers equal what qcpep would program */
-#define OP8_EXT_MND_READ   0x04u /* M/N/D were read (counter domain with a counter mode set) */
-#define OP8_EXT_ROOT_OFF   0x08u /* CMD_RCGR bit 31 */
-#define OP8_EXT_DUAL       0x10u /* register snapshot taken and request asks for the M/N counter (M != 0 && M < N) */
-#define OP8_EXT_NO_COUNTER 0x20u /* ... on a domain without one */
-#define OP8_EXT_GATED      0x40u /* a gated plan row was passed over */
-#define OP8_EXT_SET        0x80u /* the clock was set as asked */
+#define OP8_EXT_SNAPSHOT   0x01u  /* CMD/CFG were read for the last request */
+#define OP8_EXT_MATCH      0x02u  /* the live registers equal what qcpep would program */
+#define OP8_EXT_MND_READ   0x04u  /* M/N/D were read (counter domain with a counter mode set) */
+#define OP8_EXT_ROOT_OFF   0x08u  /* CMD_RCGR bit 31 */
+#define OP8_EXT_DUAL       0x10u  /* register snapshot taken and request asks for the M/N counter (M != 0 && M < N) */
+#define OP8_EXT_NO_COUNTER 0x20u  /* ... on a domain without one */
+#define OP8_EXT_GATED      0x40u  /* a gated plan row was passed over */
+#define OP8_EXT_SET        0x80u  /* the clock was set as asked */
 #define OP8_EXT_NOT_SET    0x100u /* ... or could not be */
 
 typedef struct _OP8_EXT_RECORD {

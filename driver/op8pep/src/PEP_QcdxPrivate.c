@@ -171,8 +171,8 @@ static NTSTATUS QmpOpen(VOID)
 
     /* Already open this boot (UEFI): adopt without renegotiating, once the
      * previous owner's message has been taken. */
-    if (ReadMsgRam(M_LINK) == QMP_UP && ReadMsgRam(M_LINK_ACK) == QMP_UP && ReadMsgRam(M_CH) == QMP_UP && ReadMsgRam(M_CH_ACK) == QMP_UP &&
-        ReadMsgRam(U_CH) == QMP_UP && ReadMsgRam(U_CH_ACK) == QMP_UP) {
+    if (ReadMsgRam(M_LINK) == QMP_UP && ReadMsgRam(M_LINK_ACK) == QMP_UP && ReadMsgRam(M_CH) == QMP_UP &&
+        ReadMsgRam(M_CH_ACK) == QMP_UP && ReadMsgRam(U_CH) == QMP_UP && ReadMsgRam(U_CH_ACK) == QMP_UP) {
         for (ULONG i = 0; i < QMP_TX_MS && ReadMsgRam(g.txOff); i++)
             SleepOneMs();
         if (ReadMsgRam(g.txOff))
@@ -212,7 +212,8 @@ static NTSTATUS QmpOpen(VOID)
             WriteMsgRam(U_CH_ACK, uch);
             RingBell();
         }
-        if (ReadMsgRam(M_CH_ACK) == QMP_UP && ReadMsgRam(M_CH) == QMP_UP && uch == QMP_UP && ReadMsgRam(U_CH_ACK) == QMP_UP)
+        if (ReadMsgRam(M_CH_ACK) == QMP_UP && ReadMsgRam(M_CH) == QMP_UP && uch == QMP_UP &&
+            ReadMsgRam(U_CH_ACK) == QMP_UP)
             break;
         SleepOneMs();
     }

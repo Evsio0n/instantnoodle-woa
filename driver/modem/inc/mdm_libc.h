@@ -15,6 +15,7 @@ void *memset(void *, int, size_t);
 int memcmp(const void *, const void *, size_t);
 size_t strlen(const char *);
 int _vsnprintf(char *, size_t, const char *, va_list);
+
 /* _vsnprintf does not terminate a line that fills the buffer */
 static inline int vsnprintf(char *b, size_t n, const char *f, va_list a)
 {
@@ -23,6 +24,7 @@ static inline int vsnprintf(char *b, size_t n, const char *f, va_list a)
         b[n - 1] = 0;
     return r;
 }
+
 #define EINVAL    22
 #define EIO       5
 #define EBUSY     16
@@ -40,6 +42,7 @@ static inline int vsnprintf(char *b, size_t n, const char *f, va_list a)
 #endif
 /* (one number on both sides for "no such file") */
 #define ENOENT_MDM 2
+
 /* (snprintf by its own name: the kernel's _snprintf does not terminate a full buffer) */
 static inline int snprintf_mdm(char *b, size_t n, const char *f, ...)
 {

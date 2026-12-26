@@ -3,38 +3,39 @@
 #include "dp_hw.h"
 
 /* dp_ahb */
-#define AHB_INTR        0x20u           /* per cause: status, ack (<< 1), enable (<< 2) */
-#define DONE            (1u << 3)
-#define WRONG_ADDRESS   (1u << 6)
-#define TIMED_OUT       (1u << 9)
-#define NACK_DEFER      (1u << 12)
-#define WRONG_COUNT     (1u << 15)
-#define I2C_NACK        (1u << 18)
-#define I2C_DEFER       (1u << 21)
-#define AUX_ERROR       (1u << 27)
-#define CAUSES          (DONE | WRONG_ADDRESS | TIMED_OUT | NACK_DEFER | WRONG_COUNT | I2C_NACK | I2C_DEFER | AUX_ERROR)
+#define AHB_INTR      0x20u /* per cause: status, ack (<< 1), enable (<< 2) */
+#define DONE          (1u << 3)
+#define WRONG_ADDRESS (1u << 6)
+#define TIMED_OUT     (1u << 9)
+#define NACK_DEFER    (1u << 12)
+#define WRONG_COUNT   (1u << 15)
+#define I2C_NACK      (1u << 18)
+#define I2C_DEFER     (1u << 21)
+#define AUX_ERROR     (1u << 27)
+#define CAUSES        (DONE | WRONG_ADDRESS | TIMED_OUT | NACK_DEFER | WRONG_COUNT | I2C_NACK | I2C_DEFER | AUX_ERROR)
 /* dp_aux */
-#define AUX_CTRL        0x30u
-#define AUX_DATA        0x34u
-#define AUX_TRANS       0x38u
-#define AUX_TIMEOUT     0x3cu
-#define AUX_LIMITS      0x40u
-#define TRANS_GO        (1u << 9)
-#define TRANS_I2C       (1u << 8)
-#define TRANS_NO_ADDR   (1u << 10)
-#define TRANS_NO_STOP   (1u << 11)
-#define DATA_FIRST      (1u << 31)
+#define AUX_CTRL      0x30u
+#define AUX_DATA      0x34u
+#define AUX_TRANS     0x38u
+#define AUX_TIMEOUT   0x3cu
+#define AUX_LIMITS    0x40u
+#define TRANS_GO      (1u << 9)
+#define TRANS_I2C     (1u << 8)
+#define TRANS_NO_ADDR (1u << 10)
+#define TRANS_NO_STOP (1u << 11)
+#define DATA_FIRST    (1u << 31)
 /* dp_phy, version 4.2 */
-#define PHY_PD          0x18u
-#define PHY_AUX_CFG0    0x20u
-#define PHY_IRQ_MASK    0x54u
-#define PHY_IRQ_CLEAR   0x58u
-#define PHY_IRQ_STATUS  0xd8u
-#define PLL_BIAS        0x44u
+#define PHY_PD         0x18u
+#define PHY_AUX_CFG0   0x20u
+#define PHY_IRQ_MASK   0x54u
+#define PHY_IRQ_CLEAR  0x58u
+#define PHY_IRQ_STATUS 0xd8u
+#define PLL_BIAS       0x44u
 
 void dp_aux_start(const struct dp_io *io)
 {
-    static const uint8_t board[10] = {0x00, 0x13, 0xa4, 0x00, 0x0a, 0x26, 0x0a, 0x03, 0xb7, 0x03}; /* qcom,aux-cfgN-settings */
+    static const uint8_t board[10] = {0x00, 0x13, 0xa4, 0x00, 0x0a,
+                                      0x26, 0x0a, 0x03, 0xb7, 0x03}; /* qcom,aux-cfgN-settings */
     uint32_t k, v;
     io->wr(io->ctx, DP_PHY, PHY_PD, 0x67);
     io->wr(io->ctx, DP_PLL, PLL_BIAS, 0x17);
@@ -57,14 +58,13 @@ uint32_t dp_aux_hold(const struct dp_io *io)
     return held;
 }
 
-void dp_aux_release(const struct dp_io *io, uint32_t held)
-{
-    io->wr(io->ctx, DP_AHB, AHB_INTR, held | CAUSES << 1);
-}
+void dp_aux_release(const struct dp_io *io, uint32_t held) { io->wr(io->ctx, DP_AHB, AHB_INTR, held | CAUSES << 1); }
 
-static enum dp_aux_result aux_transfer(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
+static enum dp_aux_result aux_transfer(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data,
+                                       uint32_t n, uint32_t *raw)
 {
-    uint8_t head[4] = {(uint8_t)((address >> 16 & 0xf) | (reading ? 0x10 : 0)), (uint8_t)(address >> 8), (uint8_t)address, (uint8_t)(n - 1)};
+    uint8_t head[4] = {(uint8_t)((address >> 16 & 0xf) | (reading ? 0x10 : 0)), (uint8_t)(address >> 8),
+                       (uint8_t)address, (uint8_t)(n - 1)};
     uint32_t k, seen = 0, total = reading ? 4 : 4 + n, enabled;
     if (!n || n > 16)
         return DP_AUX_BAD;
@@ -77,7 +77,8 @@ static enum dp_aux_result aux_transfer(const struct dp_io *io, bool i2c, bool re
     io->wr(io->ctx, DP_PHY, PHY_IRQ_CLEAR, 0);
     enabled = io->rd(io->ctx, DP_AHB, AHB_INTR) & CAUSES << 2;
     io->wr(io->ctx, DP_AHB, AHB_INTR, enabled | CAUSES << 1); /* old causes acknowledged, the enables as found */
-    io->wr(io->ctx, DP_AUX, AUX_TRANS, TRANS_GO | (i2c ? TRANS_I2C | TRANS_NO_ADDR | (reading ? 0 : TRANS_NO_STOP) : 0));
+    io->wr(io->ctx, DP_AUX, AUX_TRANS,
+           TRANS_GO | (i2c ? TRANS_I2C | TRANS_NO_ADDR | (reading ? 0 : TRANS_NO_STOP) : 0));
     for (k = 0; k < 2500 && !seen; k++) { /* 250 ms, as Linux waits */
         io->us(io->ctx, 100);
         seen = io->rd(io->ctx, DP_AHB, AHB_INTR) & CAUSES;
@@ -110,7 +111,8 @@ static enum dp_aux_result aux_transfer(const struct dp_io *io, bool i2c, bool re
     return DP_AUX_OK;
 }
 
-static enum dp_aux_result aux_transfer_retry(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
+static enum dp_aux_result aux_transfer_retry(const struct dp_io *io, bool i2c, bool reading, uint32_t address,
+                                             uint8_t *data, uint32_t n, uint32_t *raw)
 {
     enum dp_aux_result r = DP_AUX_SILENT;
     uint32_t k;
@@ -128,7 +130,8 @@ enum dp_aux_result dp_dpcd_read(const struct dp_io *io, uint32_t address, uint8_
     return aux_transfer_retry(io, false, true, address, data, n, raw);
 }
 
-enum dp_aux_result dp_dpcd_write(const struct dp_io *io, uint32_t address, const uint8_t *data, uint32_t n, uint32_t *raw)
+enum dp_aux_result dp_dpcd_write(const struct dp_io *io, uint32_t address, const uint8_t *data, uint32_t n,
+                                 uint32_t *raw)
 {
     uint8_t copy[16];
     uint32_t k;

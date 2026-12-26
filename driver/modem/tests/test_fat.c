@@ -3,18 +3,26 @@
  * whole and in odd pieces, compared with files mtools extracted (argv[2]). */
 #include "host.h"
 
-static const char *names[] = {"sbl1.mbn", "tz.mbn", "aop.mbn", "qdsp6sw.mbn", "mdmddr.mbn", "multi_image_qti.mbn",
-                              "multi_image.mbn", "xbl_cfg.elf", "devcfg.mbn", "hyp.mbn", "apdp.mbn", "sec.elf",
-                              "acdb.mbn", "apps.mbn", "efs1.bin", "modemr.jsn"};
+static const char *names[] = {
+    "sbl1.mbn",        "tz.mbn",      "aop.mbn",    "qdsp6sw.mbn", "mdmddr.mbn", "multi_image_qti.mbn",
+    "multi_image.mbn", "xbl_cfg.elf", "devcfg.mbn", "hyp.mbn",     "apdp.mbn",   "sec.elf",
+    "acdb.mbn",        "apps.mbn",    "efs1.bin",   "modemr.jsn"};
 
 static uint8_t *slurp(const char *path, size_t *n)
 {
     FILE *f = fopen(path, "rb");
     uint8_t *b;
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END); *n = (size_t)ftell(f); fseek(f, 0, SEEK_SET);
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    *n = (size_t)ftell(f);
+    fseek(f, 0, SEEK_SET);
     b = malloc(*n ? *n : 1);
-    if (fread(b, 1, *n, f) != *n) { fclose(f); free(b); return NULL; }
+    if (fread(b, 1, *n, f) != *n) {
+        fclose(f);
+        free(b);
+        return NULL;
+    }
     fclose(f);
     return b;
 }

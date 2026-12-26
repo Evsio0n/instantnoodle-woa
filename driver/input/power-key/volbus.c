@@ -5,9 +5,22 @@
 #define SPMI_CORE  0x0c440000ULL /* 0x900 + 4n: which peripheral channel n serves, bits 19:8 */
 #define SPMI_CNFG  0x0c40a000ULL /* 0x700 + 4n: whose channel n is, bits 2:0, 0 = this processor */
 #define SPMI_CHNLS 0x0c600000ULL /* 0x10000 per channel */
+
 enum { CMD = 0x00, STATUS = 0x08, WDATA = 0x10, RDATA = 0x18, GATE = 0x100, PENDING = 0x104, CLEAR = 0x108 };
-enum { PIN_TYPE = 0x04, PIN_LEVEL = 0x10, SET_EDGE = 0x11, ON_HIGH = 0x12, ON_LOW = 0x13, LATCH_CLEAR = 0x14, IRQ_ON = 0x15,
-       IRQ_OFF = 0x16, PIN_MODE = 0x40, PIN_ENABLE = 0x46 };
+
+enum {
+    PIN_TYPE = 0x04,
+    PIN_LEVEL = 0x10,
+    SET_EDGE = 0x11,
+    ON_HIGH = 0x12,
+    ON_LOW = 0x13,
+    LATCH_CLEAR = 0x14,
+    IRQ_ON = 0x15,
+    IRQ_OFF = 0x16,
+    PIN_MODE = 0x40,
+    PIN_ENABLE = 0x46
+};
+
 #define TRIES 8u
 static const USHORT Part[VOLUME_KEYS] = {0x0c5, 0x0c6}; /* slave 0, GPIO 6 and GPIO 7 */
 
@@ -17,7 +30,9 @@ static volatile UCHAR *MapRegisters(ULONGLONG pa, SIZE_T bytes)
     a.QuadPart = (LONGLONG)pa;
     return MmMapIoSpaceEx(a, bytes, PAGE_READWRITE | PAGE_NOCACHE);
 }
+
 static ULONG ReadReg(volatile UCHAR *b, ULONG o) { return READ_REGISTER_ULONG((volatile ULONG *)(b + o)); }
+
 static VOID WriteReg(volatile UCHAR *b, ULONG o, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(b + o), v); }
 
 static BOOLEAN RunSpmiCommand(volatile UCHAR *page, ULONG command)
@@ -32,6 +47,7 @@ static BOOLEAN RunSpmiCommand(volatile UCHAR *page, ULONG command)
     }
     return FALSE;
 }
+
 /* About 1 in 200 transfers is dropped or wrong on this phone: a value counts when two reads in a row agree. */
 static BOOLEAN ReadPmicReg(volatile UCHAR *page, UCHAR reg, UCHAR *value)
 {
@@ -52,6 +68,7 @@ static BOOLEAN ReadPmicReg(volatile UCHAR *page, UCHAR reg, UCHAR *value)
     }
     return FALSE;
 }
+
 /* Every register written here is a plain 1, or a "write 1 to do it" bit: doing it twice changes nothing. */
 static BOOLEAN WritePmicOne(volatile UCHAR *page, UCHAR reg)
 {
@@ -63,6 +80,7 @@ static BOOLEAN WritePmicOne(volatile UCHAR *page, UCHAR reg)
     }
     return FALSE;
 }
+
 static BOOLEAN PmicRegIs(volatile UCHAR *page, UCHAR reg, UCHAR mask, UCHAR want)
 {
     UCHAR v;
@@ -93,6 +111,7 @@ NTSTATUS VolumeBusOpen(VOLUME_BUS *b)
         }
     return STATUS_SUCCESS;
 }
+
 VOID VolumeBusClose(VOLUME_BUS *b)
 {
     ULONG k;
@@ -105,6 +124,7 @@ VOID VolumeBusClose(VOLUME_BUS *b)
         }
     ExReleaseFastMutex(&b->busy);
 }
+
 /* The gate is a register of the arbiter itself, so closing it cannot be dropped: it always silences the key. */
 static VOID DisarmKey(VOLUME_BUS *b, ULONG k)
 {
@@ -112,6 +132,7 @@ static VOID DisarmKey(VOLUME_BUS *b, ULONG k)
     WritePmicOne(b->page[k], IRQ_OFF);
     b->armed[k] = FALSE;
 }
+
 BOOLEAN VolumeBusArm(VOLUME_BUS *b)
 {
     ULONG k;
@@ -123,8 +144,9 @@ BOOLEAN VolumeBusArm(VOLUME_BUS *b)
             all = all && p;
             continue;
         }
-        if (WritePmicOne(p, SET_EDGE) && WritePmicOne(p, ON_HIGH) && WritePmicOne(p, ON_LOW) && WritePmicOne(p, LATCH_CLEAR) && WritePmicOne(p, IRQ_ON) &&
-            PmicRegIs(p, SET_EDGE, 1, 1) && PmicRegIs(p, ON_HIGH, 1, 1) && PmicRegIs(p, ON_LOW, 1, 1) && PmicRegIs(p, IRQ_ON, 1, 1)) {
+        if (WritePmicOne(p, SET_EDGE) && WritePmicOne(p, ON_HIGH) && WritePmicOne(p, ON_LOW) &&
+            WritePmicOne(p, LATCH_CLEAR) && WritePmicOne(p, IRQ_ON) && PmicRegIs(p, SET_EDGE, 1, 1) &&
+            PmicRegIs(p, ON_HIGH, 1, 1) && PmicRegIs(p, ON_LOW, 1, 1) && PmicRegIs(p, IRQ_ON, 1, 1)) {
             WriteReg(p, CLEAR, ReadReg(p, PENDING));
             WriteReg(p, GATE, 1);
             b->armed[k] = ReadReg(p, GATE) & 1;
@@ -137,6 +159,7 @@ BOOLEAN VolumeBusArm(VOLUME_BUS *b)
     ExReleaseFastMutex(&b->busy);
     return all;
 }
+
 VOID VolumeBusDisarm(VOLUME_BUS *b)
 {
     ULONG k;
@@ -146,6 +169,7 @@ VOID VolumeBusDisarm(VOLUME_BUS *b)
             DisarmKey(b, k);
     ExReleaseFastMutex(&b->busy);
 }
+
 BOOLEAN VolumeBusInterrupt(VOLUME_BUS *b)
 {
     ULONG k;
@@ -167,6 +191,7 @@ BOOLEAN VolumeBusInterrupt(VOLUME_BUS *b)
     ExReleaseFastMutex(&b->busy);
     return ours;
 }
+
 UCHAR VolumeBusPressed(VOLUME_BUS *b)
 {
     ULONG k;

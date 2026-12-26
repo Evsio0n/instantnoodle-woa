@@ -17,6 +17,7 @@
 #include "mdm.h"
 
 enum { OPEN = 1, CLOSE = 2, COMMAND = 3, HOST_ERROR = 4 };
+
 #define OPEN_DONE      0x80000001u
 #define CLOSE_DONE     0x80000002u
 #define COMMAND_DONE   0x80000003u
@@ -26,9 +27,22 @@ enum { OPEN = 1, CLOSE = 2, COMMAND = 3, HOST_ERROR = 4 };
 enum { ERR_OUT_OF_SEQUENCE = 2, ERR_LENGTH = 3, ERR_NOT_OPENED = 5, ERR_UNKNOWN = 6, ERR_MAX_TRANSFER = 8 };
 
 enum {
-    ST_OK = 0, ST_FAILURE = 2, ST_NO_SIM = 3, ST_BAD_SIM = 4, ST_PIN_REQUIRED = 5, ST_NOT_REGISTERED = 7,
-    ST_NO_SUPPORT = 9, ST_DETACHED = 12, ST_MAX_CONTEXTS = 13, ST_NOT_INITIALIZED = 14, ST_NOT_ACTIVATED = 16,
-    ST_BAD_ACCESS_STRING = 18, ST_BAD_USER = 19, ST_RADIO_OFF = 20, ST_BAD_PARAMETERS = 21, ST_READ_FAILURE = 22,
+    ST_OK = 0,
+    ST_FAILURE = 2,
+    ST_NO_SIM = 3,
+    ST_BAD_SIM = 4,
+    ST_PIN_REQUIRED = 5,
+    ST_NOT_REGISTERED = 7,
+    ST_NO_SUPPORT = 9,
+    ST_DETACHED = 12,
+    ST_MAX_CONTEXTS = 13,
+    ST_NOT_INITIALIZED = 14,
+    ST_NOT_ACTIVATED = 16,
+    ST_BAD_ACCESS_STRING = 18,
+    ST_BAD_USER = 19,
+    ST_RADIO_OFF = 20,
+    ST_BAD_PARAMETERS = 21,
+    ST_READ_FAILURE = 22,
     ST_TOO_LONG = 26,
 };
 
@@ -36,32 +50,59 @@ enum { ST_BAD_INDEX = 30, ST_SMS_TIMEOUT = 101, ST_SMS_FORMAT = 104 };
 
 /* the message service's commands (MBIM 1.0, 10.5.13 to 10.5.17) */
 enum { SMS_CONFIGURATION = 1, SMS_READ = 2, SMS_SEND = 3, SMS_DELETE = 4, SMS_STATUS = 5 };
+
 #define SMS_EVENTS (1u << SMS_CONFIGURATION | 1u << SMS_READ | 1u << SMS_STATUS)
 
 enum {
-    CID_CAPS = 1, CID_READY = 2, CID_RADIO = 3, CID_PIN = 4, CID_PIN_LIST = 5, CID_HOME = 6, CID_REGISTER = 9,
-    CID_PACKET = 10, CID_SIGNAL = 11, CID_CONNECT = 12, CID_CONTEXTS = 13, CID_IP = 15, CID_SERVICES = 16,
-    CID_SUBSCRIBE = 19, CID_STATISTICS = 20,
+    CID_CAPS = 1,
+    CID_READY = 2,
+    CID_RADIO = 3,
+    CID_PIN = 4,
+    CID_PIN_LIST = 5,
+    CID_HOME = 6,
+    CID_REGISTER = 9,
+    CID_PACKET = 10,
+    CID_SIGNAL = 11,
+    CID_CONNECT = 12,
+    CID_CONTEXTS = 13,
+    CID_IP = 15,
+    CID_SERVICES = 16,
+    CID_SUBSCRIBE = 19,
+    CID_STATISTICS = 20,
 };
-static const uint8_t offered[] = {CID_CAPS, CID_READY, CID_RADIO, CID_PIN, CID_PIN_LIST, CID_HOME, CID_REGISTER,
-                                  CID_PACKET, CID_SIGNAL, CID_CONNECT, CID_CONTEXTS, CID_IP, CID_SERVICES,
-                                  CID_SUBSCRIBE, CID_STATISTICS};
-#define ALL_EVENTS (1u << CID_READY | 1u << CID_RADIO | 1u << CID_REGISTER | 1u << CID_PACKET | 1u << CID_SIGNAL | \
-                    1u << CID_CONNECT | 1u << CID_IP)
+
+static const uint8_t offered[] = {CID_CAPS,     CID_READY,    CID_RADIO,    CID_PIN,       CID_PIN_LIST,
+                                  CID_HOME,     CID_REGISTER, CID_PACKET,   CID_SIGNAL,    CID_CONNECT,
+                                  CID_CONTEXTS, CID_IP,       CID_SERVICES, CID_SUBSCRIBE, CID_STATISTICS};
+#define ALL_EVENTS                                                                                  \
+    (1u << CID_READY | 1u << CID_RADIO | 1u << CID_REGISTER | 1u << CID_PACKET | 1u << CID_SIGNAL | \
+     1u << CID_CONNECT | 1u << CID_IP)
 
 /* (as the bytes go on the wire) */
-static const uint8_t basic_connect[16] = {0xa2, 0x89, 0xcc, 0x33, 0xbc, 0xbb, 0x8b, 0x4f, 0xb6, 0xb0, 0x13, 0x3e, 0xc2, 0xaa, 0xe6, 0xdf};
-static const uint8_t sms_service[16] = {0x53, 0x3f, 0xbe, 0xeb, 0x14, 0xfe, 0x44, 0x67, 0x9f, 0x90, 0x33, 0xa2, 0x23, 0xe5, 0x6c, 0x3f};
+static const uint8_t basic_connect[16] = {0xa2, 0x89, 0xcc, 0x33, 0xbc, 0xbb, 0x8b, 0x4f,
+                                          0xb6, 0xb0, 0x13, 0x3e, 0xc2, 0xaa, 0xe6, 0xdf};
+static const uint8_t sms_service[16] = {0x53, 0x3f, 0xbe, 0xeb, 0x14, 0xfe, 0x44, 0x67,
+                                        0x9f, 0x90, 0x33, 0xa2, 0x23, 0xe5, 0x6c, 0x3f};
 /* Microsoft's extensions of Basic Connect: two card slots of which one is in use, and the version spoken */
-static const uint8_t ex_service[16] = {0x3d, 0x01, 0xdc, 0xc5, 0xfe, 0xf5, 0x4d, 0x05, 0x0d, 0x3a, 0xbe, 0xf7, 0x05, 0x8e, 0x9a, 0xaf};
+static const uint8_t ex_service[16] = {0x3d, 0x01, 0xdc, 0xc5, 0xfe, 0xf5, 0x4d, 0x05,
+                                       0x0d, 0x3a, 0xbe, 0xf7, 0x05, 0x8e, 0x9a, 0xaf};
+
 enum { EX_SYSTEM = 5, EX_CAPS = 6, EX_MAPPING = 7, EX_SLOT = 8, EX_VERSION = 15 };
+
 static const uint8_t ex_offered[] = {EX_SYSTEM, EX_CAPS, EX_MAPPING, EX_SLOT, EX_VERSION};
 #define EX_EVENTS (1u << EX_SLOT)
-enum { ST_BUSY_CALL = 15 };
-static const uint8_t context_none[16] = {0xb4, 0x3f, 0x75, 0x8c, 0xa5, 0x60, 0x4b, 0x46, 0xb3, 0x5e, 0xc5, 0x86, 0x96, 0x41, 0xfb, 0x54};
-static const uint8_t context_internet[16] = {0x7e, 0x5e, 0x2a, 0x7e, 0x4e, 0x6f, 0x72, 0x72, 0x73, 0x6b, 0x65, 0x6e, 0x7e, 0x5e, 0x2a, 0x7e};
 
-static uint32_t get_le32(const uint8_t *c) { return (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24; }
+enum { ST_BUSY_CALL = 15 };
+
+static const uint8_t context_none[16] = {0xb4, 0x3f, 0x75, 0x8c, 0xa5, 0x60, 0x4b, 0x46,
+                                         0xb3, 0x5e, 0xc5, 0x86, 0x96, 0x41, 0xfb, 0x54};
+static const uint8_t context_internet[16] = {0x7e, 0x5e, 0x2a, 0x7e, 0x4e, 0x6f, 0x72, 0x72,
+                                             0x73, 0x6b, 0x65, 0x6e, 0x7e, 0x5e, 0x2a, 0x7e};
+
+static uint32_t get_le32(const uint8_t *c)
+{
+    return (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24;
+}
 
 static void put_le32(uint8_t *c, uint32_t v)
 {
@@ -162,7 +203,7 @@ static uint32_t info_caps(const struct mdm_mbim *m, bool ex, uint8_t *b, uint32_
     /* what the modem has of MBIM 1.0's classes: GPRS, EDGE, UMTS, HSDPA, HSUPA, LTE; and 5G both ways */
     put_le32(b + 16, 0x3f | (m->ex2 ? MDM_CLASS_NSA | MDM_CLASS_SA : 0));
     put_le32(b + 20, m->sms ? 3 : 0); /* messages as PDUs, received and sent */
-    put_le32(b + 28, 1); /* one session */
+    put_le32(b + 28, 1);              /* one session */
     info_text(&o, 40, c->device_id);
     info_text(&o, 48, c->firmware);
     info_text(&o, 56, c->hardware);
@@ -218,7 +259,8 @@ static uint32_t info_provider(const struct mdm_cell *c, uint8_t *b, uint32_t siz
     if (!info_start(&o, b, size, 32))
         return 0;
     info_text(&o, 0, c->home_id);
-    put_le32(b + 8, 1u | (here && (c->reg == MDM_REG_HOME || c->reg == MDM_REG_ROAMING) ? 0x10u : 0)); /* home; registered */
+    put_le32(b + 8,
+             1u | (here && (c->reg == MDM_REG_HOME || c->reg == MDM_REG_ROAMING) ? 0x10u : 0)); /* home; registered */
     info_name(&o, 12, c->home_name, home_by_wifi(c));
     put_le32(b + 20, 1);
     put_le32(b + 24, 99);
@@ -278,7 +320,7 @@ static uint32_t info_signal(const struct mdm_mbim *m, uint8_t *b, uint32_t size)
         return 0;
     memset(b, 0, n);
     put_le32(b, nr ? 99 : m->cell->rssi); /* (one or the other: with a 5G strength there is no RSSI) */
-    put_le32(b + 4, 99); /* the error rate is not read */
+    put_le32(b + 4, 99);                  /* the error rate is not read */
     put_le32(b + 8, m->signal_interval);
     put_le32(b + 12, m->rssi_threshold);
     put_le32(b + 16, m->error_threshold);
@@ -445,7 +487,7 @@ static uint32_t info_sms_configuration(const struct mdm_sms *s, uint8_t *b, uint
     put_le32(b, s->ready ? 1 : 0); /* the store is there */
     put_le32(b + 4, 0);            /* PDUs */
     put_le32(b + 8, MDM_SMS_SLOTS);
-    return 24;                  /* (no service centre's number is handed out: a message's own field says which) */
+    return 24; /* (no service centre's number is handed out: a message's own field says which) */
 }
 
 static uint32_t info_sms_status(const struct mdm_sms *s, uint8_t *b, uint32_t size)
@@ -537,7 +579,7 @@ static uint32_t sms_command(struct mdm_mbim *m, uint32_t cid, bool set, const ui
         if (get_le32(in) != 0)
             return ST_SMS_FORMAT;
         if (get_le32(in + 4) == 1 && (get_le32(in + 8) == 0 || get_le32(in + 8) > MDM_SMS_SLOTS ||
-                                  s->slot[get_le32(in + 8) - 1].status == MDM_SMS_FREE))
+                                      s->slot[get_le32(in + 8) - 1].status == MDM_SMS_FREE))
             return ST_BAD_INDEX;
         status = (*k = info_sms_read(s, get_le32(in + 4), get_le32(in + 8), b, room)) ? ST_OK : ST_FAILURE;
         break;
@@ -617,6 +659,7 @@ static void tell_ready(struct mdm_mbim *m)
     m->told.ready = m->cell->ready;
     m->told.ready_ids = m->cell->iccid[0] != 0;
 }
+
 static void tell_register(struct mdm_mbim *m)
 {
     m->told.reg = m->cell->reg;
@@ -626,11 +669,13 @@ static void tell_register(struct mdm_mbim *m)
     memcpy(m->told.serving_id, m->cell->serving_id, sizeof(m->told.serving_id));
     memcpy(m->told.serving_name, m->cell->serving_name, sizeof(m->told.serving_name));
 }
+
 static void tell_packet(struct mdm_mbim *m)
 {
     m->told.packet = m->cell->packet;
     m->told.packet_class = m->cell->data_class;
 }
+
 static void tell_ip(struct mdm_mbim *m)
 {
     m->told.address = m->cell->address;
@@ -639,6 +684,7 @@ static void tell_ip(struct mdm_mbim *m)
     m->told.dns[1] = m->cell->dns[1];
     m->told.mtu = m->cell->mtu;
 }
+
 static void tell_all(struct mdm_mbim *m)
 {
     tell_ready(m);
@@ -845,9 +891,9 @@ static uint32_t ex_command(struct mdm_mbim *m, uint32_t cid, bool set, const uin
     case EX_SYSTEM:
         if (set || room < 20)
             return ST_NO_SUPPORT;
-        put_le32(b, 1);     /* one function */
+        put_le32(b, 1); /* one function */
         put_le32(b + 4, slot_count(m));
-        put_le32(b + 8, 1); /* one in use at a time */
+        put_le32(b + 8, 1);                 /* one in use at a time */
         put_le64(b + 12, m->other ? 2 : 1); /* (which modem: each interface is one by itself) */
         *k = 20;
         return ST_OK;
@@ -863,7 +909,8 @@ static uint32_t ex_command(struct mdm_mbim *m, uint32_t cid, bool set, const uin
         uint32_t status = ST_OK;
         if (set) {
             uint32_t at = in_n >= 12 ? get_le32(in + 4) : 0;
-            if (in_n < 16 || get_le32(in) != 1 || get_le32(in + 8) != 4 || at > in_n - 4 || at < 12 || get_le32(in + at) >= slot_count(m)) {
+            if (in_n < 16 || get_le32(in) != 1 || get_le32(in + 8) != 4 || at > in_n - 4 || at < 12 ||
+                get_le32(in + at) >= slot_count(m)) {
                 status = ST_BAD_PARAMETERS;
             } else if (!m->other) {
                 int e = m->ops->slot(m->ops->ctx, get_le32(in + at) + 1);
@@ -941,8 +988,10 @@ static uint32_t handle_command(struct mdm_mbim *m, const uint8_t *msg, uint32_t 
         case CID_HOME:
             if (!set) {
                 m->ops->refresh(m->ops->ctx, MDM_REFRESH_HOME);
-                status = c->ready == MDM_READY_NO_SIM ? ST_NO_SIM : !c->home_id[0] ? ST_NOT_INITIALIZED :
-                         (k = info_provider(c, b, room)) ? ST_OK : ST_FAILURE;
+                status = c->ready == MDM_READY_NO_SIM      ? ST_NO_SIM
+                         : !c->home_id[0]                  ? ST_NOT_INITIALIZED
+                         : (k = info_provider(c, b, room)) ? ST_OK
+                                                           : ST_FAILURE;
             }
             break;
         case CID_REGISTER:
@@ -1125,7 +1174,8 @@ uint32_t mdm_mbim_in(struct mdm_mbim *m, const uint8_t *f, uint32_t n, uint8_t *
     }
     /* (whole in one: read where it is, so that a question answered while a command waits leaves that command's text alone) */
     if (total == 1)
-        return n < 48 ? (m->errors++, short_message(out, size, FUNCTION_ERROR, tid, ERR_LENGTH)) : handle_command(m, f, n, out, size);
+        return n < 48 ? (m->errors++, short_message(out, size, FUNCTION_ERROR, tid, ERR_LENGTH))
+                      : handle_command(m, f, n, out, size);
     memcpy(m->whole + m->have, f + (current ? 20 : 0), n - (current ? 20 : 0));
     m->have += n - (current ? 20 : 0);
     m->have_next = current + 1;
@@ -1143,8 +1193,8 @@ uint32_t mdm_mbim_in(struct mdm_mbim *m, const uint8_t *f, uint32_t n, uint8_t *
 bool mdm_mbim_plain(const struct mdm_mbim *m, const uint8_t *f, uint32_t n)
 {
     uint32_t cid;
-    if (!m->open || m->have || n < 48 || get_le32(f) != COMMAND || get_le32(f + 4) != n || get_le32(f + 12) != 1 || get_le32(f + 16) != 0 ||
-        get_le32(f + 40) != 0)
+    if (!m->open || m->have || n < 48 || get_le32(f) != COMMAND || get_le32(f + 4) != n || get_le32(f + 12) != 1 ||
+        get_le32(f + 16) != 0 || get_le32(f + 40) != 0)
         return false;
     cid = get_le32(f + 36);
     if (memcmp(f + 20, basic_connect, 16) == 0) {
@@ -1204,8 +1254,7 @@ uint32_t mdm_mbim_notify(struct mdm_mbim *m, uint8_t *out, uint32_t size)
             return build_indication(m, CID_RADIO, k, out);
     }
     if (m->told.reg != c->reg || m->told.reg_class != c->data_class || m->told.classes != c->classes ||
-        m->told.wifi_calls != c->wifi_calls ||
-        memcmp(m->told.serving_id, c->serving_id, sizeof(c->serving_id)) != 0 ||
+        m->told.wifi_calls != c->wifi_calls || memcmp(m->told.serving_id, c->serving_id, sizeof(c->serving_id)) != 0 ||
         memcmp(m->told.serving_name, c->serving_name, sizeof(c->serving_name)) != 0) {
         tell_register(m);
         if ((m->events & 1u << CID_REGISTER) && (k = info_register(m, b, room)))
@@ -1220,7 +1269,8 @@ uint32_t mdm_mbim_notify(struct mdm_mbim *m, uint8_t *out, uint32_t size)
     step = m->rssi_threshold == 0 ? 2 : m->rssi_threshold;
     /* (of a 5G cell its own strength, by 4 dB) */
     if (nr_signal(m) != (m->told.nr_rsrp != MDM_RSRP_UNKNOWN) ||
-        (nr_signal(m) && (m->told.nr_rsrp > c->nr_rsrp ? m->told.nr_rsrp - c->nr_rsrp : c->nr_rsrp - m->told.nr_rsrp) >= 4)) {
+        (nr_signal(m) &&
+         (m->told.nr_rsrp > c->nr_rsrp ? m->told.nr_rsrp - c->nr_rsrp : c->nr_rsrp - m->told.nr_rsrp) >= 4)) {
         m->told.nr_rsrp = nr_signal(m) ? c->nr_rsrp : MDM_RSRP_UNKNOWN;
         if ((m->events & 1u << CID_SIGNAL) && (k = info_signal(m, b, room)))
             return build_indication(m, CID_SIGNAL, k, out);
@@ -1233,7 +1283,8 @@ uint32_t mdm_mbim_notify(struct mdm_mbim *m, uint8_t *out, uint32_t size)
             return indicate_of(m, ex_service, EX_SLOT, k, out);
     }
     if (m->rssi_threshold != 0xffffffffu && m->told.rssi != c->rssi &&
-        (m->told.rssi == 99 || c->rssi == 99 || (m->told.rssi > c->rssi ? m->told.rssi - c->rssi : c->rssi - m->told.rssi) >= step)) {
+        (m->told.rssi == 99 || c->rssi == 99 ||
+         (m->told.rssi > c->rssi ? m->told.rssi - c->rssi : c->rssi - m->told.rssi) >= step)) {
         m->told.rssi = c->rssi;
         if ((m->events & 1u << CID_SIGNAL) && (k = info_signal(m, b, room)))
             return build_indication(m, CID_SIGNAL, k, out);

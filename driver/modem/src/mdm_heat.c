@@ -22,7 +22,8 @@ static bool name_good(const uint8_t *c, uint32_t n)
     if (!n || n >= MDM_HEAT_NAME)
         return false;
     for (uint32_t i = 0; i < n; i++)
-        if (!((c[i] >= 'a' && c[i] <= 'z') || (c[i] >= 'A' && c[i] <= 'Z') || (c[i] >= '0' && c[i] <= '9') || c[i] == '_'))
+        if (!((c[i] >= 'a' && c[i] <= 'z') || (c[i] >= 'A' && c[i] <= 'Z') || (c[i] >= '0' && c[i] <= '9') ||
+              c[i] == '_'))
             return false;
     return true;
 }
@@ -59,7 +60,8 @@ void mdm_heat_list(struct mdm_heat *h, const uint8_t *b, uint32_t n)
 
 uint32_t mdm_heat_ask(uint8_t *t, const char *name)
 {
-    static const uint8_t rest[] = {0x02, 1, 0, 1, 0x12, 4, 0, 0, 0, 0, 0}; /* the current one; sequence number 0, as Linux sends it */
+    static const uint8_t rest[] = {0x02, 1, 0, 1, 0x12, 4,
+                                   0,    0, 0, 0, 0}; /* the current one; sequence number 0, as Linux sends it */
     uint32_t n = 0;
     while (n < MDM_HEAT_NAME && name[n])
         n++;

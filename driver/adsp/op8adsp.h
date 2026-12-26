@@ -5,8 +5,8 @@
 
 #include <ntddk.h>
 
-#define ADSP_MEM_SIZE   0x02500000ULL
-#define SMMU_PHYS       0x15000000ULL
+#define ADSP_MEM_SIZE 0x02500000ULL
+#define SMMU_PHYS     0x15000000ULL
 
 extern PUNICODE_STRING ServiceKey;
 extern volatile LONG Stop;
@@ -24,5 +24,10 @@ VOID Sleep(ULONG us);
 ULONG ReadReg(volatile UCHAR *base, ULONG off);
 VOID WriteReg(volatile UCHAR *base, ULONG off, ULONG v);
 volatile UCHAR *MapRegisters(ULONGLONG phys, SIZE_T bytes);
-typedef struct { PUCHAR data; ULONG size; } BLOB;
+
+typedef struct {
+    PUCHAR data;
+    ULONG size;
+} BLOB;
+
 BOOLEAN ReadAll(PCWSTR path, BLOB *b);

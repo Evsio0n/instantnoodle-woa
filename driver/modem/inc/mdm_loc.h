@@ -9,28 +9,49 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define MDM_SKY 64u
+#define MDM_SKY        64u
 #define MDM_LOC_REPORT 0x0024u
 #define MDM_LOC_SKY    0x0025u
 
-enum { MDM_FIX_LATITUDE, MDM_FIX_LONGITUDE, MDM_FIX_ERROR, MDM_FIX_ERROR_MINOR, MDM_FIX_ERROR_MAJOR, MDM_FIX_ERROR_ANGLE,
-       MDM_FIX_SPEED, MDM_FIX_SPEED_ERROR, MDM_FIX_ELLIPSOID, MDM_FIX_ALTITUDE, MDM_FIX_ALTITUDE_ERROR, MDM_FIX_HEADING,
-       MDM_FIX_HEADING_ERROR, MDM_FIX_PDOP, MDM_FIX_HDOP, MDM_FIX_VDOP, MDM_FIX_NUMBERS };
+enum {
+    MDM_FIX_LATITUDE,
+    MDM_FIX_LONGITUDE,
+    MDM_FIX_ERROR,
+    MDM_FIX_ERROR_MINOR,
+    MDM_FIX_ERROR_MAJOR,
+    MDM_FIX_ERROR_ANGLE,
+    MDM_FIX_SPEED,
+    MDM_FIX_SPEED_ERROR,
+    MDM_FIX_ELLIPSOID,
+    MDM_FIX_ALTITUDE,
+    MDM_FIX_ALTITUDE_ERROR,
+    MDM_FIX_HEADING,
+    MDM_FIX_HEADING_ERROR,
+    MDM_FIX_PDOP,
+    MDM_FIX_HDOP,
+    MDM_FIX_VDOP,
+    MDM_FIX_NUMBERS
+};
 
 struct mdm_sky {
-    uint32_t n, signals;    /* satellites kept, and of them with a signal */
-    uint32_t best;          /* the strongest, in tenths of a dB-Hz */
-    struct { uint16_t id; bool used; uint64_t elevation, azimuth, signal; } sat[MDM_SKY]; /* doubles */
+    uint32_t n, signals; /* satellites kept, and of them with a signal */
+    uint32_t best;       /* the strongest, in tenths of a dB-Hz */
+
+    struct {
+        uint16_t id;
+        bool used;
+        uint64_t elevation, azimuth, signal;
+    } sat[MDM_SKY]; /* doubles */
 };
 
 struct mdm_fix {
-    uint32_t serial;        /* counts the reports with a place */
-    uint32_t status;        /* 0 a fix, 1 on its way to one, else the receiver's reason for none */
-    uint32_t has;           /* bit n: number[n] is there */
-    uint64_t number[MDM_FIX_NUMBERS]; /* doubles: degrees, metres, metres per second */
+    uint32_t serial;                          /* counts the reports with a place */
+    uint32_t status;                          /* 0 a fix, 1 on its way to one, else the receiver's reason for none */
+    uint32_t has;                             /* bit n: number[n] is there */
+    uint64_t number[MDM_FIX_NUMBERS];         /* doubles: degrees, metres, metres per second */
     uint32_t confidence, altitude_confidence; /* percent, 0 not said */
-    uint32_t used;          /* satellites in it */
-    uint64_t utc_ms;        /* since 1970, 0 not said */
+    uint32_t used;                            /* satellites in it */
+    uint64_t utc_ms;                          /* since 1970, 0 not said */
     struct mdm_sky sky;
 };
 

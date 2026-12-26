@@ -5,26 +5,27 @@
 
 #include <ntddk.h>
 
-#define OP8_WD_PHYS         0x17C10000ULL
-#define OP8_WD_OWNER        1u      /* armed here, disable on exit */
-#define OP8_WD_JOINED       2u      /* already enabled, leave the configuration alone */
+#define OP8_WD_PHYS   0x17C10000ULL
+#define OP8_WD_OWNER  1u /* armed here, disable on exit */
+#define OP8_WD_JOINED 2u /* already enabled, leave the configuration alone */
 
 typedef struct _OP8_WD OP8_WD;
+
 struct _OP8_WD {
     /* filled in by the driver before Op8WdStart */
-    PDRIVER_OBJECT Driver;                          /* for the liveness work item (IoInitializeWorkItem) */
-    PCWSTR LogPath;                                 /* beat log, e.g. L"\\??\\C:\\op8\\op8adsp-wd.log" */
-    ULONG Tag;                                      /* pool tag of the work item */
-    ULONG (*Ms)(VOID);                              /* monotonic milliseconds */
-    VOID (*Say)(PCSTR fmt, ...);                    /* the driver's log */
-    VOID (*Put)(PCWSTR name, ULONG v);              /* driver-specific status writer, or NULL */
-    VOID (*Beat)(OP8_WD *wd, PCHAR text, size_t cb);   /* format driver status for each beat */
-    ULONG (*Sgfsr)(VOID);                           /* sGFSR for WdSgfsr (NULL: 0) */
-    volatile LONG *Stop;                            /* nonzero requests thread exit */
-    ULONG *Stage, *Err;                             /* the driver's stage / error words for the beat line */
+    PDRIVER_OBJECT Driver;                           /* for the liveness work item (IoInitializeWorkItem) */
+    PCWSTR LogPath;                                  /* beat log, e.g. L"\\??\\C:\\op8\\op8adsp-wd.log" */
+    ULONG Tag;                                       /* pool tag of the work item */
+    ULONG (*Ms)(VOID);                               /* monotonic milliseconds */
+    VOID (*Say)(PCSTR fmt, ...);                     /* the driver's log */
+    VOID (*Put)(PCWSTR name, ULONG v);               /* driver-specific status writer, or NULL */
+    VOID (*Beat)(OP8_WD *wd, PCHAR text, size_t cb); /* format driver status for each beat */
+    ULONG (*Sgfsr)(VOID);                            /* sGFSR for WdSgfsr (NULL: 0) */
+    volatile LONG *Stop;                             /* nonzero requests thread exit */
+    ULONG *Stage, *Err;                              /* the driver's stage / error words for the beat line */
     /* state (Op8WdStart / Op8WdLoop) */
     volatile UCHAR *Wdt;
-    ULONG Owner;                                    /* OP8_WD_OWNER or OP8_WD_JOINED once started, else 0 */
+    ULONG Owner; /* OP8_WD_OWNER or OP8_WD_JOINED once started, else 0 */
     HANDLE Thread, Log;
     KEVENT Quit;
     PIO_WORKITEM Item;

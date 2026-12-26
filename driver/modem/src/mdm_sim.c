@@ -42,7 +42,11 @@ int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n)
             /* the chosen slot first, then the primary subscription, then the secondary, then ready, then waiting for a PIN or
                PUK, then USIM before SIM */
             rank = (want == slot + 1 ? 64u : 0u) + (s->gw_index == (slot << 8 | app) ? 32u : 0u) +
-                   (s->second_index == (slot << 8 | app) ? 16u : 0u) + (state == 7 ? 8u : state == 2 || state == 3 ? 4u : 0u) + type;
+                   (s->second_index == (slot << 8 | app) ? 16u : 0u) +
+                   (state == 7                 ? 8u
+                    : state == 2 || state == 3 ? 4u
+                                               : 0u) +
+                   type;
             if (slot < 2 && card == 1 && (type == 1 || type == 2) && rank > slot_best) {
                 struct mdm_sim_app *a = &s->of[slot];
                 slot_best = rank;
@@ -74,7 +78,10 @@ int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n)
 
 uint32_t mdm_sim_slot(uint32_t index) { return index == 0xffff ? 0 : (index >> 8) + 1; }
 
-static bool app_is_usable(const struct mdm_sim_app *a) { return a->type == 2 && a->aid_len >= 5 && (a->state == 1 || a->state == 7); }
+static bool app_is_usable(const struct mdm_sim_app *a)
+{
+    return a->type == 2 && a->aid_len >= 5 && (a->state == 1 || a->state == 7);
+}
 
 uint32_t mdm_sim_next(const struct mdm_sim *s, bool one, uint32_t *slot, uint8_t *out, uint32_t size, uint32_t *n)
 {

@@ -9,7 +9,26 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum dp_block { DP_GCC, DP_DISPCC, DP_AHB, DP_AUX, DP_PHY, DP_PLL, DP_COM, DP_USB, DP_REFGEN, DP_LINK, DP_TX0, DP_TX1, DP_P0, DP_INTF, DP_MDP, DP_PANEL, DP_CTL, DP_BLOCKS };
+enum dp_block {
+    DP_GCC,
+    DP_DISPCC,
+    DP_AHB,
+    DP_AUX,
+    DP_PHY,
+    DP_PLL,
+    DP_COM,
+    DP_USB,
+    DP_REFGEN,
+    DP_LINK,
+    DP_TX0,
+    DP_TX1,
+    DP_P0,
+    DP_INTF,
+    DP_MDP,
+    DP_PANEL,
+    DP_CTL,
+    DP_BLOCKS
+};
 
 struct dp_io {
     uint32_t (*rd)(void *ctx, enum dp_block block, uint32_t offset);
@@ -19,7 +38,10 @@ struct dp_io {
 };
 
 /* ---- dp_phy.c ---- */
-struct dp_phy_kept { uint32_t mode, reset, typec, usb, refgen; bool valid; }; /* as found, for dp_phy_to_usb */
+struct dp_phy_kept {
+    uint32_t mode, reset, typec, usb, refgen;
+    bool valid;
+}; /* as found, for dp_phy_to_usb */
 
 /* 0: every clock and power domain the PHY, the DP block and the USB controller need is on; else a bit for each that is not.
    Nothing of them may be touched before (a register without its clock stops the phone). */
@@ -34,10 +56,16 @@ uint32_t dp_link_now(const struct dp_io *io);
    (kernel: config_dto). With the ack left on, every other frame is black.
    Pixel clock not running: nothing is touched. true: something had to be changed. */
 bool dp_match_output(const struct dp_io *io);
+
 /* The phone's panel keeps its own tear check while an external display runs (dp_panel.c). keep: false when the values read
    are not a panel's own. restore: how many had been changed. */
 enum { DP_PANEL_WORDS = 6 };
-struct dp_panel_kept { uint32_t word[DP_PANEL_WORDS]; bool valid; };
+
+struct dp_panel_kept {
+    uint32_t word[DP_PANEL_WORDS];
+    bool valid;
+};
+
 bool dp_panel_keep(const struct dp_io *io, struct dp_panel_kept *kept);
 uint32_t dp_panel_restore(const struct dp_io *io, const struct dp_panel_kept *kept);
 /* Back to USB3 mode. The USB3 half of the PHY needs its start-up table again before SuperSpeed works (not done here). */
@@ -53,7 +81,8 @@ uint32_t dp_aux_hold(const struct dp_io *io);
 void dp_aux_release(const struct dp_io *io, uint32_t held);
 /* up to 16 bytes of the display's DPCD */
 enum dp_aux_result dp_dpcd_read(const struct dp_io *io, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw);
-enum dp_aux_result dp_dpcd_write(const struct dp_io *io, uint32_t address, const uint8_t *data, uint32_t n, uint32_t *raw);
+enum dp_aux_result dp_dpcd_write(const struct dp_io *io, uint32_t address, const uint8_t *data, uint32_t n,
+                                 uint32_t *raw);
 /* one 128-byte block of the EDID (0 or 1) */
 enum dp_aux_result dp_edid_read(const struct dp_io *io, uint32_t block, uint8_t data[128], uint32_t *raw);
 /* header (block 0) and checksum right */

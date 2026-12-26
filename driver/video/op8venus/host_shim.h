@@ -21,7 +21,16 @@ typedef void *PVOID;
 typedef void *PMDL;
 typedef uintptr_t ULONG_PTR;
 typedef size_t SIZE_T;
-typedef union { struct { uint32_t LowPart; int32_t HighPart; } u; LONGLONG QuadPart; } LARGE_INTEGER;
+
+typedef union {
+    struct {
+        uint32_t LowPart;
+        int32_t HighPart;
+    } u;
+
+    LONGLONG QuadPart;
+} LARGE_INTEGER;
+
 typedef struct {
     USHORT Size, Version;
     PVOID Context;
@@ -29,16 +38,16 @@ typedef struct {
     void (*InterfaceDereference)(PVOID);
 } INTERFACE;
 
-#define TRUE 1
-#define FALSE 0
-#define KernelMode 0
-#define STATUS_SUCCESS ((NTSTATUS)0)
-#define STATUS_UNSUCCESSFUL ((NTSTATUS)0xC0000001u)
-#define STATUS_DATA_ERROR ((NTSTATUS)0xC000003Eu)
+#define TRUE                    1
+#define FALSE                   0
+#define KernelMode              0
+#define STATUS_SUCCESS          ((NTSTATUS)0)
+#define STATUS_UNSUCCESSFUL     ((NTSTATUS)0xC0000001u)
+#define STATUS_DATA_ERROR       ((NTSTATUS)0xC000003Eu)
 #define STATUS_NO_DATA_DETECTED ((NTSTATUS)0x80000022u)
-#define C_ASSERT(e) _Static_assert(e, #e)
-#define RtlZeroMemory(d, n) memset((void *)(d), 0, (n))
-#define RtlCopyMemory(d, s, n) memcpy((d), (s), (n))
+#define C_ASSERT(e)             _Static_assert(e, #e)
+#define RtlZeroMemory(d, n)     memset((void *)(d), 0, (n))
+#define RtlCopyMemory(d, s, n)  memcpy((d), (s), (n))
 
 ULONG64 KeQueryInterruptTimePrecise(ULONG64 *qpc);
 NTSTATUS KeDelayExecutionThread(int mode, BOOLEAN alertable, LARGE_INTEGER *delay);

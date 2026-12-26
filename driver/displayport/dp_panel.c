@@ -4,7 +4,16 @@
    with a 4K display, 2160 lines at 60 Hz in place of 2400 at 90. The panel then shows dark bands. */
 #include "dp_hw.h"
 
-enum { TE_ON = 0x284, TE_COUNT = 0x288, TE_HEIGHT = 0x28c, TE_FIRST = 0x294, TE_WINDOW = 0x29c, TE_START = 0x2a0, TE_READ = 0x2a8 };
+enum {
+    TE_ON = 0x284,
+    TE_COUNT = 0x288,
+    TE_HEIGHT = 0x28c,
+    TE_FIRST = 0x294,
+    TE_WINDOW = 0x29c,
+    TE_START = 0x2a0,
+    TE_READ = 0x2a8
+};
+
 static const uint16_t order[DP_PANEL_WORDS] = {TE_HEIGHT, TE_FIRST, TE_READ, TE_START, TE_WINDOW, TE_COUNT};
 
 /* registers of the display processor answer only with its domain, bus clock and core clock on */

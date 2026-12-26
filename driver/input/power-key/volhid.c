@@ -11,7 +11,10 @@ static const UCHAR Descriptor[] = {
     0x09, 0xe9, 0x09, 0xea, 0x81, 0x02,             /* Volume Increment, Volume Decrement: 1 while held */
     0x95, 0x06, 0x81, 0x03, 0xc0};                  /* six bits of padding */
 
-typedef struct { VOLUME *volume; } TIMER_CONTEXT;
+typedef struct {
+    VOLUME *volume;
+} TIMER_CONTEXT;
+
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(TIMER_CONTEXT, TimerContext);
 
 static BOOLEAN ReportKeys(VOLUME *v, UCHAR held)
@@ -26,6 +29,7 @@ static BOOLEAN ReportKeys(VOLUME *v, UCHAR held)
     v->told = held;
     return TRUE;
 }
+
 static VOID KeepAwake(VOLUME *v, BOOLEAN on)
 {
     if (on && !v->awake)
@@ -35,7 +39,9 @@ static VOID KeepAwake(VOLUME *v, BOOLEAN on)
         WdfDeviceResumeIdle(v->device);
     }
 }
+
 static EVT_WDF_TIMER PollKeys;
+
 static VOID PollKeys(WDFTIMER timer)
 {
     VOLUME *v = TimerContext(timer)->volume;
@@ -65,17 +71,20 @@ VOID VolumeCreate(VOLUME *v, WDFDEVICE device)
     VHF_CONFIG_INIT(&hc, WdfDeviceWdmGetDeviceObject(device), sizeof(Descriptor), (PUCHAR)Descriptor);
     v->status = VhfCreate(&hc, &v->hid);
 }
+
 VOID VolumeMap(VOLUME *v)
 {
     if (v->hid)
         v->status = VolumeBusOpen(&v->bus);
 }
+
 VOID VolumeUnmap(VOLUME *v)
 {
     if (v->timer)
         WdfTimerStop(v->timer, TRUE);
     VolumeBusClose(&v->bus);
 }
+
 VOID VolumeStart(VOLUME *v)
 {
     NTSTATUS status = v->hid ? VhfStart(v->hid) : v->status;
@@ -83,6 +92,7 @@ VOID VolumeStart(VOLUME *v)
     if (!v->ready)
         v->status = status;
 }
+
 VOID VolumeSuspend(VOLUME *v)
 {
     if (v->timer)
@@ -90,12 +100,15 @@ VOID VolumeSuspend(VOLUME *v)
     ReportKeys(v, 0);
     KeepAwake(v, FALSE);
 }
+
 VOID VolumeArm(VOLUME *v)
 {
     if (v->bus.page[0] && !VolumeBusArm(&v->bus))
         v->status = STATUS_IO_DEVICE_ERROR;
 }
+
 VOID VolumeDisarm(VOLUME *v) { VolumeBusDisarm(&v->bus); }
+
 BOOLEAN VolumeInterrupt(VOLUME *v)
 {
     if (!VolumeBusInterrupt(&v->bus))
@@ -103,6 +116,7 @@ BOOLEAN VolumeInterrupt(VOLUME *v)
     WdfTimerStart(v->timer, WDF_REL_TIMEOUT_IN_MS(SETTLE_MS));
     return TRUE;
 }
+
 VOID VolumeDelete(VOLUME *v)
 {
     if (v->hid) {

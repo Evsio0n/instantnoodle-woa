@@ -4,18 +4,24 @@
 #pragma once
 #include <ntddk.h>
 
-#define SLPI_MEM        0x90600000ULL
-#define SLPI_MEM_SIZE   0x01500000ULL
-#define SMEM_SIZE       0x00200000u
-#define SMMU_PHYS       0x15000000ULL
-#define PAS_SLPI        12
-#define IPCC_SLPI       4u
-#define SIG_GLINK       0u
-#define QHE2_EL2        0x8u      /* QHE2 +32 = CurrentEL as read by the firmware: 0x8 EL2, 0x4 EL1 (Qhe2.c) */
-#define SDSP_SID        0x541u
+#define SLPI_MEM      0x90600000ULL
+#define SLPI_MEM_SIZE 0x01500000ULL
+#define SMEM_SIZE     0x00200000u
+#define SMMU_PHYS     0x15000000ULL
+#define PAS_SLPI      12
+#define IPCC_SLPI     4u
+#define SIG_GLINK     0u
+#define QHE2_EL2      0x8u /* QHE2 +32 = CurrentEL as read by the firmware: 0x8 EL2, 0x4 EL1 (Qhe2.c) */
+#define SDSP_SID      0x541u
 
-typedef struct { UINT64 a0, a1, a2, a3; } SCM_RES;
-typedef struct { PUCHAR data; ULONG size; } BLOB;
+typedef struct {
+    UINT64 a0, a1, a2, a3;
+} SCM_RES;
+
+typedef struct {
+    PUCHAR data;
+    ULONG size;
+} BLOB;
 
 extern BLOB Mdt;
 extern ULONG El2Path;

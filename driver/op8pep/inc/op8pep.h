@@ -99,8 +99,8 @@ typedef struct _OP8PEP_FEATURES {
     ULONG EvaluateStnd;  /* 1 = read PEP0.STND and its methods; owning devices needs it */
     ULONG GmuPrepare;    /* 1 = may switch the GMU clock on for GPU0, 0 = only record its state */
     ULONG RotPrepare;    /* 1 = may switch the rotator clocks on for GPU0, 0 = only record their state */
-    ULONG DpClocks;      /* 1 = sets the DisplayPort link and pixel clocks as qcdx asks, 0 = only records the requests */
-    ULONG RpmhVote;      /* 1 = hold the MMCX rail with a vote of our own */
+    ULONG DpClocks; /* 1 = sets the DisplayPort link and pixel clocks as qcdx asks, 0 = only records the requests */
+    ULONG RpmhVote; /* 1 = hold the MMCX rail with a vote of our own */
 } OP8PEP_FEATURES;
 
 extern OP8PEP_FEATURES g_Op8Features;

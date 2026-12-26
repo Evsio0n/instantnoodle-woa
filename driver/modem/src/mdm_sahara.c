@@ -6,23 +6,46 @@
 #include "mdm.h"
 
 enum {
-    SAHARA_HELLO = 1, SAHARA_HELLO_RESP, SAHARA_READ_DATA, SAHARA_END_IMAGE_TX, SAHARA_DONE, SAHARA_DONE_RESP, SAHARA_RESET,
-    SAHARA_RESET_RESP, SAHARA_MEM_DEBUG, SAHARA_MEM_READ, SAHARA_CMD_READY, SAHARA_CMD_SWITCH_MODE, SAHARA_CMD_EXEC,
-    SAHARA_CMD_EXEC_RESP, SAHARA_CMD_EXEC_DATA, SAHARA_64BIT_MEM_DEBUG, SAHARA_64BIT_MEM_READ, SAHARA_READ_DATA64
+    SAHARA_HELLO = 1,
+    SAHARA_HELLO_RESP,
+    SAHARA_READ_DATA,
+    SAHARA_END_IMAGE_TX,
+    SAHARA_DONE,
+    SAHARA_DONE_RESP,
+    SAHARA_RESET,
+    SAHARA_RESET_RESP,
+    SAHARA_MEM_DEBUG,
+    SAHARA_MEM_READ,
+    SAHARA_CMD_READY,
+    SAHARA_CMD_SWITCH_MODE,
+    SAHARA_CMD_EXEC,
+    SAHARA_CMD_EXEC_RESP,
+    SAHARA_CMD_EXEC_DATA,
+    SAHARA_64BIT_MEM_DEBUG,
+    SAHARA_64BIT_MEM_READ,
+    SAHARA_READ_DATA64
 };
 
 #define SBL_UL 2
 #define EFS_UL 10
 
 /* image ids -> files of image/sdx55m/ */
-static const struct { uint32_t id; const char *file; } images[] = {
-    {21, "sbl1.mbn"}, {25, "tz.mbn"}, {23, "aop.mbn"}, {8, "qdsp6sw.mbn"}, {34, "mdmddr.mbn"},
-    {36, "multi_image_qti.mbn"}, {37, "multi_image.mbn"}, {38, "xbl_cfg.elf"}, {41, "devcfg.mbn"}, {33, "hyp.mbn"},
-    {40, "apdp.mbn"}, {42, "sec.elf"}, {29, "acdb.mbn"}, {6, "apps.mbn"},
+static const struct {
+    uint32_t id;
+    const char *file;
+} images[] = {
+    {21, "sbl1.mbn"},        {25, "tz.mbn"},      {23, "aop.mbn"},
+    {8, "qdsp6sw.mbn"},      {34, "mdmddr.mbn"},  {36, "multi_image_qti.mbn"},
+    {37, "multi_image.mbn"}, {38, "xbl_cfg.elf"}, {41, "devcfg.mbn"},
+    {33, "hyp.mbn"},         {40, "apdp.mbn"},    {42, "sec.elf"},
+    {29, "acdb.mbn"},        {6, "apps.mbn"},
 };
 
 /* the EFS images are the phone's own mdm1m9kefs partitions (image/sdx55m/efs*.bin are 512-byte stubs) */
-static int efs_part(uint32_t id) { return id == 16 ? MDM_PART_EFS1 : id == 17 ? MDM_PART_EFS2 : id == 20 ? MDM_PART_EFS3 : -1; }
+static int efs_part(uint32_t id)
+{
+    return id == 16 ? MDM_PART_EFS1 : id == 17 ? MDM_PART_EFS2 : id == 20 ? MDM_PART_EFS3 : -1;
+}
 
 static uint32_t get_word(const uint8_t *p, uint32_t i)
 {
@@ -73,8 +96,8 @@ static void read_data(struct mdm_sahara *s, uint32_t id, uint64_t offset, uint64
                 if (images[i].id == id)
                     name = images[i].file;
             if (!name) {
-                mdm_say(s->p, "sahara: the modem asks for image %u (%llu bytes from %llu), which this does not know", id,
-                        (unsigned long long)length, (unsigned long long)offset);
+                mdm_say(s->p, "sahara: the modem asks for image %u (%llu bytes from %llu), which this does not know",
+                        id, (unsigned long long)length, (unsigned long long)offset);
                 s->unknown_id = id;
                 s->done = true;
                 return;
@@ -92,8 +115,8 @@ static void read_data(struct mdm_sahara *s, uint32_t id, uint64_t offset, uint64
     /* SBL asks for qdsp6sw's 84 MB segment in one request, so the bound is the file, not a fixed size;
        up to 1 MB past the end is sent as zeros. */
     if (offset > size || length > size - offset + (1u << 20)) {
-        mdm_say(s->p, "sahara: image %u (%llu bytes): %llu from %llu is past its end, refused", id, (unsigned long long)size,
-                (unsigned long long)length, (unsigned long long)offset);
+        mdm_say(s->p, "sahara: image %u (%llu bytes): %llu from %llu is past its end, refused", id,
+                (unsigned long long)size, (unsigned long long)length, (unsigned long long)offset);
         s->done = true;
         return;
     }
@@ -149,7 +172,8 @@ void mdm_sahara_packet(struct mdm_sahara *s, const uint8_t *p, uint32_t length)
         break;
     case SAHARA_READ_DATA64:
         if (length >= 32)
-            read_data(s, get_word(p, 2), (uint64_t)get_word(p, 5) << 32 | get_word(p, 4), (uint64_t)get_word(p, 7) << 32 | get_word(p, 6));
+            read_data(s, get_word(p, 2), (uint64_t)get_word(p, 5) << 32 | get_word(p, 4),
+                      (uint64_t)get_word(p, 7) << 32 | get_word(p, 6));
         break;
     case SAHARA_END_IMAGE_TX:
         if (length < 16)
@@ -198,10 +222,14 @@ static void efs_read(struct mdm_sahara *s, uint64_t address, uint32_t length)
 {
     uint32_t w[6];
     if (s->efs.is64) {
-        w[0] = (uint32_t)address; w[1] = (uint32_t)(address >> 32); w[2] = length; w[3] = 0;
+        w[0] = (uint32_t)address;
+        w[1] = (uint32_t)(address >> 32);
+        w[2] = length;
+        w[3] = 0;
         send_words(s, EFS_UL, SAHARA_64BIT_MEM_READ, w, 4);
     } else {
-        w[0] = (uint32_t)address; w[1] = length;
+        w[0] = (uint32_t)address;
+        w[1] = length;
         send_words(s, EFS_UL, SAHARA_MEM_READ, w, 2);
     }
 }

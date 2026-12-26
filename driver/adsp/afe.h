@@ -5,13 +5,13 @@
 
 #include <ntddk.h>
 
-#define APR_SVC_AFE                       4
-#define AFE_PORT_CMD_DEVICE_START         0x000100E5u
-#define AFE_PORT_CMD_DEVICE_STOP          0x000100E6u
-#define AFE_MODULE_AUDIO_DEV_INTERFACE    0x0001020Cu
-#define AFE_MODULE_CLOCK_SET              0x0001028Fu
-#define AFE_PARAM_ID_CLOCK_SET            0x00010290u
-#define PORT_TERT_MI2S_RX                 0x1004u
+#define APR_SVC_AFE                    4
+#define AFE_PORT_CMD_DEVICE_START      0x000100E5u
+#define AFE_PORT_CMD_DEVICE_STOP       0x000100E6u
+#define AFE_MODULE_AUDIO_DEV_INTERFACE 0x0001020Cu
+#define AFE_MODULE_CLOCK_SET           0x0001028Fu
+#define AFE_PARAM_ID_CLOCK_SET         0x00010290u
+#define PORT_TERT_MI2S_RX              0x1004u
 
 extern BOOLEAN PortOn;
 BOOLEAN AfeServiceParam(ULONG module, ULONG param, const VOID *data, USHORT size, ULONG *status);

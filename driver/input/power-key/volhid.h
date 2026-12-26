@@ -11,9 +11,9 @@ typedef struct {
     WDFDEVICE device;
     WDFTIMER timer;
     VHFHANDLE hid;
-    BOOLEAN ready;   /* the HID device is started */
-    BOOLEAN awake;   /* the device is kept in D0 while a key is held */
-    UCHAR told;      /* the keys Windows was last told are held */
+    BOOLEAN ready; /* the HID device is started */
+    BOOLEAN awake; /* the device is kept in D0 while a key is held */
+    UCHAR told;    /* the keys Windows was last told are held */
     LONG presses;
     NTSTATUS status;
 } VOLUME;

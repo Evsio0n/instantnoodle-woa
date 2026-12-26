@@ -5,12 +5,12 @@
 
 #include <ntddk.h>
 
-#define SMEM_SIZE       0x00200000u
-#define HOST_ADSP       2
-#define SMP2P_THEIRS    443
-#define CRASH_ITEM      423
-#define IPCC_LPASS      3u
-#define SIG_SMP2P       2u
+#define SMEM_SIZE    0x00200000u
+#define HOST_ADSP    2
+#define SMP2P_THEIRS 443
+#define CRASH_ITEM   423
+#define IPCC_LPASS   3u
+#define SIG_SMP2P    2u
 
 extern volatile UCHAR *Smem, *Mutex, *Ipcc;
 extern ULONG Part, PartSize, Theirs;

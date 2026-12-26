@@ -16,9 +16,12 @@
 #define OP8_VOICE_BYTES    1024u
 
 enum {
-    OP8_VOICE_TO_MODEM = 1, /* DSP's driver -> modem's: a message of the DSP's (OP8_VOICE_MESSAGE); Taken set by the modem's */
-    OP8_VOICE_TO_DSP = 2,   /* modem's driver -> DSP's: a message for the DSP (OP8_VOICE_MESSAGE); Taken set by the DSP's */
-    OP8_VOICE_MODEM = 3     /* modem's driver -> DSP's: OP8_VOICE_STATE, the first half filled; the DSP's fills the second */
+    OP8_VOICE_TO_MODEM =
+        1, /* DSP's driver -> modem's: a message of the DSP's (OP8_VOICE_MESSAGE); Taken set by the modem's */
+    OP8_VOICE_TO_DSP =
+        2, /* modem's driver -> DSP's: a message for the DSP (OP8_VOICE_MESSAGE); Taken set by the DSP's */
+    OP8_VOICE_MODEM =
+        3 /* modem's driver -> DSP's: OP8_VOICE_STATE, the first half filled; the DSP's fills the second */
 };
 
 typedef struct {

@@ -8,6 +8,6 @@ typedef uint16_t USHORT;
 typedef uint8_t UCHAR, BOOLEAN;
 #define VOID void
 typedef void *PVOID;
-#define TRUE 1
-#define FALSE 0
+#define TRUE                1
+#define FALSE               0
 #define RtlZeroMemory(p, n) memset((p), 0, (n))

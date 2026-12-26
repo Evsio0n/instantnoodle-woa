@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /* pmic.c -- SPMI arbiter v5, the application processor's channels. See op8dp.h. */
 #include "op8dp.h"
-#define SPMI_CORE   0x0c440000ULL
-#define SPMI_CNFG   0x0c40a000ULL
-#define SPMI_OBS    0x0e600000ULL
-#define SPMI_CHNLS  0x0c600000ULL
-#define TRIES       6u
+#define SPMI_CORE  0x0c440000ULL
+#define SPMI_CNFG  0x0c40a000ULL
+#define SPMI_OBS   0x0e600000ULL
+#define SPMI_CHNLS 0x0c600000ULL
+#define TRIES      6u
 
-static struct { ULONGLONG pa; volatile UCHAR *va; } Pages[8];
+static struct {
+    ULONGLONG pa;
+    volatile UCHAR *va;
+} Pages[8];
 
 static volatile UCHAR *MapSpmiPage(ULONGLONG pa)
 {
@@ -22,6 +25,7 @@ static volatile UCHAR *MapSpmiPage(ULONGLONG pa)
     }
     return NULL;
 }
+
 VOID SpmiUnmap(VOID)
 {
     ULONG k;
@@ -50,6 +54,7 @@ LONG SpmiChannel(ULONG peripheral, BOOLEAN writable)
         MmUnmapIoSpace((PVOID)cnfg, 0x1000);
     return channel;
 }
+
 static BOOLEAN WaitForTransfer(volatile UCHAR *c)
 {
     ULONG k, st;
@@ -61,6 +66,7 @@ static BOOLEAN WaitForTransfer(volatile UCHAR *c)
     }
     return FALSE;
 }
+
 BOOLEAN SpmiReadOnce(LONG channel, UCHAR reg, UCHAR *value)
 {
     ULONGLONG a = SPMI_OBS + 0x80ULL * (ULONG)channel;
@@ -74,6 +80,7 @@ BOOLEAN SpmiReadOnce(LONG channel, UCHAR reg, UCHAR *value)
     *value = (UCHAR)ReadReg(page, 0x18);
     return TRUE;
 }
+
 BOOLEAN SpmiRead(LONG channel, UCHAR reg, UCHAR *value)
 {
     ULONG k;
@@ -90,7 +97,12 @@ BOOLEAN SpmiRead(LONG channel, UCHAR reg, UCHAR *value)
     }
     return FALSE;
 }
-volatile UCHAR *SpmiWritePage(LONG channel) { return channel < 0 ? NULL : MapSpmiPage(SPMI_CHNLS + 0x10000ULL * (ULONG)channel); }
+
+volatile UCHAR *SpmiWritePage(LONG channel)
+{
+    return channel < 0 ? NULL : MapSpmiPage(SPMI_CHNLS + 0x10000ULL * (ULONG)channel);
+}
+
 BOOLEAN SpmiWrite(LONG channel, UCHAR reg, UCHAR value)
 {
     volatile UCHAR *w = SpmiWritePage(channel);

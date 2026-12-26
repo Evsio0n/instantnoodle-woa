@@ -86,7 +86,8 @@ int mdm_data_send(struct mdm_data *d, const uint8_t *p, uint32_t length)
 int mdm_rev_send(struct mdm_data *d, uint8_t mux, const uint8_t *p, uint32_t length)
 {
     uint8_t f[4 + 1500];
-    uint32_t n = mux >= MDM_REV_MUX && mux < MDM_REV_MUX + MDM_REV_LINKS ? mdm_qmap_frame(f, sizeof(f), mux, p, length) : 0;
+    uint32_t n =
+        mux >= MDM_REV_MUX && mux < MDM_REV_MUX + MDM_REV_LINKS ? mdm_qmap_frame(f, sizeof(f), mux, p, length) : 0;
     int e = n ? hk_mhi_send(d->mhi, MDM_DATA_UL, f, n) : EINVAL;
     memset(f, 0, sizeof(f)); /* (what the tunnel carries is not left on the stack) */
     if (e) {

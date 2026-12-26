@@ -19,33 +19,40 @@ float4 VS(uint id : SV_VertexID) : SV_Position {
 float4 PS() : SV_Target { return float4(1, 0, 0, 1); }
 )";
 
-static HRESULT compile(const char* entry, const char* target, ID3DBlob** code)
+static HRESULT compile(const char *entry, const char *target, ID3DBlob **code)
 {
     ComPtr<ID3DBlob> errors;
-    HRESULT hr = D3DCompile(shader, sizeof(shader) - 1, nullptr, nullptr, nullptr, entry,
-                            target, D3DCOMPILE_ENABLE_STRICTNESS, 0, code, &errors);
-    if (errors) fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
+    HRESULT hr = D3DCompile(shader, sizeof(shader) - 1, nullptr, nullptr, nullptr, entry, target,
+                            D3DCOMPILE_ENABLE_STRICTNESS, 0, code, &errors);
+    if (errors)
+        fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
     return hr;
 }
 
-#define CHECK(call) do { HRESULT hr_ = (call); if (FAILED(hr_)) { \
-    fprintf(stderr, "%s: HRESULT 0x%08lx\n", #call, static_cast<unsigned long>(hr_)); \
-    return 1; } } while (false)
+#define CHECK(call)                                                                           \
+    do {                                                                                      \
+        HRESULT hr_ = (call);                                                                 \
+        if (FAILED(hr_)) {                                                                    \
+            fprintf(stderr, "%s: HRESULT 0x%08lx\n", #call, static_cast<unsigned long>(hr_)); \
+            return 1;                                                                         \
+        }                                                                                     \
+    } while (false)
 
 int main()
 {
     ComPtr<IDXGIFactory1> factory;
     CHECK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
     ComPtr<IDXGIAdapter1> adapter;
-    for (UINT i = 0; ; ++i) {
+    for (UINT i = 0;; ++i) {
         ComPtr<IDXGIAdapter1> candidate;
         HRESULT hr = factory->EnumAdapters1(i, &candidate);
-        if (hr == DXGI_ERROR_NOT_FOUND) break;
+        if (hr == DXGI_ERROR_NOT_FOUND)
+            break;
         CHECK(hr);
         DXGI_ADAPTER_DESC1 info{};
         CHECK(candidate->GetDesc1(&info));
-        if (!(info.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && wcsstr(info.Description, L"Adreno")
-            && wcsstr(info.Description, L"650")) {
+        if (!(info.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && wcsstr(info.Description, L"Adreno") &&
+            wcsstr(info.Description, L"650")) {
             adapter = candidate;
             printf("Adapter: %ls (vendor %08x device %08x)\n", info.Description, info.VendorId, info.DeviceId);
             break;
@@ -59,8 +66,8 @@ int main()
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     D3D_FEATURE_LEVEL level{};
-    CHECK(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0,
-                            D3D11_SDK_VERSION, &dev, &level, &ctx));
+    CHECK(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev,
+                            &level, &ctx));
     ComPtr<ID3DBlob> vsCode, psCode;
     CHECK(compile("VS", "vs_4_0", &vsCode));
     CHECK(compile("PS", "ps_4_0", &psCode));
@@ -108,7 +115,7 @@ int main()
     const BYTE redBytes[] = {255, 0, 0, 255};
     const BYTE blueBytes[] = {0, 0, 255, 255};
     for (unsigned y = 0; y < size; ++y) {
-        const BYTE* row = static_cast<const BYTE*>(mapped.pData) + y * mapped.RowPitch;
+        const BYTE *row = static_cast<const BYTE *>(mapped.pData) + y * mapped.RowPitch;
         for (unsigned x = 0; x < size; ++x)
             errors += memcmp(row + x * 4, x < size / 2 ? redBytes : blueBytes, 4) != 0;
     }
