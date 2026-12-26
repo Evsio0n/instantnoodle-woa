@@ -1,6 +1,10 @@
-# op8pep：一加 8 的 PEP（平台电源扩展插件）
+# op8pep：平台电源扩展插件（PEP）
 
-op8pep 是一加 8 IN2010（SM8250 / Kona）的 Windows Power Engine Plug-in。它装在高通 PEP 驱动 qcpep 的位置上，是系统里唯一的 PEP。
+op8pep 是 IN2010 的 Windows Power Engine Plug-in。它装在高通 PEP 驱动 qcpep 的位置上，是系统里唯一的 PEP。
+
+- **状态**：日用系统在用，**功能不完整**，见[有什么，缺什么](#有什么缺什么)。本目录编出的文件还没有在手机上运行过，见[与手机上版本的关系](#与手机上版本的关系)。
+- **安装**：[op8pep.inf](op8pep.inf)，`ACPI\QCOM2519`，开机启动（0），要同时装上 op8gov。步骤见[安装与回退](#安装与回退)。
+- **构建**：`WDK=/path/to/Windows\ Kits/10 sh drivers/power/op8pep/build.sh`，见[构建](#构建)。
 
 **它是一支不完整的 PEP。** 它只管理 GPU、两个 SMMU 和 CPU 的性能请求。多数电源域和时钟由固件在开机时打开，之后一直开着；op8pep 不会在设备闲置时关掉它们，SoC 也还不能进入深度睡眠。它的作用是让 Windows 不依赖 qcpep 就能开机、使用 GPU、按 Windows 的要求调整 CPU 频率。
 

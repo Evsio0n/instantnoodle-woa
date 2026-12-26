@@ -1,6 +1,10 @@
-# op8gov
+# op8gov：CPU 调频与温度上限
 
-传统驱动，自动启动（Start 2）。只管 IN2010 的三组 CPU。Windows 通过 [op8pep](../op8pep/) 请求性能档位，op8gov 读取 TSENS、决定温度上限并写 EPSS 的 PERF_STATE。
+op8gov 管理 IN2010 的三组 CPU。Windows 通过 [op8pep](../op8pep/) 请求性能档位；op8gov 读取 TSENS、决定温度上限，并写 EPSS 的 `PERF_STATE`。
+
+- **状态**：日用系统在用。本目录编出的文件在手机上试过。
+- **安装**：传统服务，自动启动（2）。设置见下表，默认值就是日用值。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8gov`
 
 ## 日用设置
 

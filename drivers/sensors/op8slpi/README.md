@@ -1,6 +1,12 @@
-# op8slpi · OnePlus 8（IN2010）传感器 DSP
+# op8slpi：传感器 DSP
 
-op8slpi 负责冷启动 SLPI，向固件提供传感器 registry 文件，并把样本通过 `\Callback\Op8Sensors` 交给 [op8sens](../op8sens/)。驱动本身不枚举 HID 设备。卸载时停止工作线程和看门狗线程，保留 DSP、供电请求和映射。再次启动需要先重启手机。
+op8slpi 启动传感器 DSP（SLPI），向固件提供传感器 registry 文件，并把样本通过 `\Callback\Op8Sensors` 交给 [op8sens](../op8sens/)。
+
+- **状态**：日用系统在用。本目录编出的文件在手机上试过。
+- **安装**：传统服务，`Start=3`、`Mode=6`，由 [op8qrtr](../../platform/op8qrtr/) 加载。需要本机的 DSP 固件和 registry 文件包。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8slpi`
+
+它不枚举 HID 设备。卸载时停止工作线程和看门狗线程，保留 DSP、供电请求和映射；再次启动需要先重启手机。
 
 ## 启动条件
 

@@ -1,6 +1,12 @@
-# op8charge
+# op8charge：充电
 
-KMDF 驱动 `ACPI\OPN0B08` 只调用固件方法 `CCTL`，不直接访问 PMIC，也没有注册表设置。充电策略和保护由固件负责，仓库不包含该方法。缺少它时不轮询，CmBatt 可独立运行。
+op8charge 让固件管理充电：它只调用固件方法 `CCTL`，不直接访问 PMIC。充电策略和保护由固件负责，仓库不包含该方法。
+
+- **状态**：日用系统在用。本目录编出的文件在手机上试过。
+- **安装**：[op8charge.inf](op8charge.inf)，`ACPI\OPN0B08`，手动启动（3）。没有注册表设置。固件缺少 `CCTL` 时不轮询，Windows 的电池驱动 CmBatt 仍可独立运行。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8charge`
+
+## 调用与记录
 
 | CCTL 操作 | 时机 | 设备键下的 `ChargeRuntime` 记录 |
 | --- | --- | --- |

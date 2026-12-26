@@ -12,8 +12,8 @@
 | op8pep | [op8pep](power/op8pep/) | 自写的 PEP，装在高通 qcpep 的位置上，只覆盖一部分功能（自带 `build.sh`） | 待试，[说明](power/op8pep/README.md#与手机上版本的关系) |
 | op8gov | [op8gov](power/op8gov/) | CPU 调频与温度上限，唯一写 EPSS 的驱动 | 已试 |
 | op8pil | [op8pil](platform/op8pil/) | GPU zap 与视频固件的加载、TrustZone 验证；EL2 下启动视频核心 | 已试 |
-| op8venus | [video/op8venus](video/op8venus/) | Venus 硬件解码：H.264、HEVC、VP9 | 待试 |
-| op8dxv | [video/op8dxv](video/op8dxv/) | 把 D3D11 视频解码接到 op8venus 的用户态层 | 待试 |
+| op8venus | [op8venus](video/op8venus/) | Venus 硬件解码：H.264、HEVC、VP9 | 待试 |
+| op8dxv | [op8dxv](video/op8dxv/) | 把 D3D11 视频解码接到 op8venus 的用户态层 | 待试 |
 | op8qrtr | [op8qrtr](platform/op8qrtr/) | SLPI 与 ADSP 共用的 QRTR 服务目录，并依序启动两个 DSP | 已试 |
 | op8adsp | [op8adsp](audio/op8adsp/) | 音频 DSP：启动、播放、录音、功放、通话的声音 | 待试 |
 | op8audio | [op8audio](audio/op8audio/) | Windows 扬声器与麦克风端点 | 已试 |
@@ -28,9 +28,10 @@
 | op8dpport | [op8dpport](display/op8dpport/) | USB-C 的 DisplayPort 连接器 | 已试 |
 | op8dp | [op8dp](display/op8dp/) | USB-C 外接显示器：PD、DP Alt Mode、共用 PHY、AUX | 相同 |
 | op8mdm | [op8mdm](modem/op8mdm/) | SDX55 数据机：上网、双卡、短信、通话、Wi-Fi 通话、定位 | 待试，[说明](modem/op8mdm/README.md#构建与测试) |
-| op8pd | [op8pd](../experimental/op8pd/) | 较早的 USB PD 驱动，已由 op8dp 取代 | 不在日用，未试 |
 | op8wd | [op8wd](platform/op8wd/) | CPU 停转或中断风暴时主动蓝屏 | 已试 |
-| Op8SmmuTrace、Op8PepPass | [op8peppass](platform/op8peppass/) | 两支过滤驱动 | Op8SmmuTrace 相同，Op8PepPass 已试 |
+| Op8SmmuTrace | [op8smmutrace](platform/op8smmutrace/) | 记录 GPU SMMU 的启动与电源切换 | 相同 |
+| Op8PepPass | [op8peppass](platform/op8peppass/) | GPU0 的过滤驱动 | 已试 |
+| boardkeys | [boardkeys](input/boardkeys/) | Windows 服务，触发 ACPI 的电源键事件（不在 `build.py` 里） | 未比对 |
 
 ## 修正的旧问题
 
@@ -53,9 +54,10 @@
 
 通话、短信与 Wi-Fi 通话用的普通程序在 [apps](../apps/README.md)。
 
-日用系统另外使用高通的驱动。对 D3D11、D3D12 用户态驱动和 SMMU 驱动的修改见 [graphics](display/qcdx/port.md#日用系统的修改)；本仓库不含任何高通文件。
+日用系统另外使用高通的驱动。对 D3D11、D3D12 用户态驱动和 SMMU 驱动的修改见 [qcdx](display/qcdx/port.md#日用系统的修改)；本仓库不含任何高通文件。
 
-下面这些目录不在日用路径上，保留作参考：
+下面这些驱动在 `experimental/`，不在日用路径上，保留作参考：
+- [op8pd](../experimental/op8pd/)：早期的 USB PD 驱动，已由 op8dp 取代，未试；
 - [op8haptic](../experimental/op8haptic/)：振动。日用版把这台手机的校准值写在代码里，所以这里保留从注册表读取校准值的版本；
 - [op8amp](../experimental/op8amp/)：功放诊断；
 - [op8audiodma](../experimental/op8audiodma/)：由 Windows 管理音频 DMA 的方案，尚未上机。
@@ -127,5 +129,5 @@ experimental/          不在日用系统上的驱动
 ## 许可
 
 - 默认 [MIT](../LICENSE)，以每个文件的 SPDX 行为准。
-- [adsp](audio/op8adsp/NOTICE.md)、[slpi](sensors/op8slpi/NOTICE.md)、[modem](modem/op8mdm/NOTICE.md) 的一部分与 `common/qrtr_wire.h` 移植自 instantnoodle-xnu，为 APSL-2.0。
-- [video/op8venus](video/op8venus/NOTICE.md) 的缓冲计算和封包格式来自 Linux 的 venus 驱动，为 GPL-2.0-only；接口头文件 `common/venus_ioctl.h` 与 op8dxv 是 MIT。
+- [op8adsp](audio/op8adsp/NOTICE.md)、[op8slpi](sensors/op8slpi/NOTICE.md)、[op8mdm](modem/op8mdm/NOTICE.md) 的一部分与 `common/qrtr_wire.h` 移植自 instantnoodle-xnu，为 APSL-2.0。
+- [op8venus](video/op8venus/NOTICE.md) 的缓冲计算和封包格式来自 Linux 的 venus 驱动，为 GPL-2.0-only；接口头文件 `common/venus_ioctl.h` 与 op8dxv 是 MIT。

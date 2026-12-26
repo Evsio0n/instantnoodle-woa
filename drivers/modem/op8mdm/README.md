@@ -1,6 +1,10 @@
-# op8mdm：一加 8 的蜂窝数据机（Snapdragon X55）
+# op8mdm：蜂窝数据机（Snapdragon X55）
 
 op8mdm 启动外置的 SDX55 数据机，并把它变成 Windows 自己的蜂窝接口。上网、信号、短信都由 Windows 的“设置”和系统服务处理；打电话和 Wi-Fi 通话各有一个配套程序，见 [apps](../../../apps/README.md)。
+
+- **状态**：日用系统在用，**不支持紧急呼叫**。本目录编出的文件还没有在手机上运行过，见[构建与测试](#构建与测试)。
+- **安装**：[op8mdm.inf](op8mdm.inf)，`PCI\VEN_17CB&DEV_0306`，手动启动（3），设备参数 `ReadyWait=0`。固件从手机自己的分区只读读取。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8mdm`
 
 **只适用于 IN2010。** 引脚、时钟、PCIe 端口和分区名都按这台手机写死。
 
