@@ -196,6 +196,15 @@ int main(int argc, char **argv)
         feed_s(&s, rd, 5);
         CHECK(nsent == 0 && s.done && s.unknown_id == 99);
     }
+    /* nor is image 0, also while no file is open yet */
+    {
+        uint32_t rd[5] = {3, 20, 0, 0, 16};
+        s.done = false;
+        s.file_id = 0;
+        nsent = 0;
+        feed_s(&s, rd, 5);
+        CHECK(nsent == 0 && s.done && s.unknown_id == 0);
+    }
     /* a crash dump offered: RESET */
     {
         uint32_t md[4] = {9, 16, 0x1000, 0x34};

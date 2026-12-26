@@ -1636,7 +1636,7 @@ static bool calls_read(const struct mdm_platform *p, uint32_t port, const uint8_
         }
     key = 1 + result * 7 + error * 31 + (calls_n - first) * 131;
     for (uint32_t i = first; i < calls_n; i++)
-        key = key * 33 + (uint32_t)(calls[i].id | calls[i].state << 8 | calls[i].kind << 16 | calls[i].network << 24) +
+        key = key * 33 + (calls[i].id | calls[i].state << 8 | calls[i].kind << 16 | (uint32_t)calls[i].network << 24) +
               calls[i].direction;
     if (key == calls_said[second])
         return false;
@@ -2033,6 +2033,7 @@ static void sms_arrival(const struct mdm_platform *p, const uint8_t *b, uint32_t
         uint8_t t[12], mode = 1;
         uint32_t k = 0, m = 0, bytes = 0;
         const uint8_t *d;
+        slot = 0; /* (a message handed over in the same indication has its own, said above) */
         add_tlv(t, &k, 0x01, v, 5);
         add_tlv(t, &k, 0x10, &mode, 1);
         result = request_outcome(qmi_at(p, 5, 0x0022, t, k, 3000, false), &error);

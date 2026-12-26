@@ -71,7 +71,7 @@ static void read_data(struct mdm_sahara *s, uint32_t id, uint64_t offset, uint64
             return;
         }
     } else {
-        if (s->file_id != id) {
+        if (s->file_id != id || !id) { /* (0: no file is open yet, and no image has that number) */
             char path[64];
             for (unsigned i = 0; i < sizeof(images) / sizeof(images[0]); i++)
                 if (images[i].id == id)

@@ -87,6 +87,7 @@ static struct {
     uint8_t ack[8], sms_sent[200], sms_stored[64];
     bool sms_on_ims; /* the message service is on Wi-Fi */
     uint32_t ack_n, sms_sent_n, sms_stored_n, sms_refuse;
+    uint32_t sms_claims;                /* octets a stored message says it has and does not */
     uint32_t from;                      /* the port the request being answered left from */
     bool ims_bound, ims_up, ims_refuse; /* IMSA told the subscription; the "ims" network started; its start refused */
     bool ims_six;                       /* the "ims" network's address is an IPv6 one */
@@ -900,7 +901,7 @@ static uint16_t answer(uint32_t service, uint16_t message, const uint8_t *q, uin
         return 0;
     }
     case 5u << 16 | 0x22: {
-        uint8_t raw[4 + sizeof(modem.sms_stored)] = {0, 6, (uint8_t)modem.sms_stored_n, 0};
+        uint8_t raw[4 + sizeof(modem.sms_stored)] = {0, 6, (uint8_t)(modem.sms_stored_n + modem.sms_claims), 0};
         uint32_t n2 = 0;
         const uint8_t *mode = t_get(q, qn, 0x10, &n2);
         v = t_get(q, qn, 1, &n);
@@ -2300,6 +2301,34 @@ int main(int argc, char **argv)
               sms.slot[1].length == 2 + sizeof(tpdu) && sms.slot[1].pdu[0] == 1 &&
               memcmp(sms.slot[1].pdu + 2, tpdu, sizeof(tpdu)) == 0);
         CHECK(!has(qrtr.reply, sizeof(qrtr.reply), "MSGBODY1"));
+        /* both in one indication, and the stored one's answer says more octets than it has: the first is kept, the
+           other is not, and nothing behind the answer is read as its time */
+        {
+            uint32_t arrivals = phone.arrivals;
+            memset(pk + 23, 0, sizeof(pk) - 23);
+            size = 7 + 3 + 8 + sizeof(tpdu) + 3 + 5;
+            p32(pk + 4, size);
+            pk[21] = (uint8_t)(size - 7);
+            pk[23] = 0x11;
+            pk[24] = (uint8_t)(8 + sizeof(tpdu));
+            pk[26] = 1;
+            pk[31] = 6;
+            pk[32] = sizeof(tpdu);
+            memcpy(pk + 34, tpdu, sizeof(tpdu));
+            pk[34 + sizeof(tpdu)] = 0x10;
+            pk[35 + sizeof(tpdu)] = 5;
+            pk[37 + sizeof(tpdu)] = 1;
+            p32(pk + 38 + sizeof(tpdu), 7);
+            modem.sms_stored_n = 0;
+            modem.sms_claims = sizeof(tpdu);
+            mdm_qrtr_packet(&qrtr, pk, 16 + ((size + 3) & ~3u));
+            CHECK(events_take(p) && modem.asked[5][0x22] == 2 && sms.slot[2].status == MDM_SMS_NEW &&
+                  sms.slot[3].status == MDM_SMS_FREE && phone.arrivals == arrivals + 1 &&
+                  has(said, said_n, "a stored message (storage 1) read: result 0 error 0, 26 octets, NOT kept"));
+            modem.sms_claims = 0;
+            memset(&sms.slot[2], 0, sizeof(sms.slot[2]));
+            sms.in--;
+        }
         /* a message from Windows: format 6 and its octets as given; the network's reference back; a refusal */
         p32(rq, 0);
         p32(rq + 4, 8);
