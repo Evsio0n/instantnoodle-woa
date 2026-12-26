@@ -3,6 +3,10 @@
  * them, with hk_mhi_send() replaced by a recorder. argv[1]: a copy of modem_a; argv[2]: a stand-in EFS partition.
  * D2 : mdm_tftp.c with the requests the modem sent XNU's server (runs 203852, 203245). */
 #include "host.h"
+#include "mdm_fat.h"
+#include "mdm_sahara.h"
+#include "mdm_qrtr.h"
+#include "mdm_tftp.h"
 
 static struct {
     unsigned ch;

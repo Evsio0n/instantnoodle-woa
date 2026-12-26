@@ -7,6 +7,15 @@
  * Every identifier here is made up. The test also checks that none of them reaches the log or the result. */
 #include <arpa/inet.h>
 #include "host.h"
+#include "mdm_qrtr.h"
+#include "mdm_diag.h"
+#include "mdm_dcm.h"
+#include "mdm_sim.h"
+#include "mdm_data.h"
+#include "mdm_cell.h"
+#include "mdm_mbim.h"
+#include "mdm_sat.h"
+#include "mdm_run.h"
 #include "../src/mdm_run.c"
 
 #define ID_DEVICE "004400112233445"

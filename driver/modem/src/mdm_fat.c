@@ -5,6 +5,7 @@
  * fat_mount / fat_lookup / fat_read (instantnoodle_cell.c), with the FAT's entries checked before they are followed.
  */
 #include "mdm.h"
+#include "mdm_fat.h"
 
 static int dev_read(struct mdm_fat *f, uint64_t offset, void *dst, uint32_t length)
 {

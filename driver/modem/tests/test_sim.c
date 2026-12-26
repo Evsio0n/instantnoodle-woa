@@ -3,8 +3,10 @@
  * what the phone said without a card, a card whose USIM is not the subscription yet, the same bound and ready, a card
  * waiting for its PIN, two cards, and cut or over-long values. */
 #include "mdm.h"
+#include "mdm_sim.h"
 #include <stdio.h>
 #include <stdlib.h>
+
 #define CHECK(c)                                                \
     do {                                                        \
         if (!(c)) {                                             \

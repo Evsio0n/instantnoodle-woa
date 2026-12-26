@@ -5,11 +5,13 @@
 #include <stddef.h>
 #ifdef _WIN32
 #include <windows.h>
+
 typedef SRWLOCK Q_LOCK;
 typedef CONDITION_VARIABLE Q_CV;
 typedef HANDLE Q_THREAD;
 #else
 #include <pthread.h>
+
 typedef pthread_mutex_t Q_LOCK;
 typedef pthread_cond_t Q_CV;
 typedef pthread_t Q_THREAD;

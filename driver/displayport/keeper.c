@@ -3,6 +3,10 @@
    DisplayPort mode, side-band switch, PHY to DP, the display read over AUX, then the display driver told through the
    connector driver op8dpport. As a power sink (charger) it does nothing. */
 #include "op8dp.h"
+#include "pmic.h"
+#include "pd.h"
+#include "fsa.h"
+#include "keeper.h"
 #include "portbus.h"
 
 enum { IDLE, ACTIVE, GIVEN_UP };

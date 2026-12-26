@@ -7,6 +7,10 @@
  * Any other lookup is answered with the empty NEW_SERVER that ends an answer. Requests may leave from several client ports.
  */
 #include "mdm.h"
+#include "mdm_qrtr.h"
+#include "mdm_tftp.h"
+#include "mdm_dcm.h"
+#include "mdm_sat.h"
 
 enum {
     QRTR_DATA = 1,

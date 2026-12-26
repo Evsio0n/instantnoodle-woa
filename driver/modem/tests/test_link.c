@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "mdm_link.h"
+
 static uint32_t space[4][0x400], failed, checks, writes, log_n;
 
 static struct {

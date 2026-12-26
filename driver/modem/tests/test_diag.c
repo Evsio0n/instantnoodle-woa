@@ -3,6 +3,8 @@
    escapes, an allowed message kept with its numbers, one not on the list dropped, a damaged one, one in pieces, one
    behind the 0x98 wrapper, one too long, the three masks asked and taken back, the mask's answer said. */
 #include "mdm.h"
+#include "mdm_diag.h"
+#include "mdm_sat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>

@@ -27,16 +27,7 @@
 #include "mic.h"
 #include "sat.h"
 #include "voice.h"
-
-#define APR_SVC_MVM            9
-#define APR_SVC_CVS            10
-#define APR_SVC_CVP            11
-#define VSS_IVERSION_CMD_GET   0x00011378u
-#define VSS_IVERSION_RSP_GET   0x00011379u
-#define VSS_SET_MAILBOX_MEMORY 0x0001333Bu
-#define VOICE_MAILBOX_BYTES    0x20000u
-#define VOICE_TX_PORT          0xb037u
-#define VOICE_RX_PORT          0x1004u
+#include "voice_internal.h"
 
 static BOOLEAN VoiceUp, VoiceMicUp, VoiceFailed, VoiceVersion;
 static ULONG VoiceRouteAsked; /* the route last tried for this call */

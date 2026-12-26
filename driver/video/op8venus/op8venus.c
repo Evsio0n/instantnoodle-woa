@@ -4,6 +4,10 @@
    cleanup wait for teardown. Parameters\Trace enables per-session registry
    writes. DriverEntry writes ResultBytes on load. */
 #include "venus.h"
+#include "op8venus.h"
+#include "platform.h"
+#include "hfi.h"
+#include "session.h"
 #include "op8venus_ioctl.h"
 #include "stream.h"
 

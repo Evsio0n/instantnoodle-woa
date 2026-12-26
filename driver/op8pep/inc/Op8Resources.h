@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <stdint.h>
+
 #define OP8_GMU_F0_HZ 200000000u
 enum Op8Resource {
     MmuTcu,

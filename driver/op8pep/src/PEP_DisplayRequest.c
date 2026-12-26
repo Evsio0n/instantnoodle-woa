@@ -5,6 +5,8 @@
  * requests of a component are serialized by the lock in PEP_Perf.c.
  */
 #include "op8pep.h"
+#include "PEP_Owner.h"
+#include "PEP_DisplayRequest.h"
 
 DisplayBridge g_DisplaySlot[12];
 

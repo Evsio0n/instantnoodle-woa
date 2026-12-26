@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include "venus.h"
+#include "op8venus.h"
+#include "platform.h"
+#include "hfi.h"
+#include "session.h"
 #include "bufsize.h"
 #include "stream.h"
 

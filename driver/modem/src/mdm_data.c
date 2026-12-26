@@ -5,6 +5,8 @@
  * Nothing here logs: the addresses and what the packets carry stay out of every record.
  */
 #include "mdm.h"
+#include "mdm_qrtr.h"
+#include "mdm_data.h"
 
 uint32_t mdm_qmap_frame(uint8_t *out, uint32_t size, uint8_t mux, const uint8_t *packet, uint32_t length)
 {

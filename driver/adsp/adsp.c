@@ -12,17 +12,7 @@
 #include "smem.h"
 #include "aprlink.h"
 #include <ntstrsafe.h>
-
-#define ADSP_MEM   0x91B00000ULL
-#define AOSS_PHYS  0x0c300000ULL
-#define SMEM_PHYS  0x80900000ULL
-#define CMDDB_PHYS 0x80860000ULL
-#define CMDDB_SIZE 0x00020000u
-#define RSC_PHYS   0x18220000ULL
-#define IPCC_PHYS  0x00408000ULL
-#define MUTEX_PHYS 0x01f43000ULL
-
-#define PAS_ADSP 1
+#include "adsp_internal.h"
 
 static volatile UCHAR *Aoss, *Rsc;
 
@@ -49,9 +39,6 @@ static BOOLEAN InRam(ULONGLONG phys, ULONGLONG bytes)
 }
 
 /* ---- SCM (op8pil's calling sequence, qcom_scm-smc.c) ---- */
-typedef struct {
-    UINT64 a0, a1, a2, a3;
-} SCM_RES;
 
 static __declspec(noinline) SCM_RES ScmRaw(UINT64 x0, UINT64 x1, UINT64 x2, UINT64 x3, UINT64 x4, UINT64 *x6io)
 {
@@ -102,7 +89,6 @@ static SCM_RES PasCall(ULONG cmd, UINT64 arginfo, UINT64 a0, UINT64 a1, UINT64 a
 }
 
 /* ---- firmware: C:\op8\adsp\adsp.mdt + adsp.bNN ---- */
-#define MAXSEG 48
 static BLOB Mdt, Seg[MAXSEG];
 
 static struct {
@@ -231,9 +217,6 @@ static ULONG CmdDbAddr(volatile UCHAR *db, PCSTR name, ULONG *levels)
     return 0;
 }
 
-/* RPMh votes use DRV2 TCS 2. Leave TCS 0 and 1 alone. */
-#define TCS_FREE 2u
-
 static BOOLEAN RpmhVote(const ULONG *addr, const ULONG *val, ULONG n)
 {
     const ULONG b = 0xd00 + 0x2a0 * TCS_FREE, mask = (1u << n) - 1;
@@ -303,10 +286,6 @@ static BOOLEAN HoldCxMx(VOID)
     return RpmhVote(a, v, 2);
 }
 
-/* At EL1 QHEE lpass_bring_up (0x8004F200) releases the Q6 after PAS
-   authentication. At EL2 El2Start performs the register sequence here.
-   See also Linux drivers/remoteproc/qcom_q6v5_adsp.c, adsp_start(). */
-#define QHE2_EL2 0x8u /* QHE2 +32 = CurrentEL as read by the firmware: 0x8 EL2, 0x4 EL1 (Qhe2.c) */
 ULONG El2Path;
 static ULONG QheEl;
 static ULONG64 El2Boot;
@@ -456,8 +435,6 @@ static BOOLEAN El2Cbcr(ULONG step, ULONG64 pa, ULONG keep, BOOLEAN hwskip)
     return on;
 }
 
-/* The common watchdog thread calls AdspWdBeat for C:\op8\op8adsp-wd.log. */
-#define ADSP_SID 0x1800u
 static volatile UCHAR *SmmuG, *SmmuCb;
 static ULONG SmmuBank = ~0u;
 PDRIVER_OBJECT DrvObj;
@@ -617,7 +594,7 @@ static BOOLEAN El2Start(VOID)
     if (!El2Cbcr(3, 0x03389020ULL, 0x80000006u, TRUE)) {
         fail = 3;
         goto out;
-    }                                               /* A3  Q6SS AHBS */
+    } /* A3  Q6SS AHBS */
     save = ReadPhys32(0x03000018ULL) & 0xFFFF0002u; /* A4  keep QDSP6SS+0x18 */
     LogPrint("[%6lu ms] el2 A4  03000018: saved %#010lx\n", ElapsedMs(), save);
     El2Done(4);
@@ -633,7 +610,7 @@ static BOOLEAN El2Start(VOID)
     if (!El2Cbcr(8, 0x03389020ULL, 0x80000006u, TRUE)) {
         fail = 8;
         goto out;
-    }                                          /* A8  = A3 again */
+    } /* A8  = A3 again */
     El2Rmw(9, 0x03000038ULL, 0x80000000u, 1);  /* A9  QDSP6SS_XO_CBCR */
     El2Rmw(10, 0x0300003CULL, 0x80000000u, 1); /* A10 QDSP6SS_SLEEP_CBCR */
     El2Rmw(11, 0x03000020ULL, 0x80000000u, 1); /* A11 QDSP6SS_CORE_CBCR */

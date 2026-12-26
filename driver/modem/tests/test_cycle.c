@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "mdm_cycle.h"
+
 static uint32_t space[MDM_CY_PAGES][0x400], golden[MDM_CY_PAGES][0x400], failed, checks, writes, bad_access, trainings;
 static uint64_t now_us;
 

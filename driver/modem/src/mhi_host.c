@@ -31,11 +31,7 @@
  */
 #include "mdm_libc.h" /* (was the XNU kernel's headers) */
 #include "hk_mhi.h"
-
-#define PAUSE_US              200
-#define CHANNEL_STATE_ENABLED 1
-#define BURST_DISABLED        2u
-#define EVENT_RING_VALID      1
+#include "mhi_host_regs.h"
 
 static void say(struct hk_mhi *h, const char *format, ...)
 {
@@ -91,13 +87,6 @@ static uint64_t get64(const uint8_t *at)
 }
 
 static struct hk_mhi_channel *waiting_channel;
-#define CTX_CFG   0
-#define CTX_TYPE  4
-#define CTX_INDEX 8
-#define CTX_RBASE 12
-#define CTX_RLEN  20
-#define CTX_RP    28
-#define CTX_WP    36
 
 static uint8_t *channel_context(struct hk_mhi *h, uint32_t number)
 {

@@ -7,8 +7,7 @@
 #include <portcls.h>
 #include <ksmedia.h>
 #include "op8audio_shared.h"
-
-#define TAG 'oA8P'
+#include "op8audio.h"
 
 extern "C" void __cdecl _purecall(void) { KeBugCheckEx(0x4F504155, 0, 0, 0, 0); } /* 'OPAU' */
 
@@ -25,33 +24,6 @@ void __cdecl operator delete(void *p, size_t)
     if (p)
         ExFreePoolWithTag(p, TAG);
 }
-
-/* One stream per direction. Keep a timed-out mapping and its port alive
-   across stream destruction until the worker gives up the buffer. */
-struct ENDPOINT {
-    OP8_AUDIO_SHARED Shared;
-    volatile LONG Open;
-    PPORTWAVERTSTREAM HeldPort;
-    PMDL HeldMdl;
-    PUCHAR HeldVa;
-
-    BOOLEAN Reclaim()
-    {
-        if (InterlockedCompareExchange(&Shared.Streaming, 0, 0))
-            return FALSE;
-        if (HeldPort) {
-            Shared.Ring = NULL;
-            Shared.RingBytes = 0;
-            HeldPort->UnmapAllocatedPages(HeldVa, HeldMdl);
-            HeldPort->FreePagesFromMdl(HeldMdl);
-            HeldPort->Release();
-            HeldPort = NULL;
-            HeldMdl = NULL;
-            HeldVa = NULL;
-        }
-        return TRUE;
-    }
-};
 
 static ENDPOINT *Render, *Record;
 static PCALLBACK_OBJECT AudioCb;
@@ -167,18 +139,6 @@ static PCPIN_DESCRIPTOR TopoMicPins[] = {
 };
 static PCFILTER_DESCRIPTOR TopoMicFilter = {
     0, NULL, sizeof(PCPIN_DESCRIPTOR), 2, TopoMicPins, sizeof(PCNODE_DESCRIPTOR), 0, NULL, 1, TopoConnections, 0, NULL};
-
-/* ---- a small IUnknown base ---- */
-#define REFCOUNT_IMPL                                                           \
-    LONG Ref = 1;                                                               \
-    STDMETHODIMP_(ULONG) AddRef() { return (ULONG)InterlockedIncrement(&Ref); } \
-    STDMETHODIMP_(ULONG) Release()                                              \
-    {                                                                           \
-        LONG r = InterlockedDecrement(&Ref);                                    \
-        if (!r)                                                                 \
-            delete this;                                                        \
-        return (ULONG)r;                                                        \
-    }
 
 /* ---- topology miniport ---- */
 class CTopo : public IMiniportTopology
@@ -328,6 +288,7 @@ class CStream : public IMiniportWaveRTStream
     }
 
     STDMETHODIMP_(NTSTATUS)
+
     AllocateAudioBuffer(ULONG req, PMDL *mdl, ULONG *actual, ULONG *offset, MEMORY_CACHING_TYPE *cache)
     {
         if (Mdl || !Endpoint->Reclaim())
@@ -413,6 +374,7 @@ class CWave : public IMiniportWaveRT
     STDMETHODIMP_(NTSTATUS) Init(PUNKNOWN, PRESOURCELIST, PPORTWAVERT) { return STATUS_SUCCESS; }
 
     STDMETHODIMP_(NTSTATUS)
+
     NewStream(PMINIPORTWAVERTSTREAM *out, PPORTWAVERTSTREAM port, ULONG pin, BOOLEAN capture, PKSDATAFORMAT fmt)
     {
         *out = NULL;

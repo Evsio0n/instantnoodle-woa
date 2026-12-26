@@ -7,6 +7,8 @@
  * Parsing only.
  */
 #include "op8pep.h"
+#include "Acpi_Object.h"
+#include "Acpi_DeviceData.h"
 
 static BOOLEAN GpuText(OP8_ARGS *it, const char *text)
 {

@@ -7,6 +7,7 @@
  * active. The INF registers the links; this file only switches them on and off. PASSIVE_LEVEL, PnP thread only.
  */
 #include "op8pep.h"
+#include "PEP_Links.h"
 
 const GUID Op8PepInterface = { 0x55beca03, 0xba2c, 0x4fbc, { 0x9e, 0xfc, 0xee, 0x8e, 0xca, 0x56, 0xf0, 0xc7 } };
 

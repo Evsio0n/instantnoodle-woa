@@ -6,6 +6,7 @@
  * two cards, two subscriptions.
  */
 #include "mdm.h"
+#include "mdm_sim.h"
 
 int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n)
 {

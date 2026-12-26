@@ -6,6 +6,7 @@
  * length.
  */
 #include "op8pep.h"
+#include "Acpi_Object.h"
 
 NTSTATUS Op8AcpiEvaluate(WDFDEVICE Device, ULONG NameSeg, PVOID Out, ULONG OutBytes, PULONG Returned)
 {

@@ -13,6 +13,7 @@
    STATUS_DATA_ERROR returns a damaged picture. STATUS_NO_DATA_DETECTED returns
    no picture. Neither result alone ends the session. CLOSE waits for teardown. */
 #include <stdint.h>
+
 #define OP8V_VERSION    1u
 #define OP8V_CODEC_VP9  0x30395056u /* 'VP90' */
 #define OP8V_CODEC_H264 0x34363248u /* 'H264' */

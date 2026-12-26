@@ -3,6 +3,7 @@
  * apps-owned channels. Poll completion and leave interrupt forwarding alone.
  * Cached mappings also supply the bugcheck callback's VCONN page. */
 #include "op8pd.h"
+#include "spmi.h"
 
 #define SPMI_CORE 0x0c440000ULL
 #define SPMI_CNFG 0x0c40a000ULL

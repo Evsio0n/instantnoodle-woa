@@ -12,9 +12,19 @@
  * the log and no field of the result has them. The session's packets go to and from Windows' adapter as they are.
  */
 #include "mdm.h"
-
-#define QUEUE  32
-#define PACKET 0x2000u
+#include "mdm_fat.h"
+#include "mdm_sahara.h"
+#include "mdm_qrtr.h"
+#include "mdm_diag.h"
+#include "mdm_tftp.h"
+#include "mdm_dcm.h"
+#include "mdm_sim.h"
+#include "mdm_data.h"
+#include "mdm_cell.h"
+#include "mdm_mbim.h"
+#include "mdm_sat.h"
+#include "mdm_run.h"
+#include "mdm_run_internal.h"
 
 static struct {
     uint8_t (*data)[PACKET];
@@ -584,9 +594,6 @@ static void provision_card(const struct mdm_platform *p, struct mdm_result *r)
         mdm_say(p, "uim: the modem does not take a second subscription: one card at a time, the one chosen");
 }
 
-#define QMI_WDS 1u
-#define QMI_WDA 0x1au
-
 static void add_tlv(uint8_t *t, uint32_t *k, uint8_t type, const void *v, uint32_t n)
 {
     t[*k] = type;
@@ -860,16 +867,6 @@ static void nr_look(const struct mdm_platform *p, struct mdm_cell *c, struct fif
             radio, offered, kept, result, error, rsrp, snr);
     was->said = key;
 }
-
-/* with two subscriptions the modem answers Get Serving System (0x24) and Get Signal
-   Strength (0x20) for the first one, whichever client asks (measured: the second card was in service and had its IMS,
-   and 0x24 went on saying "searching" as for the first). Get System Info (0x4d) and Get Signal Info (0x4f) are the asking
-   client's own. A radio's status TLV (2: full service) and its system TLV: the domain (bit 1: packets), roaming, why refused,
-   the network's code. The code goes to Windows only; the area and the cell are not looked at. */
-struct system_now {
-    uint32_t reg, ps, roaming, radio, cause;
-    char id[7];
-};
 
 static uint32_t system_info(const struct mdm_platform *p, struct system_now *s, uint32_t *error)
 {
@@ -3211,7 +3208,6 @@ static uint32_t rev_works; /* answers "it works" passed to the modem since Wi-Fi
 static uint32_t wifi_full; /* Wi-Fi was told up in full (MDM_WIFI_STATION): the modem counts on the program */
 static uint64_t pipe_seen; /* when a program last held the pipe, by ms_now() */
 static uint32_t pipe_odd;  /* records of the program's that were not understood or not passed on */
-#define PIPE_LATER 4u
 
 static struct {
     uint8_t link, n, d[66];

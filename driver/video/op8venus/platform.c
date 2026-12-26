@@ -3,9 +3,14 @@
    through qcsmmu, boot the firmware through op8pil and run the HFI session.
    If shutdown fails, keep the mappings alive for outstanding device access. */
 #include "venus.h"
+#include "op8venus.h"
+#include "platform.h"
+#include "hfi.h"
+#include "session.h"
 #include <initguid.h>
 #include <wdmguid.h>
 #include <devpkey.h>
+#include "platform_internal.h"
 
 static const GUID AppsSmmu = {0x36079ae4, 0x78e8, 0x452d, {0xaf, 0x50, 0x0c, 0xff, 0x78, 0xb2, 0xf1, 0xca}};
 static const GUID VideoV0 = {0xb7ddb2a6, 0x7c10, 0x4129, {0x81, 0xcc, 0x4b, 0xc5, 0x2b, 0x48, 0xed, 0x95}};
@@ -13,58 +18,8 @@ static const GUID Op8PilInterface = {0xe2eb84c1, 0x4068, 0x4994, {0xa4, 0x8f, 0x
 static const GUID VenusSubsystem = {0xa5fa4c42, 0x185d, 0x48e8, {0xbf, 0x69, 0x50, 0xce, 0xaa, 0x8e, 0x0d, 0x82}};
 static const UNICODE_STRING InstanceId = RTL_CONSTANT_STRING(L"ACPI\\VEN_QCOM&DEV_2509&SUBSYS_MTP08250&REV_0002\\0");
 
-/* qcsmmu video client, context bank and device address window */
-#define SMMU_BASE     0x15000000ULL
-#define VIDEO_CLIENT  4
-#define VIDEO_CB      10
-#define VIDEO_USAGE   4
-#define WINDOW_START  0x25800000ULL
-#define WINDOW_BYTES  0xBA800000ULL
-#define RESERVE_ALIGN 2
-#define RESERVE_ATTR  0x1E1
-
-/* ---- op8pil (../../pil/op8pil.c) ---- */
-#define IOCTL_PIL_LOAD    0x9C41241Cu
-#define IOCTL_PIL_AUTH    0x9C412410u
-#define IOCTL_PIL_UNLOAD  0x9C412408u
-#define PIL_LOAD_IN_BYTES 540
-#define PAS_VENUS         9
-
 /* ---- clocks (drivers/clk/qcom/gcc-sm8250.c, videocc-sm8250.c; sm8250.dtsi videocc@abf0000) ---- */
-#define GCC_VIDEO_PAGE 0x0010B000ULL
-#define VIDEOCC_BASE   0x0ABF0000ULL
-#define CBCR_CLK_OFF   0x80000000u
-#define CBCR_ARES      0x4u
-#define GDSC_PWR_ON    0x80000000u
 
-/* Venus offsets from VENUS_BASE */
-#define VENUS_BASE                      0x0AA00000ULL
-#define VCODEC_SS_IDLE_STATUSN          0x00070
-#define CPU_CS_VCICMD                   0xA0020
-#define CPU_CS_VMIMSGAG0                0xA0038
-#define CPU_CS_VMIMSGAG1                0xA003C
-#define CTRL_INIT                       0xA0048
-#define CTRL_STATUS                     0xA004C
-#define QTBL_INFO                       0xA0050
-#define QTBL_ADDR                       0xA0054
-#define CPU_CS_SCIACMDARG3              0xA0058
-#define SFR_ADDR                        0xA005C
-#define MMAP_ADDR                       0xA0060
-#define UC_REGION_ADDR                  0xA0064
-#define UC_REGION_SIZE                  0xA0068
-#define CPU_CS_H2XSOFTINTEN             0xA0148
-#define CPU_CS_X2RPMH                   0xA0168
-#define WRAPPER_HW_VERSION              0xB0000
-#define WRAPPER_CLOCK_CONFIG            0xB0004
-#define WRAPPER_INTR_MASK               0xB0010
-#define WRAPPER_POWER_STATUS            0xB0044
-#define WRAPPER_DEBUG_BRIDGE_LPI_STATUS 0xB0058
-#define WRAPPER_CORE_POWER_STATUS       0xB0080
-#define WRAPPER_CORE_POWER_CONTROL      0xB0084
-#define WRAPPER_CORE_CLOCK_CONFIG       0xB0088
-#define CTRL_ERROR_MASK                 0xFEu
-
-#define REG_COUNT VD4_REG_COUNT
 static const ULONG RegList[REG_COUNT] = {
     WRAPPER_HW_VERSION,
     WRAPPER_CLOCK_CONFIG,
@@ -92,49 +47,7 @@ static const ULONG RegList[REG_COUNT] = {
     VCODEC_SS_IDLE_STATUSN,
 };
 
-enum {
-    R_INTR_MASK = 3,
-    R_CLOCK_CONFIG = 8,
-    R_CTRL_STATUS = 13,
-    R_QTBL_INFO = 14,
-    R_QTBL_ADDR = 15,
-    R_SFR = 17,
-    R_UC_ADDR = 19,
-    R_UC_SIZE = 20,
-    R_H2X = 21,
-    R_X2RPMH = 22
-};
-
-#define REG(r, snap, idx) ((r)->Regs[(snap) * REG_COUNT + (idx)])
 /* Snapshots: 0 after the gate; 1 after AUTH; 2 after CTRL_INIT; 3 after the session; 4 after UNLOAD + restore. */
-
-C_ASSERT(sizeof(((VD4_RESULT *)0)->Regs) == VD4_SNAP_COUNT * REG_COUNT * sizeof(ULONG));
-
-#define SLOT(r, off) ((r)->Slots[(off) / sizeof(ULONG_PTR)])
-
-typedef NTSTATUS(NTAPI *SET_POWER)(PVOID, BOOLEAN);
-typedef NTSTATUS(NTAPI *GET_CONTEXTS)(PVOID, ULONG, PVOID);
-typedef PVOID(NTAPI *VCM_CREATE)(ULONG_PTR, ULONG_PTR, ULONG_PTR);
-typedef PVOID(NTAPI *VCM_RESERVE)(PVOID, ULONG_PTR, ULONG_PTR, ULONG_PTR);
-typedef PVOID(NTAPI *VCM_ASSOC)(PVOID, ULONG_PTR, ULONG_PTR);
-typedef NTSTATUS(NTAPI *VCM_BACK)(PVOID, PMDL);
-typedef NTSTATUS(NTAPI *VCM_ONE)(PVOID);
-typedef ULONG_PTR(NTAPI *VCM_DEVADDR)(PVOID);
-
-typedef struct {
-    PVOID volatile File;
-    volatile LONG RemovalSeen;
-    volatile LONG Gate;
-} TARGET_LIFETIME;
-
-enum { TargetIdle, TargetQueryInFlight, TargetRemoving };
-
-typedef struct { /* where ArenaUp records its results */
-    int32_t *Back;
-    uint64_t *DevAddr;
-    uint32_t *Checked, *Matched, *WalkFail;
-    int32_t *Map;
-} ARENA_REC;
 
 /* clean + invalidate one range. The lines of P are only ever clean after the first call (the CPU does not write there). */
 void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes)
@@ -364,10 +277,6 @@ static void ArenaDown(VCM_STATE *v, VCM_ARENA *a, int32_t *unback, int32_t *unre
     }
     RtlZeroMemory(a, sizeof(*a));
 }
-
-/* Record Venus stream matches and routes to CB10 or the firmware bank.
-   The EL2 firmware route uses SID 0x2102. */
-#define FW_BANK 60 /* Op8El2Dxe VenusRoute: firmware SID 0x2102 -> bank 60 */
 
 static void SmrDump(VD4_RESULT *r)
 {

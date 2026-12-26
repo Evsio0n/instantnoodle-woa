@@ -3,6 +3,9 @@
    rings and dispatch firmware messages into CTX and the result record.
    The caller owns the queue memory and the MMIO mappings. */
 #include "venus.h"
+#include "op8venus.h"
+#include "hfi.h"
+#include "session.h"
 
 #define NOT_READY_LIMIT_US 100000ULL /* retry an unreadable packet at the same index for 100 ms */
 

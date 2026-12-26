@@ -15,8 +15,7 @@
      cropping, colour    none: the caller gets the coded size */
 #include "hevc_head.h"
 #include "nal_bits.h"
-
-enum { HEVC_LAYERS = 7 };
+#include "hevc_head_internal.h"
 
 static uint32_t hevc_start(H264_BITS *b, uint8_t *p, uint32_t cap, uint32_t type)
 {
@@ -221,12 +220,6 @@ static uint32_t hevc_pps(const DXVA_PicParams_HEVC *p, const DXVA_Qmatrix_HEVC *
     return h264_end(&b);
 }
 
-/* Reads a NAL behind its two header bytes, without the emulation prevention bytes. */
-typedef struct {
-    const uint8_t *p;
-    uint32_t n, at, zeros, bits, acc, pos, bad;
-} HEVC_READ;
-
 static uint32_t hevc_u(HEVC_READ *r, uint32_t n)
 {
     uint32_t v = 0;
@@ -266,10 +259,6 @@ static void hevc_open(HEVC_READ *r, const uint8_t *nal, uint32_t bytes)
     r->n = bytes;
     r->at = 2;
 }
-
-typedef struct {
-    uint32_t Pps, Output, Rps, RpsEnd, End, Dependent, First;
-} HEVC_SLICE; /* Pps: the id; the others: bit positions, 0 = not there */
 
 static void hevc_weights(HEVC_READ *r, uint32_t n) /* one list of pred_weight_table() */
 {
@@ -421,16 +410,6 @@ static int hevc_slice(const DXVA_PicParams_HEVC *p, uint32_t curr, const uint8_t
             return H264_E_SLICE;
     return r.bad || r.at >= bytes ? H264_E_SLICE : H264_OK;
 }
-
-/* The reference picture set of this picture, spelled out: the bits between slice_pic_order_cnt_lsb and slice_temporal_mvp_enabled_flag. */
-typedef struct {
-    uint32_t Before, After, Long, Curr;
-
-    struct {
-        int32_t Poc, Turns;
-        uint32_t Used;
-    } Pic[3][16];
-} HEVC_RPS; /* [0] before in falling, [1] after in rising order, [2] long-term; Turns: delta_poc_msb_cycle_lt, -1 = not given */
 
 static int hevc_refs(const DXVA_PicParams_HEVC *p, HEVC_RPS *s)
 {

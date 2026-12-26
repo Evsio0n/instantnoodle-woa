@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "defer.h"
+
 #define TEX 8
 static uint32_t S = 1;
 

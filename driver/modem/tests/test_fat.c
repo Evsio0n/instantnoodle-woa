@@ -2,6 +2,7 @@
 /* mdm_fat.c against a copy of the phone's modem_a: every file of image/sdx55m read
  * whole and in odd pieces, compared with files mtools extracted (argv[2]). */
 #include "host.h"
+#include "mdm_fat.h"
 
 static const char *names[] = {
     "sbl1.mbn",        "tz.mbn",      "aop.mbn",    "qdsp6sw.mbn", "mdmddr.mbn", "multi_image_qti.mbn",

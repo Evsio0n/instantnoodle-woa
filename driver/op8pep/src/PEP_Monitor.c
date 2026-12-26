@@ -5,6 +5,12 @@
  * interfaces come and go, because the GPU start depends on that order. Observation only: no device is opened.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Driver.h"
+#include "PEP_Links.h"
+#include "PEP_Monitor.h"
+#include "PEP_SleepStats.h"
 #include <initguid.h>
 #include <wdmguid.h>
 

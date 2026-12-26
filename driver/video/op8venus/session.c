@@ -4,6 +4,10 @@
    The capture format and size are set before the first packet, which may
    reconfigure them. A later sequence change fails; the caller opens a new session. */
 #include "venus.h"
+#include "op8venus.h"
+#include "platform.h"
+#include "hfi.h"
+#include "session.h"
 #include "bufsize.h"
 
 #define SESSION_ID 0x56443401u /* any u32; Linux uses hash32_ptr(inst) (hfi_cmds.c:170) */

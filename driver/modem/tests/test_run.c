@@ -2,6 +2,7 @@
 /* mdm_run against a device that does not answer (BHIOFF 0, then a dead link):
  * it must stop cleanly at the right stage; and how much device memory hk_mhi_init asks for (the driver's pool size). */
 #include "host.h"
+#include "mdm_run.h"
 
 static uint64_t pool_used, pool_base = 0x80000000u;
 static uint32_t regs_value;

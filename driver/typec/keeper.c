@@ -5,6 +5,11 @@
  * Record the negotiation result, adapter IDs, DP configuration and HPD
  * under the op8pdk service key. */
 #include "op8pd.h"
+#include "spmi.h"
+#include "pdphy.h"
+#include "keeper.h"
+#include "fsa.h"
+#include "acpi.h"
 
 static volatile LONG KStop;
 static KEVENT KWake;

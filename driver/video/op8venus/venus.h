@@ -20,13 +20,6 @@ C_ASSERT(QUEUE_BYTES == VenusArenaBytes);
 #define NO_BUF           0xFFFFFFFFu
 #define DSB()            __asm__ volatile("dsb sy" ::: "memory")
 
-/* Venus registers used by the HFI transport and platform. */
-#define CPU_CS_A2HSOFTINTCLR 0xA001C
-#define CPU_IC_SOFTINT       0xA0150
-#define WRAPPER_INTR_STATUS  0xB000C
-#define INTR_A2HCPU          0x4u
-#define INTR_A2HWD           0x8u
-
 typedef union {
     INTERFACE Header;
     ULONG_PTR Slots[0x190 / sizeof(ULONG_PTR)];
@@ -106,38 +99,3 @@ typedef struct SRV_REQ {
     BOOLEAN picture, corrupt;
     NTSTATUS status;
 } SRV_REQ;
-
-SRV_REQ *SrvNext(CTX *c); /* wait for the next request; NULL = the decoder is being closed */
-void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status);
-
-void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes);
-void SetResultProgress(VD4_RESULT *r, ULONG stage, BOOLEAN flush);
-
-#ifdef _KERNEL_MODE
-void PowerGate(VD4_RESULT *r);
-NTSTATUS Probe(PDRIVER_OBJECT driver, CTX *c);
-#endif
-
-enum { PumpDone, PumpTimeout, PumpFatal, PumpExpired };
-
-ULONG64 NowUs(void);
-void SleepMs(LONG ms);
-ULONG Since(CTX *c);
-void SetProgress(CTX *c, ULONG stage, BOOLEAN flush);
-ULONG StepBegin(CTX *c, ULONG id, BOOLEAN flush);
-ULONG StepEnd(CTX *c, ULONG i, ULONG status, ULONG detail);
-void StepSkip(CTX *c, ULONG id, ULONG detail);
-ULONG ReadVenusReg(VENUS_IO *io, ULONG off);
-void WriteVenusReg(VENUS_IO *io, ULONG off, ULONG value);
-ULONG WaitForEvents(CTX *c, ULONG ms, ULONG flagsMask, ULONG flags2Mask);
-ULONG SendPacket(CTX *c, BOOLEAN sync);
-ULONG Request(CTX *c, ULONG want, ULONG ms);
-BOOLEAN Stopped(CTX *c);
-ULONG SetProperty(CTX *c, ULONG ptype, const uint32_t *payload, ULONG words);
-void SysInit(CTX *c);
-void SysProps(CTX *c);
-
-ULONG BufDev(CTX *c, ULONG i);
-ULONG64 PlanPictures(ULONG codec, ULONG w, ULONG h);
-ULONG64 PlanBytes(ULONG codec, ULONG w, ULONG h);
-void Session(CTX *c);

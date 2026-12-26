@@ -4,6 +4,11 @@
  * The worker owns the log after startup. Stop it before releasing the GPU PDO,
  * mappings and service key path. */
 #include "op8pd.h"
+#include "spmi.h"
+#include "pdphy.h"
+#include "keeper.h"
+#include "fsa.h"
+#include "acpi.h"
 #include <ntstrsafe.h>
 
 static PUNICODE_STRING Key;

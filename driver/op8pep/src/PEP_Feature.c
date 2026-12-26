@@ -14,6 +14,25 @@
  * The driver writes Status_* values to the same key. They are records to read, not settings.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Monitor.h"
+#include "Acpi_Object.h"
+#include "Acpi_DeviceData.h"
+#include "PEP_Main.h"
+#include "PEP_DState_Mgmt.h"
+#include "PEP_Owner.h"
+#include "PEP_IdleWork.h"
+#include "PEP_DisplayRequest.h"
+#include "PEP_ExtSource.h"
+#include "PEP_GmuPrepare.h"
+#include "PEP_RotPrepare.h"
+#include "PEP_Rpmh.h"
+#include "PEP_CpuPpm.h"
+#include "PEP_SleepStats.h"
+#include "PEP_Bcm.h"
+#include "PEP_Thermal.h"
+#include "PEP_Feature_internal.h"
 
 OP8PEP_FEATURES g_Op8Features = { 0, 1, 1, 1, 0 };
 static ULONG g_Op8AcceptRegistry = 1;
@@ -103,23 +122,6 @@ VOID PutBinary(WDFKEY Key, PCWSTR Name, const VOID *Data, ULONG Bytes)
     (void)WdfRegistryAssignValue(Key, &n, REG_BINARY, Bytes, (PVOID)Data);
 }
 
-/* Status_ResolvedPlanV2 and Status_VoteSourcesV1: which shared resources the recorded demand would need, and why.
- * Plans, not votes. */
-typedef struct {
-    ULONG version, bytes;
-    ULONG64 demand;
-    ULONG veto, valid;
-    Op8Plan plan;
-} OP8_RESOLVED_PLAN;
-
-typedef struct {
-    ULONG version, bytes;
-    ULONG64 demand;
-    ULONG veto, valid;
-    Op8VoteSources masks;
-} OP8_SOURCE_REPORT;
-
-C_ASSERT(sizeof(OP8_SOURCE_REPORT) == 120);
 __declspec(noinline) VOID Op8BuildSourcesRecord(OP8_SOURCE_REPORT *out, ULONG64 word, ULONG veto)
 {
     Op8Demand demand = Op8DescribeDemand(word);
@@ -132,7 +134,6 @@ __declspec(noinline) VOID Op8BuildSourcesRecord(OP8_SOURCE_REPORT *out, ULONG64 
     out->masks = Op8SourcesFor(out->valid ? demand.clients : 0);
 }
 
-C_ASSERT(sizeof(OP8_RESOLVED_PLAN) == 72);
 __declspec(noinline) VOID Op8BuildPlanRecord(OP8_RESOLVED_PLAN *out, ULONG64 word, ULONG veto)
 {
     out->version = 2;

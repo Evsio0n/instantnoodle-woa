@@ -14,12 +14,8 @@
 #include <initguid.h>
 #include <ntddstor.h>
 #include "persist_ext4.h"
+#include "op8dpp.h"
 
-/* Device type 0xECAF, functions 0xCB0 and 0xCB1, METHOD_OUT_DIRECT, FILE_ANY_ACCESS. */
-#define IOCTL_SOCP_READ 0xECAF32C2u
-#define IOCTL_SOCP_SIZE 0xECAF32C6u
-#define REQ_LEN         296u
-#define TAG             'pdp8'
 static const UCHAR ReqGuid[16] = {0x93, 0x87, 0x7B, 0xF9, 0xBF, 0x3A, 0x19, 0x47,
                                   0x89, 0x6B, 0x7C, 0x3E, 0x9B, 0x85, 0xE1, 0x04};
 static const WCHAR ItemName[] = L"QCOM\\WLAN.PROVISION";
@@ -39,12 +35,6 @@ static VOID SaveValue(PCWSTR n, ULONG v)
 {
     RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, KeyBuf, n, REG_DWORD, &v, sizeof(v));
 }
-
-typedef struct {
-    HANDLE h;
-    ULONGLONG base;
-    PUCHAR win;
-} RD;
 
 static int ReadCb(void *ctx, p4_u64 off, void *buf, p4_u32 len) /* 4 KB-aligned window (UFS sectors are 4 KB) */
 {

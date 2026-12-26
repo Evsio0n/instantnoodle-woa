@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* pmic.c -- SPMI arbiter v5, the application processor's channels. See op8dp.h. */
 #include "op8dp.h"
+#include "pmic.h"
+
 #define SPMI_CORE  0x0c440000ULL
 #define SPMI_CNFG  0x0c40a000ULL
 #define SPMI_OBS   0x0e600000ULL

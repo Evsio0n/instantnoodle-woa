@@ -15,6 +15,7 @@
  * words). An answer is the DSP's message sent back as an event, each element made a completion (code 1 done, 0x11 not).
  */
 #include "mdm.h"
+#include "mdm_sat.h"
 
 #define SAT_DEVICE     (0x0306u << 16 | 2u << 12 | 1u << 4 | 0u)
 #define SAT_EVENT_RING 4u

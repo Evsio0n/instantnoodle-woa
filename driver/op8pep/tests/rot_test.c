@@ -5,6 +5,7 @@
  *   cc -std=c11 -Wall -Itests/host tests/rot_test.c -o rot_test && ./rot_test
  */
 #include <stdio.h>
+
 #define OP8_HOST_TEST 1
 #include "op8pep.h"
 

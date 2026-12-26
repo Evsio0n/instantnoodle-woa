@@ -6,6 +6,11 @@
  * those resources. Its acceptance is what opens the bandwidth interface in PEP_Bcm.c.
  */
 #include "op8pep.h"
+#include "PEP_Links.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Main.h"
+#include "PEP_ResourceInterface.h"
 
 typedef struct {
     INTERFACE Header;

@@ -24,32 +24,27 @@
 // (drivers/pci/controller/dwc/pcie-qcom.c, qcom_pcie_clear_hpc()).
 #include <Uefi.h>
 #include <Protocol/AcpiSystemDescriptionTable.h>
-
-EFI_STATUS OpenRadioVotes(EFI_BOOT_SERVICES *);
-EFI_STATUS InstallModemRoot(EFI_BOOT_SERVICES *, EFI_SYSTEM_TABLE *);
-VOID PublishModemHandoff(EFI_BOOT_SERVICES *);
-BOOLEAN ModemPageMapped(UINTN);
-extern UINT32 modemState[32];
+#include "MapModem.h"
+#include "Pcie2Windows.h"
+#include "WifiRoot.h"
+#include "../../Library/Op8WifiLink/RadioSupply.h"
 
 // every register page the link code touches that this driver does not map itself
 static CONST UINT32 pages[] = {
-  0x00106000, 0x0011f000, 0x00152000, 0x0016f000, 0x0018c000, 0x0018d000, 0x00190000,               // GCC
-  0x0f501000, 0x0f503000, 0x0f538000, 0x0f539000, 0x0f555000, 0x0f556000, 0x0f557000,               // TLMM 1 3 56 57 85 86 87
-  0x0c440000, 0x0c40a000, 0x0c600000, 0x0e600000,                                                   // SPMI arbiter
-  0x15000000                                                                                        // APPS SMMU GR0
+    0x00106000, 0x0011f000, 0x00152000, 0x0016f000, 0x0018c000, 0x0018d000, 0x00190000, // GCC
+    0x0f501000, 0x0f503000, 0x0f538000, 0x0f539000, 0x0f555000, 0x0f556000, 0x0f557000, // TLMM 1 3 56 57 85 86 87
+    0x0c440000, 0x0c40a000, 0x0c600000, 0x0e600000,                                     // SPMI arbiter
+    0x15000000                                                                          // APPS SMMU GR0
 };
 
 static EFI_SYSTEM_TABLE *system;
 static BOOLEAN started;
 
-static UINT64 ReadCounter(VOID) { UINT64 v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v; }
-
-#define WIFI_ROOT       0x60000000u   // the root port's own registers; Pcie0Hold.c has the link up and held when this runs
-#define DBI_MISC        0x8bcu        // bit 0: the read-only registers can be written
-#define PCI_CAPS        0x34u
-#define PCIE_CAP_ID     0x10u
-#define SLOT_CAPS       0x14u         // from the PCI Express capability
-#define SLOT_HOT_PLUG   (1u << 6)
+static UINT64 ReadCounter(VOID) {
+  UINT64 v;
+  __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v));
+  return v;
+}
 
 static UINT32 ClearHotPlug(VOID) {
   UINT32 cap, id, slot = 0;
@@ -70,7 +65,7 @@ static UINT32 ClearHotPlug(VOID) {
         *misc = old | 1u;
         *caps = slot & ~SLOT_HOT_PLUG;
         *misc = old;
-        (VOID)*caps;                  // read back: the writes have arrived
+        (VOID) * caps; // read back: the writes have arrived
       }
       break;
     }
@@ -112,11 +107,12 @@ static VOID StartModem(VOID) {
 
 // Called by the ACPI driver after every table it installs, the ones of StartModem included (started is set first).  Never
 // unregistered from here: the ACPI driver is walking its list of notifications.
-static EFI_STATUS EFIAPI TableInstalled(IN EFI_ACPI_SDT_HEADER *table, IN EFI_ACPI_TABLE_VERSION version, IN UINTN key) {
-  static CONST CHAR8 wifi[8] = { 'O', 'P', '8', 'P', 'C', 'I', 'E', '0' };
+static EFI_STATUS EFIAPI TableInstalled(IN EFI_ACPI_SDT_HEADER *table, IN EFI_ACPI_TABLE_VERSION version,
+                                        IN UINTN key) {
+  static CONST CHAR8 wifi[8] = {'O', 'P', '8', 'P', 'C', 'I', 'E', '0'};
 
-  (VOID)version;
-  (VOID)key;
+  (VOID) version;
+  (VOID) key;
   if (started || !table || table->Signature != SIGNATURE_32('S', 'S', 'D', 'T')) {
     return EFI_SUCCESS;
   }
@@ -135,8 +131,8 @@ EFI_STATUS EFIAPI Entry(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
   EFI_ACPI_SDT_PROTOCOL *sdt = NULL;
   EFI_STATUS s;
 
-  (VOID)image;
+  (VOID) image;
   system = st;
-  s = st->BootServices->LocateProtocol(&id, NULL, (VOID **)&sdt);   // in the DEPEX
+  s = st->BootServices->LocateProtocol(&id, NULL, (VOID **)&sdt); // in the DEPEX
   return EFI_ERROR(s) ? s : sdt->RegisterNotify(TRUE, TableInstalled);
 }

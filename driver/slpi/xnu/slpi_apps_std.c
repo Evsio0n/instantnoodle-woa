@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "slpi_config_manifest.h"
+
 #define SSC_CONFIG_DIR        "/odm/etc/sensor/config"
 #define SSC_VENDOR_CONFIG_DIR "/vendor/etc/sensors/config"
 

@@ -7,6 +7,8 @@
  * registers is recognised as "assigned". Any other list is a conflict.
  */
 #include "op8pep.h"
+#include "PEP_Owner.h"
+#include "PEP_Thermal.h"
 
 enum { GccFirstWord = 0x0017d000 };
 static LONG ReadLong(volatile LONG *x)

@@ -3,8 +3,11 @@
  * card's or network's): every Basic Connect command Windows sends, a command in fragments, the notifications, the
  * refusals, and the card-file and network-code parsers. */
 #include "mdm.h"
+#include "mdm_cell.h"
+#include "mdm_mbim.h"
 #include <stdio.h>
 #include <stdlib.h>
+
 #define CHECK(c)                                                \
     do {                                                        \
         if (!(c)) {                                             \

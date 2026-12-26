@@ -14,36 +14,10 @@
  * MDP does not run from a display PLL or RotPrepare is 0. A branch that does not start is switched off again.
  */
 #include "op8pep.h"
-
-#define ROT_CBCR_EN    0x00000001u
-#define ROT_CBCR_OFF   0x80000000u
-#define ROT_GDSC_ON    0x80000000u
-#define ROT_RCG_UPDATE 0x00000001u
-#define ROT_RCG_MASK   0x0000371fu /* MODE 13:12, SRC_SEL 10:8, SRC_DIV 4:0 */
-
-enum { RotGdsc, RotMdpCbcr, RotMdpCmd, RotMdpCfg, RotCmd, RotCfg, RotCbcr, RotAxi, RotRegs };
-/* Record states (Status_RotPrepareV1 word 1). */
-enum {
-    RotNotRun,
-    RotWasOn,
-    RotTurnedOn,
-    RotNoMap,
-    RotNoGdsc,
-    RotNoMdpPll,
-    RotRcgStuck,
-    RotAxiStuck,
-    RotBranchStuck,
-    RotReadOnly
-};
-
-typedef struct {
-    volatile ULONG *reg[RotRegs];
-} OP8_ROT_IO;
-#ifndef OP8_HOST_TEST
-#define RotRd(io, r)    READ_REGISTER_ULONG((volatile ULONG *)(io)->reg[r])
-#define RotWr(io, r, v) WRITE_REGISTER_ULONG((volatile ULONG *)(io)->reg[r], (v))
-#define RotStall(us)    KeStallExecutionProcessor(us)
-#endif
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_RotPrepare.h"
+#include "PEP_RotPrepare_internal.h"
 
 static BOOLEAN RotWait(OP8_ROT_IO *io, ULONG r, ULONG bit, ULONG limit)
 {

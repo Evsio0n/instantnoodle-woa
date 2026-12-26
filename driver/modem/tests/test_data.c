@@ -2,8 +2,12 @@
 /* mdm_data.c against made-up packets (documentation addresses only): the QMAP frame, sending only while the session is
  * up, what the modem's transfers hold (commands, another mux, padding, cut frames), every packet of ours handed on. */
 #include "mdm.h"
+#include "mdm_qrtr.h"
+#include "mdm_data.h"
+#include "mdm_sat.h"
 #include <stdio.h>
 #include <stdlib.h>
+
 #define CHECK(c)                                                \
     do {                                                        \
         if (!(c)) {                                             \

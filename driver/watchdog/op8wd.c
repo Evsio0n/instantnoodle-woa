@@ -5,6 +5,7 @@
    key. Storm details also go to the OP8H marker page shared with op8usb. */
 #include <ntifs.h>
 #include <ntstrsafe.h>
+
 #define MAXC 16
 static KTIMER T[MAXC];
 static KDPC D[MAXC];

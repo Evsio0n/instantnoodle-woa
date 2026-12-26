@@ -15,68 +15,13 @@
  * Nothing here logs. The identifiers of struct mdm_cell go into the answers for Windows and nowhere else.
  */
 #include "mdm.h"
-
-enum { OPEN = 1, CLOSE = 2, COMMAND = 3, HOST_ERROR = 4 };
-
-#define OPEN_DONE      0x80000001u
-#define CLOSE_DONE     0x80000002u
-#define COMMAND_DONE   0x80000003u
-#define FUNCTION_ERROR 0x80000004u
-#define INDICATE       0x80000007u
-
-enum { ERR_OUT_OF_SEQUENCE = 2, ERR_LENGTH = 3, ERR_NOT_OPENED = 5, ERR_UNKNOWN = 6, ERR_MAX_TRANSFER = 8 };
-
-enum {
-    ST_OK = 0,
-    ST_FAILURE = 2,
-    ST_NO_SIM = 3,
-    ST_BAD_SIM = 4,
-    ST_PIN_REQUIRED = 5,
-    ST_NOT_REGISTERED = 7,
-    ST_NO_SUPPORT = 9,
-    ST_DETACHED = 12,
-    ST_MAX_CONTEXTS = 13,
-    ST_NOT_INITIALIZED = 14,
-    ST_NOT_ACTIVATED = 16,
-    ST_BAD_ACCESS_STRING = 18,
-    ST_BAD_USER = 19,
-    ST_RADIO_OFF = 20,
-    ST_BAD_PARAMETERS = 21,
-    ST_READ_FAILURE = 22,
-    ST_TOO_LONG = 26,
-};
-
-enum { ST_BAD_INDEX = 30, ST_SMS_TIMEOUT = 101, ST_SMS_FORMAT = 104 };
-
-/* the message service's commands (MBIM 1.0, 10.5.13 to 10.5.17) */
-enum { SMS_CONFIGURATION = 1, SMS_READ = 2, SMS_SEND = 3, SMS_DELETE = 4, SMS_STATUS = 5 };
-
-#define SMS_EVENTS (1u << SMS_CONFIGURATION | 1u << SMS_READ | 1u << SMS_STATUS)
-
-enum {
-    CID_CAPS = 1,
-    CID_READY = 2,
-    CID_RADIO = 3,
-    CID_PIN = 4,
-    CID_PIN_LIST = 5,
-    CID_HOME = 6,
-    CID_REGISTER = 9,
-    CID_PACKET = 10,
-    CID_SIGNAL = 11,
-    CID_CONNECT = 12,
-    CID_CONTEXTS = 13,
-    CID_IP = 15,
-    CID_SERVICES = 16,
-    CID_SUBSCRIBE = 19,
-    CID_STATISTICS = 20,
-};
+#include "mdm_cell.h"
+#include "mdm_mbim.h"
+#include "mdm_mbim_internal.h"
 
 static const uint8_t offered[] = {CID_CAPS,     CID_READY,    CID_RADIO,    CID_PIN,       CID_PIN_LIST,
                                   CID_HOME,     CID_REGISTER, CID_PACKET,   CID_SIGNAL,    CID_CONNECT,
                                   CID_CONTEXTS, CID_IP,       CID_SERVICES, CID_SUBSCRIBE, CID_STATISTICS};
-#define ALL_EVENTS                                                                                  \
-    (1u << CID_READY | 1u << CID_RADIO | 1u << CID_REGISTER | 1u << CID_PACKET | 1u << CID_SIGNAL | \
-     1u << CID_CONNECT | 1u << CID_IP)
 
 /* (as the bytes go on the wire) */
 static const uint8_t basic_connect[16] = {0xa2, 0x89, 0xcc, 0x33, 0xbc, 0xbb, 0x8b, 0x4f,
@@ -87,12 +32,7 @@ static const uint8_t sms_service[16] = {0x53, 0x3f, 0xbe, 0xeb, 0x14, 0xfe, 0x44
 static const uint8_t ex_service[16] = {0x3d, 0x01, 0xdc, 0xc5, 0xfe, 0xf5, 0x4d, 0x05,
                                        0x0d, 0x3a, 0xbe, 0xf7, 0x05, 0x8e, 0x9a, 0xaf};
 
-enum { EX_SYSTEM = 5, EX_CAPS = 6, EX_MAPPING = 7, EX_SLOT = 8, EX_VERSION = 15 };
-
 static const uint8_t ex_offered[] = {EX_SYSTEM, EX_CAPS, EX_MAPPING, EX_SLOT, EX_VERSION};
-#define EX_EVENTS (1u << EX_SLOT)
-
-enum { ST_BUSY_CALL = 15 };
 
 static const uint8_t context_none[16] = {0xb4, 0x3f, 0x75, 0x8c, 0xa5, 0x60, 0x4b, 0x46,
                                          0xb3, 0x5e, 0xc5, 0x86, 0x96, 0x41, 0xfb, 0x54};
@@ -125,13 +65,6 @@ static void put_ip(uint8_t *c, uint32_t a)
     c[2] = (uint8_t)(a >> 8);
     c[3] = (uint8_t)a;
 }
-
-/* An information buffer being written: `fixed` bytes of fields, then the strings they point at. */
-struct info {
-    uint8_t *b;
-    uint32_t size, n;
-    bool short_buffer;
-};
 
 static bool info_start(struct info *o, uint8_t *b, uint32_t size, uint32_t fixed)
 {

@@ -4,8 +4,11 @@
  * services say by themselves kept and handed over, and the audio DSP's road (mdm_sat.c): its hello, its requests done
  * and answered, the modem's going. hk_mhi's functions are recorders here. */
 #include "mdm.h"
+#include "mdm_qrtr.h"
+#include "mdm_sat.h"
 #include <stdio.h>
 #include <stdlib.h>
+
 #define CHECK(c)                                                \
     do {                                                        \
         if (!(c)) {                                             \

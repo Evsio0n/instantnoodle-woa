@@ -20,7 +20,7 @@ typedef struct _OP8_ROUTE_INFO {
     ULONG Smr;  /* its SMR value */
     ULONG S2cr; /* its S2CR value */
     ULONG
-        Type; /* S2CR TYPE [17:16] (0 translate, 1 bypass, 2 fault); decoded only for a single match, else 0xFFFFFFFF */
+    Type; /* S2CR TYPE [17:16] (0 translate, 1 bypass, 2 fault); decoded only for a single match, else 0xFFFFFFFF */
     ULONG Bank;    /* S2CR CBNDX [7:0] for a single TYPE 0 match, else 0xFFFFFFFF */
     ULONG Matches; /* valid SMRs that match the stream */
     ULONG Groups;  /* sIDR0.NUMSMRG */

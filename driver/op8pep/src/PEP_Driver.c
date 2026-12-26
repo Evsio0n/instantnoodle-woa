@@ -13,6 +13,21 @@
  * unload routine.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Driver.h"
+#include "PEP_Links.h"
+#include "PEP_Monitor.h"
+#include "PEP_Wd.h"
+#include "Acpi_Object.h"
+#include "Acpi_DeviceData.h"
+#include "PEP_Main.h"
+#include "PEP_IdleWork.h"
+#include "PEP_Rpmh.h"
+#include "PEP_CpuPpm.h"
+#include "PEP_ResourceInterface.h"
+#include "PEP_Bcm.h"
+#include "PEP_Thermal.h"
 #include "Op8QcdxPrivate.h"
 #include <initguid.h>
 #include <devpkey.h>

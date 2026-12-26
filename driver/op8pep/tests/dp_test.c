@@ -5,6 +5,7 @@
  *   cc -std=c11 -Wall -Wextra -Itests/host -Iinc tests/dp_test.c -o dp_test && ./dp_test
  */
 #include <stdio.h>
+
 #define OP8_HOST_TEST 1
 #include "op8pep.h"
 #include "Op8DpClock.h"

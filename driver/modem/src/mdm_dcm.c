@@ -24,6 +24,8 @@
  * Android's daemon does. When it is only answered, the modem's IMS waits for the end for good and never registers again.
  */
 #include "mdm.h"
+#include "mdm_qrtr.h"
+#include "mdm_dcm.h"
 
 static uint32_t get_le32(const uint8_t *p)
 {

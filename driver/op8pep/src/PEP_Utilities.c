@@ -4,6 +4,7 @@
  * slot that is not complete yet.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
 
 OP8LOG g_Op8Log;
 

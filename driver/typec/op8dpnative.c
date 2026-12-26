@@ -2,35 +2,9 @@
 /* No hardware access. Provide qcdx with the port-0 state and callbacks through
  * IRP_MN_QUERY_INTERFACE. The session outlives removal until the last release. */
 #include "op8dpnative.h"
+#include "op8dpnative_internal.h"
 
 const GUID Op8DpNativeGuid = {0x86261f2e, 0xb53a, 0x4a26, {0x8f, 0x26, 0x32, 0x79, 0x00, 0x33, 0x1c, 0xf8}};
-typedef NTSTATUS (*OP8_DP_NOTIFY)(PVOID, ULONG, ULONG);
-
-typedef struct {
-    INTERFACE Header;
-    PVOID Reserved20[4];
-    volatile LONG *State[4];
-    OP8_DP_NOTIFY StateChanged, Attention;
-    PVOID Reserved70[2];
-} OP8_DP_V1;
-
-C_ASSERT(sizeof(OP8_DP_V1) == 128);
-C_ASSERT(FIELD_OFFSET(OP8_DP_V1, State) == 0x40);
-C_ASSERT(FIELD_OFFSET(OP8_DP_V1, StateChanged) == 0x60);
-C_ASSERT(FIELD_OFFSET(OP8_DP_V1, Attention) == 0x68);
-
-typedef struct _OP8_DP_SESSION {
-    KMUTEX Lock;
-    PDEVICE_OBJECT Fdo;
-    volatile LONG State;
-    LONG References; /* Query grants one. Each additional Reference must be balanced. */
-    BOOLEAN Stopped;
-    PVOID Consumer;
-    OP8_DP_NOTIFY StateChanged, Attention;
-    LONG LastDelivered;
-    ULONG Queries, StateCalls, IrqCalls;
-    NTSTATUS LastStateStatus, LastIrqStatus;
-} OP8_DP_SESSION;
 
 static VOID Enter(OP8_DP_SESSION *s) { KeWaitForSingleObject(&s->Lock, Executive, KernelMode, FALSE, NULL); }
 

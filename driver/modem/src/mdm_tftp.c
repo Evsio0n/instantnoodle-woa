@@ -10,6 +10,9 @@
  * wsize is answered with 1: one block, then its acknowledgement (as XNU).
  */
 #include "mdm.h"
+#include "mdm_fat.h"
+#include "mdm_qrtr.h"
+#include "mdm_tftp.h"
 
 enum { RRQ = 1, WRQ, DATA, ACK, ERROR, OACK };
 

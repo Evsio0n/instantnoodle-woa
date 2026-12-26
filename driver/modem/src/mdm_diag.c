@@ -26,6 +26,9 @@
  * numbers, the second its number alone; the rest is counted.
  */
 #include "mdm.h"
+#include "mdm_diag.h"
+#include "mdm_sat.h"
+#include "mdm_diag_internal.h"
 
 static const uint32_t allowed[] = {
 #if __has_include("mdm_diag_allow.inc")
@@ -33,20 +36,17 @@ static const uint32_t allowed[] = {
 #endif
     0xffffffffu /* (no message has this number: the list is never empty for the compiler) */
 };
-#define ALLOWED (sizeof(allowed) / sizeof(allowed[0]) - 1)
 
 static const uint32_t traced[] = {
 #if __has_include("mdm_trace_allow.inc")
 #include "mdm_trace_allow.inc"
 #endif
     0xffffffffu};
-#define TRACED (sizeof(traced) / sizeof(traced[0]) - 1)
 static const uint32_t heard[] = {
 #if __has_include("mdm_trace_heard.inc")
 #include "mdm_trace_heard.inc"
 #endif
     0xffffffffu};
-#define HEARD (sizeof(heard) / sizeof(heard[0]) - 1)
 
 uint32_t mdm_trace_allow_count(void) { return (uint32_t)TRACED; }
 
@@ -172,15 +172,6 @@ static int trace_request(struct mdm_diag *d, const uint32_t *words, uint32_t n)
     return send_request(d, b, 8 + 4 * n);
 }
 
-/* the clients are 52 (the data systems) and 89 (IMS), as the modem's own code makes the buffers (0xd9dba098);
-   the text table's 74 is only what a message without a client of its own is filed under. Buffers of IMS: 0 sends each
-   message by itself, 1 (the wordy one) keeps them; of the data systems: 1 (wordy) keeps them, 2 sends on a timer, 3 and 4
-   by themselves.
-   ON: those two clients and no other (action 1). SEND: the two wordy buffers are sent on a timer too (action 2, mode 0xe).
-   FLUSH: what the keeping buffers hold now (action 5). OFF: no client at all (action 1 with an empty list). The modem
-   keeps none of it over a restart. */
-enum { TRACE_DATA = 52, TRACE_IMS = 89 };
-
 int mdm_diag_trace(struct mdm_diag *d, enum mdm_trace_ask what)
 {
     static const uint32_t on[5] = {1, 0, 2, TRACE_DATA | 0x1e << 16, TRACE_IMS | 0x03 << 16},
@@ -280,8 +271,6 @@ static uint32_t record_ms(const uint8_t *w)
     uint64_t ticks = (uint64_t)(w[2] | (uint32_t)w[3] << 8) << 32 | get_le32(w + 4);
     return (uint32_t)(ticks / 19200u);
 }
-
-enum { TRACE_ONE = 5, TRACE_CLOCKS = 13 }; /* a packet's kind */
 
 /* a message of neither list: counted, and for the first few different ones the number and how often */
 static void count_unlisted(struct mdm_diag *d, uint32_t number)

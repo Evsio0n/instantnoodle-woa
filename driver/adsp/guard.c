@@ -6,18 +6,8 @@
  * limiter and fade-in. No speaker temperature or excursion feedback.
  */
 #include "guard.h"
+#include "guard_internal.h"
 
-#define G_ONE         (1ll << 30)
-#define G_FULL        32768
-#define PEAK_LIMIT    (3 * 8)
-#define RMS_LIMIT     (6 * 8)
-#define FAST_LIMIT    (9 * 8)
-#define SLOW_LIMIT    (12 * 8)
-#define RMS_FRAMES    9600
-#define FAST_FRAMES   144000
-#define SLOW_FRAMES   2880000
-#define RELEASE_SHIFT 11
-#define G_MAX_FRAMES  1024
 static const ULONG Eighths[48] = {
     1073741824, 1058400094, 1043277569, 1028371116, 1013677647, 999194121, 984917536, 970844937, 956973408, 943300077,
     929822112,  916536722,  903441154,  890532697,  877808678,  865266461, 852903448, 840717079, 828704830, 816864213,
@@ -25,7 +15,6 @@ static const ULONG Eighths[48] = {
     697268218,  687305580,  677485290,  667805313,  658263644,  648858308, 639587356, 630448869, 621440953, 612561743,
     603809400,  595182112,  586678091,  578295576,  570032831,  561888146, 553859832, 545946228,
 };
-#define SIX_DB 538145694ull
 static const LONG64 HpfB0 = 1054047540, HpfB1 = -2108095079, HpfB2 = 1054047540, HpfA1 = -2107733822,
                     HpfA2 = 1034714513;
 GUARD_STATE Gd;

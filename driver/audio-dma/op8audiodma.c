@@ -3,21 +3,10 @@
 // No hardware registers, DMA mappings or command queues are owned here.
 #include <ntddk.h>
 #include <wdf.h>
+#include "op8audiodma.h"
 
 static const GUID AudioRequesterInterface = {
     0xc46acff2, 0x484e, 0x4b5c, {0xb9, 0x0e, 0x41, 0x1d, 0x7f, 0xf8, 0x13, 0x05}};
-
-typedef struct {
-    volatile LONG Online;
-    volatile LONG Removed;
-    volatile LONG Open;
-} REQUESTER;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(REQUESTER, GetRequester)
-
-typedef struct {
-    BOOLEAN HoldsLease;
-} REQUESTER_FILE;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(REQUESTER_FILE, GetRequesterFile)
 
 DRIVER_INITIALIZE DriverEntry;
 EVT_WDF_DRIVER_DEVICE_ADD AddDevice;

@@ -8,6 +8,7 @@
  * of 3GPP TS 27.007 +CSQ: 0 = -113 dBm or less, 31 = -51 dBm or more, 99 unknown), libqmi's radio interface numbers.
  */
 #include "mdm.h"
+#include "mdm_cell.h"
 
 uint32_t mdm_bcd_text(const uint8_t *d, uint32_t n, char *out, uint32_t size)
 {

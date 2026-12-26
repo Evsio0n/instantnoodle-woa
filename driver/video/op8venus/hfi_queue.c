@@ -6,9 +6,11 @@
 #include "hfi_queue.h"
 #ifdef _KERNEL_MODE
 #include <ntddk.h>
+
 #define queue_fence() __asm__ volatile("dsb sy" ::: "memory")
 #else
 #include <stdatomic.h>
+
 #define queue_fence() atomic_thread_fence(memory_order_seq_cst)
 #endif
 
@@ -136,7 +138,7 @@ enum venus_queue_result venus_queue_receive(VENUS_HFI_QUEUES *queues, unsigned q
     if (qsize > VenusRingWords) {
         diag_fill(q, ring, 0, 0, diag);
         return VenusQueueInvalid;
-    }                                                              /* :262-263 */
+    } /* :262-263 */
     queue_fence();                                                 /* rmb() :266 */
     uint32_t recv_request = (type & VenusCtrlToHostMsg) ? 1u : 0u; /* :268-276 */
     if (rd == wr) {                                                /* :278-284 */
@@ -147,7 +149,7 @@ enum venus_queue_result venus_queue_receive(VENUS_HFI_QUEUES *queues, unsigned q
     if (rd >= qsize) {
         diag_fill(q, ring, 0, 0, diag);
         return VenusQueueInvalid;
-    }                                             /* rd_ptr bound, :286-290 */
+    } /* rd_ptr bound, :286-290 */
     uint32_t size = ring[rd], dwords = size >> 2; /* :292 */
     if (diag)
         diag->SizeWord = size;

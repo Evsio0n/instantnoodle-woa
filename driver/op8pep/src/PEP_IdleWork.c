@@ -9,6 +9,10 @@
  * PoFx that the component is ready.
  */
 #include "op8pep.h"
+#include "PEP_Main.h"
+#include "PEP_Owner.h"
+#include "PEP_IdleWork.h"
+#include "PEP_Thermal.h"
 
 /* Records the state and completes it. This says nothing about the hardware. */
 static BOOLEAN Op8CaptureIdle(OP8_OWNED *owner, PPEP_NOTIFY_COMPONENT_IDLE_STATE p)

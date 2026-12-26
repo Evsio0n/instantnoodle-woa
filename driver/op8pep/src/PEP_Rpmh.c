@@ -10,6 +10,9 @@
  * version. The outcome is saved as Status_RpmhV1.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Rpmh.h"
 #include "Op8Rpmh.h"
 
 #define RPMH_DISPLAY_USER  0u

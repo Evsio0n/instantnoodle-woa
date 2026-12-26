@@ -6,24 +6,12 @@
 #include <wdf.h>
 #include <vhf.h>
 #include "report.h"
-
-enum { SDA, SCL, IRQ_LEVEL, PIN_RANGES };
+#include "Sy771.h"
 
 static const struct {
     ULONG address, bytes;
 } Layout[PIN_RANGES] = {{0x0f524000, 8}, {0x0f525000, 8}, {0x0f527004, 4}};
 
-typedef struct {
-    volatile ULONG *pin[PIN_RANGES];
-    WDFTIMER timer;
-    WDFSPINLOCK schedule;
-    BOOLEAN running;
-    VHFHANDLE hid;
-    FINGER slots[MAX_CONTACTS];
-    BOOLEAN dirty;
-    ULONG ticks, errors;
-} TOUCH;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(TOUCH, DeviceContext)
 DRIVER_INITIALIZE DriverEntry;
 static EVT_WDF_DRIVER_DEVICE_ADD SyAdd;
 static EVT_WDF_DEVICE_PREPARE_HARDWARE SyPrepare;

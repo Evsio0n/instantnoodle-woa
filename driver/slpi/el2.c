@@ -338,7 +338,7 @@ BOOLEAN El2Start(VOID)
     if (!El2Cbcr(4, 0x00163010ULL, 0x80100004u, FALSE)) {
         fail = 4;
         goto out;
-    }                                         /* S4 */
+    } /* S4 */
     El2Rmw(5, 0x00163008ULL, 0x80107FF5u, 0); /* S5  HW_CTL (bit 1) and bit 3 off */
     if (!El2Cbcr(6, 0x02B19018ULL, 0x80000006u, TRUE)) {
         fail = 6;
@@ -347,7 +347,7 @@ BOOLEAN El2Start(VOID)
     if (!El2Cbcr(7, 0x02B1901CULL, 0x80000006u, TRUE)) {
         fail = 7;
         goto out;
-    }                                        /* S7  SSC CC */
+    } /* S7  SSC CC */
     __asm__ volatile("dsb sy" ::: "memory"); /* S8  DSB, then keep QDSP6SS+0x18 */
     save = ReadPhys32(0x02400018ULL) & 0xFFFF0002u;
     LogPrint("[%6lu ms] el2 S8  02400018: saved %#010lx\n", ElapsedMs(), save);
@@ -380,7 +380,7 @@ BOOLEAN El2Start(VOID)
     if (!El2Cbcr(12, 0x02B1901CULL, 0x80000006u, TRUE)) {
         fail = 12;
         goto out;
-    }                                          /* S12 = S7 again */
+    } /* S12 = S7 again */
     El2Rmw(13, 0x02400038ULL, 0x80000000u, 1); /* S13 QDSP6SS_XO_CBCR */
     El2Rmw(13, 0x0240003CULL, 0x80000000u, 1); /*     QDSP6SS_SLEEP_CBCR */
     El2Rmw(13, 0x02400020ULL, 0x80000000u, 1); /*     QDSP6SS_CORE_CBCR */

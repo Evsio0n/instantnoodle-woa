@@ -4,30 +4,10 @@
  * An unknown id is not guessed. The EFS the modem hands over to be saved is dropped.
  */
 #include "mdm.h"
-
-enum {
-    SAHARA_HELLO = 1,
-    SAHARA_HELLO_RESP,
-    SAHARA_READ_DATA,
-    SAHARA_END_IMAGE_TX,
-    SAHARA_DONE,
-    SAHARA_DONE_RESP,
-    SAHARA_RESET,
-    SAHARA_RESET_RESP,
-    SAHARA_MEM_DEBUG,
-    SAHARA_MEM_READ,
-    SAHARA_CMD_READY,
-    SAHARA_CMD_SWITCH_MODE,
-    SAHARA_CMD_EXEC,
-    SAHARA_CMD_EXEC_RESP,
-    SAHARA_CMD_EXEC_DATA,
-    SAHARA_64BIT_MEM_DEBUG,
-    SAHARA_64BIT_MEM_READ,
-    SAHARA_READ_DATA64
-};
-
-#define SBL_UL 2
-#define EFS_UL 10
+#include "mdm_fat.h"
+#include "mdm_sahara.h"
+#include "mdm_sat.h"
+#include "mdm_sahara_internal.h"
 
 /* image ids -> files of image/sdx55m/ */
 static const struct {
@@ -215,8 +195,6 @@ void mdm_sahara_packet(struct mdm_sahara *s, const uint8_t *p, uint32_t length)
 }
 
 /* ---- EFS saves on channel 11 ---- */
-
-enum { EFS_IDLE, EFS_TABLE, EFS_REGION };
 
 static void efs_read(struct mdm_sahara *s, uint64_t address, uint32_t length)
 {

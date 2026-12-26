@@ -4,15 +4,7 @@
    and helpers.c. See platform_get_bufreq (helpers.c:619-665), bufreq_dec
    (hfi_plat_bufs_v6.c:1182-1257) and output_buffer_count (:1157-1180). */
 #include "bufsize.h"
-
-#define V6_HFI_DMA_ALIGNMENT         256u           /* v6.c:24 */
-#define V6_MAX_FE_NBR_CTRL_LINE      64u            /* MAX_FE_NBR_CTRL_LCU{64,32,16}_LINE_BUFFER_SIZE :25-28 */
-#define V6_MAX_SE_NBR_CTRL_LINE      (128u / 8u)    /* MAX_SE_NBR_CTRL_LCU{64,32,16}_LINE_BUFFER_SIZE :33-35 */
-#define V6_MAX_TILE_COLUMNS          32u            /* :41 */
-#define V6_BIN_BUFFER_THRESHOLD      (1280u * 736u) /* :45 */
-#define V6_HDR10_HIST_EXTRADATA_SIZE 4096u          /* :230 */
-#define V6_NUM_MBS_4K                ((((4096u + 15u) >> 4) * ((2304u + 15u) >> 4))) /* :227 */
-#define V6_MB_SIZE_IN_PIXEL          (16u * 16u)                                     /* :228 */
+#include "bufsize_internal.h"
 
 static inline uint32_t v6_vpxd_lb_fe_left_ctrl(uint32_t w, uint32_t h) /* :152-161 */
 {
@@ -27,14 +19,6 @@ static inline uint32_t v6_vpxd_lb_se_left_ctrl(uint32_t w, uint32_t h) /* :168-1
     return v6_max3(((h + 15u) >> 4) * V6_MAX_SE_NBR_CTRL_LINE, ((h + 31u) >> 5) * V6_MAX_SE_NBR_CTRL_LINE,
                    ((h + 63u) >> 6) * V6_MAX_SE_NBR_CTRL_LINE);
 }
-
-#define V6_VPXD_LB_FE_TOP_CTRL(w)           ((V6_ALIGN((w), 64) + 8u) * 10u * 2u)                        /* :163-164 */
-#define V6_VPXD_LB_SE_TOP_CTRL(w)           ((((w) + 15u) >> 4) * V6_MAX_FE_NBR_CTRL_LINE)               /* :165-166 */
-#define V6_VPXD_LB_RECON_DMA_METADATA_WR(h) V6_ALIGN((V6_ALIGN((h), 16) / (4u / 2u)) * 64u, 32)          /* :179-180 */
-#define V6_VP9D_LB_FE_TOP_DATA(w)           ((V6_ALIGN(V6_ALIGN((w), 16), 64) + 8u) * 10u * 2u)          /* :183-184 */
-#define V6_VP9D_LB_PE_TOP_DATA(w)           ((V6_ALIGN(V6_ALIGN((w), 16), 64) >> 6) * 176u)              /* :187-188 */
-#define V6_VP9D_LB_VSP_TOP(w)               (((V6_ALIGN(V6_ALIGN((w), 16), 64) >> 6) * 64u * 8u) + 256u) /* :191-192 */
-#define V6_IRIS2_VP9D_COMV_SIZE             ((((8192u + 63u) >> 6) * ((4320u + 63u) >> 6) * 8u * 8u * 2u * 8u)) /* :194-195 */
 
 static inline uint32_t v6_size_vpss_lb(uint32_t w, uint32_t h, uint32_t pipes) /* :232-266 (4tap/div2 terms 0) */
 {

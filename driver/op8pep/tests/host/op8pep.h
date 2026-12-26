@@ -3,6 +3,7 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+
 typedef uint32_t ULONG;
 typedef uint16_t USHORT;
 typedef uint8_t UCHAR, BOOLEAN;

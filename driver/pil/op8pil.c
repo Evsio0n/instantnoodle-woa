@@ -14,42 +14,14 @@
  * Events go to the OP8H marker page and, at PASSIVE_LEVEL, \SystemRoot\op8pil.log.
  */
 #include "venus_el2.h"
+#include "op8pil_internal.h"
 
 static const GUID VenusSubsystem = {0xa5fa4c42, 0x185d, 0x48e8, {0xbf, 0x69, 0x50, 0xce, 0xaa, 0x8e, 0x0d, 0x82}};
 static const GUID GpuSubsystem = {0xc7e8fde3, 0x884c, 0x42c4, {0x82, 0x26, 0xbb, 0xd6, 0xaf, 0x3e, 0x22, 0x81}};
 static const GUID GUID_OP8_PIL = {0xe2eb84c1, 0x4068, 0x4994, {0xa4, 0x8f, 0xf3, 0xac, 0x0d, 0x38, 0xdc, 0x29}};
-#define IOCTL_PIL_LOAD    0x9C41241Cu // GUID, PAS id, WCHAR path[260]
-#define IOCTL_PIL_AUTH    0x9C412410u // ULONG scratch value
-#define IOCTL_PIL_UNLOAD  0x9C412408u // GUID (qcdx sub_1402B9598 on GPU power-down)
-#define PIL_LOAD_IN_BYTES 540
-#define PAS_MAX           64
-#define PAS_VENUS         9
-#define PAS_GPU           13
-#define VENUS_BASE        0x8e800000ULL
-#define GPU_BASE          0x8e21a000ULL
-#define GPU_BYTES         0x2000ULL
-#define IMAGE_MAX_BYTES   (16u * 1024 * 1024)
-
-typedef struct {
-    PDEVICE_OBJECT Lower;
-    PDEVICE_OBJECT Pdo;
-    UNICODE_STRING Link;
-    BOOLEAN LinkValid;
-} OP8_EXT;
 
 static KEVENT PilLock;              // synchronization event used as a PASSIVE_LEVEL lock
 static UINT64 PasLoaded, PasAuthed; // bit per PAS id
-
-// LOAD binds the file object to a PAS id. AUTH uses that binding.
-typedef enum { PilIdle, PilLoaded, PilAuthenticated } PIL_PHASE;
-
-typedef struct _PIL_SESSION {
-    struct _PIL_SESSION *Next;
-    PFILE_OBJECT File;
-    ULONG64 Serial;
-    ULONG Pas;
-    PIL_PHASE Phase;
-} PIL_SESSION;
 
 static PIL_SESSION *Sessions;
 static ULONG64 NextSerial, PasOwner[PAS_MAX]; // serials never name another live file
@@ -141,11 +113,6 @@ VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d)
     ZwClose(h);
 }
 
-// ARM SMCCC SMC64 SiP calls. See Linux qcom_scm-smc.c for interruption and busy handling.
-typedef struct {
-    UINT64 a0, a1, a2, a3;
-} SCM_RES;
-
 static __declspec(noinline) SCM_RES ScmRaw(UINT64 x0, UINT64 x1, UINT64 x2, UINT64 x3, UINT64 x4, UINT64 *x6io)
 {
     register UINT64 r0 __asm__("x0") = x0;
@@ -185,12 +152,6 @@ static SCM_RES ScmCall(UINT32 svc, UINT32 cmd, UINT64 arginfo, UINT64 a0, UINT64
     }
     return r;
 }
-
-#define PAS_SVC            2
-#define PAS_INIT_IMAGE     1
-#define PAS_MEM_SETUP      2
-#define PAS_AUTH_AND_RESET 5
-#define PAS_IS_SUPPORTED   7
 
 // Require an explicit pil_video_mem address. The GPU defaults to pil_gpu_region.
 static UINT64 BoardRegion(ULONG pas, ULONG setting)
@@ -258,16 +219,6 @@ static NTSTATUS ReadImage(PCWSTR path, PUCHAR *data, ULONG *bytes)
     return s;
 }
 
-// ELF32 and ELF64 program headers read into one form; offsets, addresses and sizes as 64-bit.
-typedef struct {
-    ULONG type, flags;
-    ULONG64 offset, paddr, filesz, memsz;
-} PHDR;
-
-#define MDT_TYPE(f)     (((f) >> 24) & 7)
-#define MDT_TYPE_HASH   2
-#define MDT_RELOCATABLE (1u << 27)
-
 static ULONG ElfPhdrs(PUCHAR img, ULONG bytes, PHDR *ph, ULONG max)
 {
     if (bytes < 0x34 || *(UINT32 *)img != 0x464c457f || (img[4] != 1 && img[4] != 2) || img[5] != 1 || img[6] != 1)
@@ -306,11 +257,6 @@ static ULONG ElfPhdrs(PUCHAR img, ULONG bytes, PHDR *ph, ULONG max)
 }
 
 static BOOLEAN Loadable(const PHDR *p) { return p->type == 1 && MDT_TYPE(p->flags) != MDT_TYPE_HASH && p->memsz; }
-
-typedef struct {
-    ULONG Hash;
-    ULONG64 Base, Size;
-} IMAGE_LAYOUT;
 
 static BOOLEAN ImageLayout(const PHDR *ph, ULONG num, ULONG bytes, ULONG64 region, ULONG64 limit, IMAGE_LAYOUT *layout)
 {

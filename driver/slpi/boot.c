@@ -8,15 +8,7 @@
 #include "boot.h"
 
 #include <ntstrsafe.h>
-
-#define AOSS_PHYS  0x0c300000ULL
-#define SMEM_PHYS  0x80900000ULL
-#define CMDDB_PHYS 0x80860000ULL
-#define CMDDB_SIZE 0x00020000u
-#define RSC_PHYS   0x18220000ULL
-#define IPCC_PHYS  0x00408000ULL
-#define MUTEX_PHYS 0x01f43000ULL
-#define SIG_SMP2P  2u
+#include "boot_regs.h"
 
 static volatile UCHAR *Aoss, *Ipcc, *Rsc;
 volatile UCHAR *Mutex;
@@ -286,7 +278,6 @@ BOOLEAN ReadAll(PCWSTR path, BLOB *b)
     return b->data != NULL;
 }
 
-#define MAXSEG 48
 BLOB Mdt;
 static BLOB Seg[MAXSEG];
 
@@ -378,7 +369,6 @@ static VOID FirmwareFree(VOID)
 }
 
 /* ---- RPMh: one AMC request on DRV2 TCS 2 ---- */
-#define TCS_FREE 2u
 
 static BOOLEAN RpmhVote(const ULONG *addr, const ULONG *val, ULONG n)
 {
