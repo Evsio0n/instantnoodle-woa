@@ -34,7 +34,7 @@
 #include "report/thermal.h"
 #include "feature_internal.h"
 
-OP8PEP_FEATURES g_Op8Features = { 0, 1, 1, 1, 0 };
+OP8PEP_FEATURES g_Op8Features = {0, 1, 1, 1, 0};
 static ULONG g_Op8AcceptRegistry = 1;
 
 static ULONG ReadDword(WDFKEY Key, PCWSTR Name, ULONG Default)
@@ -140,7 +140,7 @@ __declspec(noinline) VOID Op8BuildPlanRecord(OP8_RESOLVED_PLAN *out, ULONG64 wor
     out->bytes = sizeof(*out);
     out->demand = word;
     out->veto = veto;
-    out->plan = (Op8Plan){ { 0 } };
+    out->plan = (Op8Plan){{0}};
     out->valid = (ULONG)Op8ResolveDemand(word, &out->plan);
 }
 

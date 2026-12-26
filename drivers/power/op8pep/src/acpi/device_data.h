@@ -5,6 +5,7 @@
 #include "object.h"
 
 #define OP8_MAX_STND 64
+
 typedef struct _OP8_STND_DEVICE {
     ULONG Method;     /* name of the method that was evaluated */
     ULONG Components; /* number of COMPONENT packages */
@@ -27,6 +28,7 @@ extern volatile LONG g_Op8GpuSchema;
 
 #define OP8_PSTATE_NONE     4095u /* "no state", the value qcpep uses */
 #define OP8_GPU_PSTATE_SETS 8
+
 typedef struct _OP8_GPU_PSTATE_SET {
     USHORT States;  /* number of PSTATE entries, numbered 0..States-1 */
     USHORT Init;    /* INIT_PSTATE or OP8_PSTATE_NONE */

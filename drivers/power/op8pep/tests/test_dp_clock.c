@@ -16,6 +16,7 @@ static struct {
     int writes;
     ULONG active[0x400];
 } M; /* running: a bit for each source that runs */
+
 static ULONG ModelRead(ULONG o);
 static void ModelWrite(ULONG o, ULONG v);
 #define ReadDispReg(p, o)     ((void)(p), ModelRead(o))
@@ -24,13 +25,13 @@ static void ModelWrite(ULONG o, ULONG v);
 #include "display/dp_clock.c"
 
 static int bad, checks;
-#define CHECK(c)                                                                                                       \
-    do {                                                                                                               \
-        checks++;                                                                                                      \
-        if (!(c)) {                                                                                                    \
-            bad++;                                                                                                     \
-            printf("FAIL line %d: %s\n", __LINE__, #c);                                                                \
-        }                                                                                                              \
+#define CHECK(c)                                        \
+    do {                                                \
+        checks++;                                       \
+        if (!(c)) {                                     \
+            bad++;                                      \
+            printf("FAIL line %d: %s\n", __LINE__, #c); \
+        }                                               \
     } while (0)
 
 static ULONG ModelRead(ULONG o)
@@ -41,6 +42,7 @@ static ULONG ModelRead(ULONG o)
     }
     return M.v[o];
 }
+
 static void ModelWrite(ULONG o, ULONG v)
 {
     M.writes++;
@@ -50,6 +52,7 @@ static void ModelWrite(ULONG o, ULONG v)
         M.v[o] &= ~1u;
     }
 }
+
 static void Phone(ULONG running)
 {
     memset(&M, 0, sizeof(M));
@@ -58,7 +61,7 @@ static void Phone(ULONG running)
 
 int main(void)
 {
-    OP8_DP_CLOCK link = { 1, 1, 0, 0 }, pixel = { 2, 0, 1, 2 }, whole = { 2, 3, 0, 0 }, crystal = { 0, 0, 0, 0 };
+    OP8_DP_CLOCK link = {1, 1, 0, 0}, pixel = {2, 0, 1, 2}, whole = {2, 3, 0, 0}, crystal = {0, 0, 0, 0};
     Phone(7);
     CHECK(Op8DpClockSet(0, 0x178, 0, &link) && M.active[0x178] == 0x100 && M.v[0x4c] == 0 && M.writes == 2);
     CHECK(Op8DpClockSet(0, 0x1ac, 0x4c, &pixel) && M.active[0x1ac] == 0x2200 && M.v[0x1b4] == 1 &&

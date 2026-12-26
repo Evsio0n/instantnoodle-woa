@@ -5,6 +5,7 @@
 
 #define OP8_SMMU_MAX       48
 #define OP8_SMMU_NOT_TRIED 0x7FFFFFFF
+
 typedef struct _OP8_SMMU_PROBE {
     ULONG Ms;           /* KeQueryInterruptTime / 10000 */
     LONG ListStatus[2]; /* IoGetDeviceInterfaces for MMU0, MMU1 (enabled interfaces only) */

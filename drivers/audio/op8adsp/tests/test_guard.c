@@ -31,6 +31,6 @@ static int exercise(unsigned channel, int input_peak, int gain_db)
 
 int main(void)
 {
-    return exercise(0, 0, 0) || exercise(0, 32767, 0) ||
-           exercise(1, 32767, 0) || exercise(0, 32767, 12) || exercise(1, 3000, 0);
+    return exercise(0, 0, 0) || exercise(0, 32767, 0) || exercise(1, 32767, 0) || exercise(0, 32767, 12) ||
+           exercise(1, 3000, 0);
 }

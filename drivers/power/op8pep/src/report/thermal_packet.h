@@ -7,6 +7,7 @@
 
 #define OP8_THERMAL_NAME   L"\\Callback\\Op8In2010ThermalV1"
 #define OP8_TSENS_REQUIRED 0x01ffffffu
+
 enum {
     Op8NoSample = 1,
     Op8SensorLost = 2,

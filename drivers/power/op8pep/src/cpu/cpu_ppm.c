@@ -72,38 +72,19 @@ static volatile LONG g_CpuLimitKey[CPU_DOMAINS]; /* last answer: row | limited <
 static volatile LONG g_CpuPending;               /* bit n: CPUn owes Windows a constraint-change request */
 /* {29181FA1-4BF3-4c2e-B314-A6D226322B00} GUID_PPM_PERF_CONSTRAINT_CHANGE (pepfx.h); our own copy, compared by value. */
 static const GUID g_CpuConstraintChange = {
-    0x29181fa1, 0x4bf3, 0x4c2e, { 0xb3, 0x14, 0xa6, 0xd2, 0x26, 0x32, 0x2b, 0x00 }
-};
+    0x29181fa1, 0x4bf3, 0x4c2e, {0xb3, 0x14, 0xa6, 0xd2, 0x26, 0x32, 0x2b, 0x00}};
 
-static ULONG CpuDomain(ULONG cpu)
-{
-    return cpu < 4 ? 0 : cpu < 7 ? 1 : 2;
-}
+static ULONG CpuDomain(ULONG cpu) { return cpu < 4 ? 0 : cpu < 7 ? 1 : 2; }
 
-static ULONG CpuMembers(ULONG d)
-{
-    return d == 0 ? 4 : d == 1 ? 3 : 1;
-}
+static ULONG CpuMembers(ULONG d) { return d == 0 ? 4 : d == 1 ? 3 : 1; }
 
-static ULONG CpuOffered(ULONG d)
-{
-    return g_CpuRows[d] - g_CpuLow[d];
-}
+static ULONG CpuOffered(ULONG d) { return g_CpuRows[d] - g_CpuLow[d]; }
 
-static ULONG CpuTop(ULONG d)
-{
-    return g_CpuRows[d] - 1;
-}
+static ULONG CpuTop(ULONG d) { return g_CpuRows[d] - 1; }
 
-static VOID CpuCount(ULONG w)
-{
-    InterlockedIncrement(&g_CpuRec[w]);
-}
+static VOID CpuCount(ULONG w) { InterlockedIncrement(&g_CpuRec[w]); }
 
-static ULONG CpuNowMs(VOID)
-{
-    return (ULONG)(KeQueryInterruptTime() / 10000);
-}
+static ULONG CpuNowMs(VOID) { return (ULONG)(KeQueryInterruptTime() / 10000); }
 
 /* "\_SB.SYSM.CLUS.CPUn", n = 0..7, exact length; anything else is not a processor of ours. */
 static ULONG CpuFromId(PCUNICODE_STRING id)
@@ -131,7 +112,7 @@ static OP8_CPU_DEV *CpuFromHandle(PEPHANDLE h)
 /* Read-only map of the three EPSS pages and their LUTs. 0 = usable; else reason | domain << 8. */
 static ULONG CpuReadTable(VOID)
 {
-    static const ULONG64 base[CPU_DOMAINS] = { 0x18591000, 0x18592000, 0x18593000 };
+    static const ULONG64 base[CPU_DOMAINS] = {0x18591000, 0x18592000, 0x18593000};
     ULONG d, i;
     for (d = 0; d < CPU_DOMAINS; d++) {
         PHYSICAL_ADDRESS pa;
@@ -201,6 +182,7 @@ static ULONG CpuLimitKey(ULONG64 p, ULONG d)
 }
 
 static CALLBACK_FUNCTION CpuOnLimit;
+
 /* A packet from op8gov, in its governor thread. */
 static VOID CpuOnLimit(PVOID Context, PVOID Stamp, PVOID Packet)
 {
@@ -305,10 +287,7 @@ done:
     Op8Log(OP8EV_CPU_PPM, st, ((ULONG64)value << 32) | table, g_CpuMode);
 }
 
-ULONG Op8CpuPpmMode(VOID)
-{
-    return g_CpuMode;
-}
+ULONG Op8CpuPpmMode(VOID) { return g_CpuMode; }
 
 /* Processor DPM notifications. TRUE = it was ours, *Result is the answer; FALSE = the caller handles it. */
 BOOLEAN Op8CpuPpmDpm(ULONG Notification, PVOID Data, BOOLEAN *Result)
@@ -513,10 +492,7 @@ static VOID CpuRecordWant(ULONG d, ULONG row, ULONG minState, ULONG maxState)
 }
 
 /* Discrete state index (0 = fastest) -> hardware row; CPU_ROWS when out of range. */
-static ULONG CpuStateRow(ULONG d, ULONG state)
-{
-    return state < CpuOffered(d) ? CpuTop(d) - state : CPU_ROWS;
-}
+static ULONG CpuStateRow(ULONG d, ULONG state) { return state < CpuOffered(d) ? CpuTop(d) - state : CPU_ROWS; }
 
 /* Processor notifications. Some come with interrupts disabled, so only interlocked operations, one register read, a
  * spin lock and, up to DISPATCH_LEVEL, the callback to op8gov. */

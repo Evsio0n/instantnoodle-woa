@@ -4,6 +4,7 @@
 #include "op8pep.h"
 
 #define OP8_ACPI_OUT_BYTES 0x20000 /* large enough for STND and every method it lists */
+
 typedef struct _OP8_ARGS {
     const UCHAR *Cur, *End;
 } OP8_ARGS;

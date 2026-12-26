@@ -92,9 +92,9 @@ static ULONG g_GmuRec[OP8_GMU_STATUS_WORDS];
 /* PEP_DPM_PREPARE_DEVICE for an accepted \_SB.GPU0 only (PASSIVE_LEVEL by contract). */
 VOID Op8GmuPrepare(VOID)
 {
-    static const ULONG page[3] = { 0x00171000, 0x00152000, 0x03d91000 }; /* GCC 0x71004, GCC 0x52000, GPUCC 0x1000 */
-    PUCHAR map[3] = { NULL, NULL, NULL };
-    ULONG rec[OP8_GMU_STATUS_WORDS] = { 0 };
+    static const ULONG page[3] = {0x00171000, 0x00152000, 0x03d91000}; /* GCC 0x71004, GCC 0x52000, GPUCC 0x1000 */
+    PUCHAR map[3] = {NULL, NULL, NULL};
+    ULONG rec[OP8_GMU_STATUS_WORDS] = {0};
     ULONG st = GmuNoMap, i;
     if (KeGetCurrentIrql() != PASSIVE_LEVEL || InterlockedCompareExchange(&g_GmuBusy, 1, 0))
         return;

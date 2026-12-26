@@ -41,8 +41,8 @@ static BOOLEAN GpuNamedState(OP8_ARGS *it, const char *name, ULONG value)
 /* GRAPHICS F0 switches on the power domain first and the clocks in this order; F1 is the reverse. */
 static BOOLEAN GpuEnter(OP8_ARGS *state, ULONG level)
 {
-    static const char *const names[] = { "cx_gdsc",           "gpu_cc_cxo_clk",         "gcc_ddrss_gpu_axi_clk",
-                                         "gpu_cc_cx_gmu_clk", "gcc_gpu_memnoc_gfx_clk", "gpu_cc_cx_gmu_clk" };
+    static const char *const names[] = {"cx_gdsc",           "gpu_cc_cxo_clk",         "gcc_ddrss_gpu_axi_clk",
+                                        "gpu_cc_cx_gmu_clk", "gcc_gpu_memnoc_gfx_clk", "gpu_cc_cx_gmu_clk"};
     OP8_ARGS enter;
     if (level > 1 || !GpuPackage(state, &enter) || !GpuText(&enter, "ENTER"))
         return FALSE;
@@ -88,9 +88,9 @@ static BOOLEAN GpuGraphicsSet(OP8_ARGS *set, ULONG index)
 
 BOOLEAN GpuDefinition(ULONG index, OP8_ARGS top)
 {
-    static const UCHAR init[12] = { 1, 1, 0, 0, 2, 0, 1, 1, 1, 1, 1, 1 };
-    static const UCHAR preload[12] = { 0, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0 };
-    static const UCHAR sets[12] = { 6, 2, 4, 4, 6, 3, 6, 6, 6, 6, 6, 6 };
+    static const UCHAR init[12] = {1, 1, 0, 0, 2, 0, 1, 1, 1, 1, 1, 1};
+    static const UCHAR preload[12] = {0, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0};
+    static const UCHAR sets[12] = {6, 2, 4, 4, 6, 3, 6, 6, 6, 6, 6, 6};
     OP8_ARGS device, component;
     if (index >= 12 || !GpuPackage(&top, &device) || top.Cur != top.End || !GpuText(&device, "DEVICE") ||
         !GpuText(&device, "\\_SB.GPU0") || !GpuPackage(&device, &component) || device.Cur != device.End ||
@@ -155,7 +155,7 @@ static BOOLEAN GpuReadIndex(OP8_ARGS *it, ULONG *value)
 /* One PSTATE_SET body after its number. PSTATE entries must be numbered 0,1,2,... like qcpep's array. */
 static BOOLEAN GpuPstateSet(OP8_ARGS set, OP8_GPU_PSTATE_SET *out)
 {
-    ULONG states = 0, init = OP8_PSTATE_NONE, prepare = OP8_PSTATE_NONE, acted[4] = { 0 };
+    ULONG states = 0, init = OP8_PSTATE_NONE, prepare = OP8_PSTATE_NONE, acted[4] = {0};
     BOOLEAN seenInit = FALSE, seenPrepare = FALSE;
     while (set.Cur != set.End) {
         OP8_ARGS entry;

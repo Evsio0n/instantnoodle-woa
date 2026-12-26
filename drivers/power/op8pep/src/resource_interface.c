@@ -20,15 +20,12 @@ typedef struct {
 C_ASSERT(sizeof(OP8_RESOURCE_INTERFACE) == 40);
 C_ASSERT(FIELD_OFFSET(OP8_RESOURCE_INTERFACE, RegisterResources) == 32);
 
-static const GUID ResourceType = { 0xa0e1dd36, 0xdfb9, 0x4c0e, { 0xbb, 0xaa, 0x78, 0xf0, 0x74, 0x6b, 0xe1, 0x81 } };
+static const GUID ResourceType = {0xa0e1dd36, 0xdfb9, 0x4c0e, {0xbb, 0xaa, 0x78, 0xf0, 0x74, 0x6b, 0xe1, 0x81}};
 
 /* High half: generation, 0 = never opened. Low half: 0 closed, 1 waiting for a description, 2 accepted, 3 rejected. */
 static volatile LONG64 g_SmmcGate;
 
-ULONG64 Op8SmmcState(VOID)
-{
-    return (ULONG64)InterlockedCompareExchange64(&g_SmmcGate, 0, 0);
-}
+ULONG64 Op8SmmcState(VOID) { return (ULONG64)InterlockedCompareExchange64(&g_SmmcGate, 0, 0); }
 
 BOOLEAN Op8SmmcBegin(VOID)
 {
@@ -42,15 +39,9 @@ BOOLEAN Op8SmmcBegin(VOID)
     return (ULONG64)InterlockedCompareExchange64(&g_SmmcGate, (LONG64)next, (LONG64)token) == token;
 }
 
-VOID Op8SmmcEnd(VOID)
-{
-    InterlockedAnd64(&g_SmmcGate, (LONG64)0xffffffff00000000ULL);
-}
+VOID Op8SmmcEnd(VOID) { InterlockedAnd64(&g_SmmcGate, (LONG64)0xffffffff00000000ULL); }
 
-static BOOLEAN SmmcAccepting(ULONG64 token)
-{
-    return (token >> 32) != 0 && ((ULONG)token == 1 || (ULONG)token == 2);
-}
+static BOOLEAN SmmcAccepting(ULONG64 token) { return (token >> 32) != 0 && ((ULONG)token == 1 || (ULONG)token == 2); }
 
 static BOOLEAN SmmcCommit(ULONG64 token, BOOLEAN valid)
 {
@@ -66,6 +57,7 @@ static BOOLEAN SmmcCommit(ULONG64 token, BOOLEAN valid)
 }
 
 static EVT_WDFDEVICE_WDM_IRP_PREPROCESS Op8TraceRequest;
+
 /* Logs opens and interface queries before the framework answers them. Changes nothing. */
 static NTSTATUS Op8TraceRequest(WDFDEVICE device, PIRP irp)
 {
@@ -78,7 +70,7 @@ static NTSTATUS Op8TraceRequest(WDFDEVICE device, PIRP irp)
     } else if (stack->MajorFunction == IRP_MJ_PNP && stack->MinorFunction == IRP_MN_QUERY_INTERFACE &&
                irp->RequestorMode == KernelMode) {
         const GUID *type = stack->Parameters.QueryInterface.InterfaceType;
-        static const GUID bcm = { 0x99f8bbdb, 0x5b65, 0x444b, { 0xad, 0xbe, 0x5b, 0x87, 0xef, 0xed, 0xd7, 0x6c } };
+        static const GUID bcm = {0x99f8bbdb, 0x5b65, 0x444b, {0xad, 0xbe, 0x5b, 0x87, 0xef, 0xed, 0xd7, 0x6c}};
         if (type && RtlEqualMemory(type, &ResourceType, sizeof(*type)))
             event = OP8EV_SMMC_SEEN;
         if (type && RtlEqualMemory(type, &bcm, sizeof(*type)))
@@ -142,7 +134,7 @@ static NTSTATUS ResourceQuery(WDFDEVICE Device, LPGUID Type, PINTERFACE Exposed,
 NTSTATUS Op8AddResourceInterface(WDFDEVICE Device)
 {
     WDF_QUERY_INTERFACE_CONFIG config;
-    OP8_RESOURCE_INTERFACE iface = { 0 };
+    OP8_RESOURCE_INTERFACE iface = {0};
     iface.Header.Size = sizeof(iface);
     iface.Header.Version = 1;
     iface.Header.InterfaceReference = WdfDeviceInterfaceReferenceNoOp;

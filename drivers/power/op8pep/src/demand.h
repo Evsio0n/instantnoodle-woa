@@ -16,10 +16,7 @@ typedef struct {
     Op8RequestsV1 requested;
 } Op8Demand;
 
-static inline unsigned Op8SlotCount(unsigned index)
-{
-    return index == 0 ? 12u : (index < 3 ? 1u : 0u);
-}
+static inline unsigned Op8SlotCount(unsigned index) { return index == 0 ? 12u : (index < 3 ? 1u : 0u); }
 
 static inline unsigned Op8IdleLimit(unsigned index, unsigned component)
 {
@@ -57,7 +54,7 @@ static inline int Op8DemandCovered(uint64_t word, uint32_t observed)
 
 static inline Op8Demand Op8DescribeDemand(uint64_t word)
 {
-    Op8Demand d = { 0 };
+    Op8Demand d = {0};
     d.version = 1;
     d.sequence = (uint32_t)(word >> 32);
     d.components = (uint32_t)word & 0x0fffffffu;

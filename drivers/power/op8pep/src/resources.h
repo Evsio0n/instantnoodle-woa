@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #define OP8_GMU_F0_HZ 200000000u
+
 enum Op8Resource {
     MmuTcu,
     GpuSmmuDomain,
@@ -38,7 +39,7 @@ typedef struct {
 
 static inline Op8RequestsV1 Op8DirectRequests(uint32_t clients)
 {
-    Op8RequestsV1 plan = { { 0 } };
+    Op8RequestsV1 plan = {{0}};
     unsigned gpu = clients & Op8Graphics;
     plan.refs[MmuTcu] = gpu + !!(clients & Op8AppsMmu);
     plan.refs[GpuSmmuDomain] = plan.refs[GpuSmmuClock] = gpu + !!(clients & Op8GpuMmu);
@@ -56,7 +57,7 @@ typedef struct {
 
 static inline Op8VoteSources Op8SourcesFor(uint32_t clients)
 {
-    Op8VoteSources x = { { 0 }, { 0 } };
+    Op8VoteSources x = {{0}, {0}};
     uint32_t gpu = clients & Op8Graphics, mmu = clients & Op8GpuMmu;
     x.direct[MmuTcu] = clients & Op8AppsMmu;
     x.direct[GpuSmmuDomain] = x.direct[GpuSmmuClock] = mmu;
@@ -71,7 +72,7 @@ static inline Op8VoteSources Op8SourcesFor(uint32_t clients)
 static inline Op8Plan Op8MakePlan(uint32_t clients)
 {
     Op8VoteSources x = Op8SourcesFor(clients);
-    Op8Plan p = { { 0 } };
+    Op8Plan p = {{0}};
     for (unsigned i = 0; i < Op8ResourceCount; i++) {
         uint32_t bits = x.direct[i] | x.protect[i];
         p.refs[i] = (bits & 1u) + ((bits >> 1) & 1u) + ((bits >> 2) & 1u);

@@ -143,7 +143,7 @@ BOOLEAN Op8RunIdle(PPEP_WORK work)
     KeReleaseSpinLock(&g_Op8IdleLock, old);
 
     Op8ThermalRecord thermal;
-    OP8_POWER_REPORT report = { 0 };
+    OP8_POWER_REPORT report = {0};
     Op8PowerSnapshot(&thermal, &report);
 
     OP8_OWNED *pin = Op8Own(j->generation);

@@ -20,7 +20,7 @@
 #include "bcm_table.h"
 #include "bcm_internal.h"
 
-const GUID Op8BcmClass = { 0x99f8bbdb, 0x5b65, 0x444b, { 0xad, 0xbe, 0x5b, 0x87, 0xef, 0xed, 0xd7, 0x6c } };
+const GUID Op8BcmClass = {0x99f8bbdb, 0x5b65, 0x444b, {0xad, 0xbe, 0x5b, 0x87, 0xef, 0xed, 0xd7, 0x6c}};
 
 /* PoFx registration done and qcsmmu's resource description accepted. */
 static BOOLEAN BcmInterfaceReady(VOID)
@@ -136,7 +136,8 @@ static __declspec(noinline) NTSTATUS BcmPrepare(const Op8Request *in, const Op8R
 
 /* Record of the first calls (Status_BcmDecisionV1). Never waits: a record that cannot be stored is counted as lost. */
 static volatile LONG DecisionBusy, DecisionLost;
-static OP8_FILL_HISTORY History = { 1, sizeof(OP8_FILL_HISTORY), 0, 0, { { 0 } } };
+static OP8_FILL_HISTORY History = {1, sizeof(OP8_FILL_HISTORY), 0, 0, {{0}}};
+
 static VOID RememberFill(const OP8_FILL_DECISION *entry)
 {
     if (InterlockedCompareExchange(&DecisionBusy, 1, 0) != 0) {
@@ -213,7 +214,7 @@ static NTSTATUS BcmFill(const Op8Request *in, Op8Response *out)
     ULONG n = 0, path = 0;
     if (KeGetCurrentIrql() > APC_LEVEL)
         return STATUS_INVALID_DEVICE_STATE;
-    OP8_FILL_DECISION decision = { 0 };
+    OP8_FILL_DECISION decision = {0};
     decision.tick = KeQueryInterruptTime();
     NTSTATUS st = BcmPrepare(in, out, stage, &n, &path, &snapshot);
     ULONG hash = 0;
@@ -267,7 +268,7 @@ static NTSTATUS BcmQuery(WDFDEVICE device, LPGUID type, PINTERFACE out, PVOID da
 
 NTSTATUS Op8AddBcmInterface(WDFDEVICE device)
 {
-    OP8_BCM_INTERFACE table = { 0 };
+    OP8_BCM_INTERFACE table = {0};
     WDF_QUERY_INTERFACE_CONFIG config;
     table.Header.Size = sizeof(table);
     table.Header.Version = 1;

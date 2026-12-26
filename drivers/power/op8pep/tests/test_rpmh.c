@@ -17,6 +17,7 @@ static int bad, checks;
 /* ---- the model ---- */
 
 #define TCS0 0xd00u
+
 typedef struct {
     ULONG reg[OP8_RSC_BYTES / 4];
     ULONG irqLatch; /* raw completion, visible in IRQ_STATUS only while enabled */
@@ -117,6 +118,7 @@ static void p16(UCHAR *p, ULONG v)
     p[0] = (UCHAR)v;
     p[1] = (UCHAR)(v >> 8);
 }
+
 static void p32(UCHAR *p, ULONG v)
 {
     p16(p, v);
@@ -125,6 +127,7 @@ static void p32(UCHAR *p, ULONG v)
 
 #define DB_BYTES 1024u
 static ULONG dbEntries, dbAux;
+
 static void dbSlave(UCHAR *db, int h, ULONG id, ULONG entries, ULONG data, ULONG count)
 {
     p16(db + 8 + 16 * h, id);
@@ -132,6 +135,7 @@ static void dbSlave(UCHAR *db, int h, ULONG id, ULONG entries, ULONG data, ULONG
     p16(db + 12 + 16 * h, data);
     p16(db + 14 + 16 * h, count);
 }
+
 static void dbAdd(UCHAR *db, const char *name, ULONG addr, const USHORT *aux, ULONG n, ULONG dataBase)
 {
     UCHAR *e = db + 144 + dbEntries;
@@ -146,10 +150,11 @@ static void dbAdd(UCHAR *db, const char *name, ULONG addr, const USHORT *aux, UL
     dbEntries += 24;
     dbAux += 2 * n;
 }
+
 static void dbNew(UCHAR *db)
 {
-    static const USHORT mm[16] = { 0, 64, 128, 192, 256, 384 }, one[2] = { 1, 0 }, two[2] = { 2, 0 };
-    static const USHORT falls[4] = { 0, 64, 48, 128 }, gap[6] = { 0, 64, 0, 128, 0, 0 }, start[4] = { 16, 64, 0, 0 };
+    static const USHORT mm[16] = {0, 64, 128, 192, 256, 384}, one[2] = {1, 0}, two[2] = {2, 0};
+    static const USHORT falls[4] = {0, 64, 48, 128}, gap[6] = {0, 64, 0, 128, 0, 0}, start[4] = {16, 64, 0, 0};
     memset(db, 0, DB_BYTES);
     p32(db, 1);
     p32(db + 4, 0x0c0330db);
@@ -237,7 +242,7 @@ static void testPhoneDb(const char *path)
 
 static void testRsc(void)
 {
-    static const OP8_RPMH_CMD two[2] = { { 0x30080, 4 }, { 0x41c04, 1 } }, same[2] = { { 0x30080, 4 }, { 0x30080, 5 } };
+    static const OP8_RPMH_CMD two[2] = {{0x30080, 4}, {0x41c04, 1}}, same[2] = {{0x30080, 4}, {0x30080, 5}};
     OP8_RPMH_CMD many[17];
     SIM s;
     OP8_RSC r;
@@ -351,7 +356,7 @@ static void testVote(void)
     srand(2);
     Op8RailInit(&a, &t, 128);
     for (i = 0; i < 50000; i++) {
-        static const ULONG lv[6] = { 0, 64, 128, 192, 256, 384 };
+        static const ULONG lv[6] = {0, 64, 128, 192, 256, 384};
         static ULONG want[4];
         ULONG u = (ULONG)rand() % 4, k = (ULONG)rand() % 6, j, top = 2;
         s.sends = 0;

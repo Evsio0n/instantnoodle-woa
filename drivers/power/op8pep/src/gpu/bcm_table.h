@@ -30,14 +30,17 @@ typedef struct {
 enum { BcmCfg = 1, BcmDdr = 3, DdrLevels = 11, MaxCommands = BcmDdr * DdrLevels };
 
 enum { Op8BcmCn0, Op8BcmMc0, Op8BcmSh0, Op8BcmAcv, Op8BcmCount };
+
 /* Command addresses of the bandwidth nodes, from the SM8250 command database. They are RPMh addresses, not memory. */
 static const struct {
     char name[4];
     uint32_t address;
-} Op8KonaBcm[Op8BcmCount] = { { "CN0", 0x50074 }, { "MC0", 0x50000 }, { "SH0", 0x50004 }, { "ACV", 0x5007c } };
+} Op8KonaBcm[Op8BcmCount] = {{"CN0", 0x50074}, {"MC0", 0x50000}, {"SH0", 0x50004}, {"ACV", 0x5007c}};
+
 #define OP8_MASTER "ICBID_MASTER_GFX3D"
 #define OP8_CFG    "ICBID_SLAVE_GFX3D_CFG"
 #define OP8_DDR    "ICBID_SLAVE_EBI1"
+
 static inline uint32_t Op8Route(const char *master, const char *slave)
 {
     if (!master || !slave || strcmp(master, OP8_MASTER))
@@ -65,14 +68,14 @@ static inline uint32_t Op8BuildTable(uint32_t path, const Op8Bw *bw, uint32_t n,
      * It must not be used as a general bandwidth-to-vote conversion. */
 
     /* DDR levels in the order of the GPU0.PMCL table. */
-    static const uint64_t p007[DdrLevels] = { 8369000000ULL, 7217000000ULL, 6218000000ULL, 5412000000ULL,
-                                              4068000000ULL, 3070000000ULL, 2724000000ULL, 2186000000ULL,
-                                              1802000000ULL, 1198000000ULL, 0ULL };
+    static const uint64_t p007[DdrLevels] = {8369000000ULL, 7217000000ULL, 6218000000ULL, 5412000000ULL,
+                                             4068000000ULL, 3070000000ULL, 2724000000ULL, 2186000000ULL,
+                                             1802000000ULL, 1198000000ULL, 0ULL};
     if (path == BcmDdr)
         for (uint32_t i = 0; i < n; i++)
             if (bw[i].ib != p007[i])
                 return 0;
-    static const unsigned ddr[BcmDdr] = { Op8BcmMc0, Op8BcmSh0, Op8BcmAcv };
+    static const unsigned ddr[BcmDdr] = {Op8BcmMc0, Op8BcmSh0, Op8BcmAcv};
     for (uint32_t i = 0; i < n; i++) {
         for (uint32_t j = 0; j < path; j++) {
             Op8Command *item = out + i * path + j;

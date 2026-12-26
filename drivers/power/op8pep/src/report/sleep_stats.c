@@ -22,10 +22,7 @@ static volatile LONG g_SleepInit;      /* 0 = not tried, 1 = mapping, 2 = done (
 static volatile ULONG *g_SleepRecords; /* first record, read-only mapping */
 static volatile LONG g_SleepRec[OP8_SLEEP_STATUS_WORDS];
 
-static ULONG SleepNowMs(VOID)
-{
-    return (ULONG)(KeQueryInterruptTime() / 10000);
-}
+static ULONG SleepNowMs(VOID) { return (ULONG)(KeQueryInterruptTime() / 10000); }
 
 /* PASSIVE. Map once. Returns the state. */
 static ULONG SleepMap(VOID)

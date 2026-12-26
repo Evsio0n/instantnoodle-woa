@@ -62,17 +62,11 @@ VOID CloseOwner(OP8_OWNED *Owner)
     InterlockedExchange(&Owner->Registered, 0);
 }
 
-VOID ReleaseOwner(OP8_OWNED *Owner)
-{
-    InterlockedDecrement64(&g_Lifetime[Owner->Index]);
-}
+VOID ReleaseOwner(OP8_OWNED *Owner) { InterlockedDecrement64(&g_Lifetime[Owner->Index]); }
 
 static volatile LONG64 g_Op8DemandWord;
 
-static ULONG64 ReadDemandWord(VOID)
-{
-    return (ULONG64)InterlockedCompareExchange64(&g_Op8DemandWord, 0, 0);
-}
+static ULONG64 ReadDemandWord(VOID) { return (ULONG64)InterlockedCompareExchange64(&g_Op8DemandWord, 0, 0); }
 
 /* The high half counts updates. requireLive refuses the change when the device is not registered. */
 static BOOLEAN UpdateDemand(ULONG index, ULONG mask, ULONG value, BOOLEAN requireLive)
@@ -107,7 +101,4 @@ BOOLEAN RecordDemand(OP8_OWNED *owner, ULONG component, ULONG idle)
     return UpdateDemand(owner->Index, 3u << shift, (idle + 1u) << shift, TRUE);
 }
 
-ULONG64 Op8DemandSnapshot(VOID)
-{
-    return ReadDemandWord();
-}
+ULONG64 Op8DemandSnapshot(VOID) { return ReadDemandWord(); }

@@ -5,6 +5,7 @@
 #include "owner.h"
 
 #define OP8_MAX_SETS 8
+
 typedef struct {
     PEP_PERF_STATE_TYPE Type;
     ULONG64 Minimum, Maximum;

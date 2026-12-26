@@ -14,8 +14,10 @@ extern OP8_DPM_STATS g_Op8Dpm;
  * << 16. */
 #define OP8_IDS_MAX   64
 #define OP8_IDS_CHARS 120
+
 typedef struct _OP8_IDS {
     volatile LONG Count;
+
     struct {
         ULONG Kind;
         ULONG Bytes;

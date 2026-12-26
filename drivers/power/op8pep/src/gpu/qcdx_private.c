@@ -17,7 +17,7 @@
 #include "qcdx_private.h"
 #include "qcdx_private_internal.h"
 
-static const GUID Op8AcdGuid = { 0xff4f9890, 0x6da8, 0x4beb, { 0xa5, 0x15, 0xfc, 0xa7, 0x45, 0x28, 0x6f, 0x3d } };
+static const GUID Op8AcdGuid = {0xff4f9890, 0x6da8, 0x4beb, {0xa5, 0x15, 0xfc, 0xa7, 0x45, 0x28, 0x6f, 0x3d}};
 
 static struct {
     FAST_MUTEX lock;
@@ -33,15 +33,9 @@ static struct {
     OP8_QCDX_STATUS st;
 } g;
 
-static ULONG ReadMsgRam(ULONG off)
-{
-    return READ_REGISTER_ULONG((volatile ULONG *)(g.msg + off));
-}
+static ULONG ReadMsgRam(ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(g.msg + off)); }
 
-static VOID WriteMsgRam(ULONG off, ULONG v)
-{
-    WRITE_REGISTER_ULONG((volatile ULONG *)(g.msg + off), v);
-}
+static VOID WriteMsgRam(ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(g.msg + off), v); }
 
 static VOID RingBell(VOID)
 {
@@ -182,7 +176,7 @@ static NTSTATUS QmpOpen(VOID)
 
 static NTSTATUS QmpSend(const char *text)
 {
-    ULONG words[16] = { 0 };
+    ULONG words[16] = {0};
     SIZE_T len = strlen(text) + 1;
     ULONG size = (ULONG)((len + 3) & ~(SIZE_T)3);
     ULONG i;
@@ -259,7 +253,7 @@ static NTSTATUS Op8EnableGfxAcd(UCHAR enable)
  * entry, the doorbell the first n3 entry. */
 static NTSTATUS ReadIntr(WDFDEVICE device, ULONG *msgPhys, ULONG *msgSize, ULONG *bell)
 {
-    ACPI_EVAL_INPUT_BUFFER in = { 0 };
+    ACPI_EVAL_INPUT_BUFFER in = {0};
     WDF_MEMORY_DESCRIPTOR inDesc, outDesc;
     ULONG_PTR bytes = 0;
     ULONG v[64];
@@ -473,7 +467,7 @@ VOID Op8QcdxCleanup(VOID)
 NTSTATUS Op8QcdxLtvrChanged(VOID)
 {
     OP8_LTVR_SOURCE src = (OP8_LTVR_SOURCE)InterlockedCompareExchangePointer((PVOID volatile *)&g.source, NULL, NULL);
-    OP8_LTVR_RECORD rec = { 0 };
+    OP8_LTVR_RECORD rec = {0};
     if (!g.ltvr || !src || !src(&rec.Restricted))
         return STATUS_DEVICE_NOT_READY;
     rec.Type = 1;

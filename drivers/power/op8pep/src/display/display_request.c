@@ -13,6 +13,7 @@ DisplayBridge g_DisplaySlot[12];
 /* One word per component so the status can be read without that lock: bits 0-5 valid sets, bit 6 registered, bit 7
  * rejected, then one byte per set with the state index. */
 volatile LONG64 g_DisplayRequest[12];
+
 VOID DisplayPublish(ULONG c)
 {
     DisplayPerf *p = &g_DisplaySlot[c].perf;
@@ -104,7 +105,7 @@ VOID Op8ReadDisplayDemand(ULONG64 *out)
         if (!(record & 0x40u))
             continue;
         out[2] |= 1u << i;
-        DisplayPerf row = { 0 };
+        DisplayPerf row = {0};
         row.valid = (unsigned)(record & 63);
         ULONG64 *dest = out + 4 + 7 * i;
         for (unsigned j = 0; j < 6; j++) {

@@ -9,7 +9,7 @@
 #include "op8pep.h"
 #include "links.h"
 
-const GUID Op8PepInterface = { 0x55beca03, 0xba2c, 0x4fbc, { 0x9e, 0xfc, 0xee, 0x8e, 0xca, 0x56, 0xf0, 0xc7 } };
+const GUID Op8PepInterface = {0x55beca03, 0xba2c, 0x4fbc, {0x9e, 0xfc, 0xee, 0x8e, 0xca, 0x56, 0xf0, 0xc7}};
 
 /* The only link of a class (pdo NULL) or of a class on one device. More than one is an error. */
 static NTSTATUS Op8SoleLink(const GUID *type, PDEVICE_OBJECT pdo, ULONG flags, PWSTR *buffer, UNICODE_STRING *name)

@@ -43,7 +43,7 @@ WDFDRIVER g_Driver;
 /* True when Windows bound this device to the op8pep service and it has the given hardware id. */
 static BOOLEAN Op8ServicePdo(PDEVICE_OBJECT pdo, PCWSTR target)
 {
-    WCHAR service[64] = { 0 };
+    WCHAR service[64] = {0};
     DEVPROPTYPE type = 0;
     ULONG required = 0;
     if (!pdo ||
@@ -52,7 +52,7 @@ static BOOLEAN Op8ServicePdo(PDEVICE_OBJECT pdo, PCWSTR target)
         type != DEVPROP_TYPE_STRING || required != sizeof(L"op8pep") ||
         !RtlEqualMemory(service, L"op8pep", sizeof(L"op8pep")))
         return FALSE;
-    WCHAR ids[320] = { 0 };
+    WCHAR ids[320] = {0};
     ULONG bytes = 0;
     if (!pdo || IoGetDeviceProperty(pdo, DevicePropertyHardwareID, sizeof(ids), ids, &bytes) != STATUS_SUCCESS ||
         bytes < 4 || bytes > sizeof(ids) || bytes % sizeof(WCHAR) || ids[bytes / 2 - 1] || ids[bytes / 2 - 2])
@@ -67,10 +67,7 @@ static BOOLEAN Op8ServicePdo(PDEVICE_OBJECT pdo, PCWSTR target)
     return FALSE;
 }
 
-static BOOLEAN Op8NativePdo(PDEVICE_OBJECT pdo)
-{
-    return Op8ServicePdo(pdo, L"ACPI\\QCOM2519");
-}
+static BOOLEAN Op8NativePdo(PDEVICE_OBJECT pdo) { return Op8ServicePdo(pdo, L"ACPI\\QCOM2519"); }
 
 static NTSTATUS Op8EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMRESLIST Translated)
 {

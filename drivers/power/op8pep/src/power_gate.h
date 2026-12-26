@@ -6,6 +6,7 @@
 
 /* Bits 0-11 are in report/thermal_packet.h. */
 enum { Op8SchemaMissing = 1u << 12, Op8DemandMoved = 1u << 13, Op8NoBackend = 1u << 16, Op8StateFault = 1u << 17 };
+
 static inline uint32_t Op8PowerVeto(const Op8ThermalRecord *r, uint64_t registration, int exclusive)
 {
     const Op8Thermal *t = &r->sensor;

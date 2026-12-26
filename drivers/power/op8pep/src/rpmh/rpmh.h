@@ -20,6 +20,7 @@
 enum { OP8_RPMH_ARC = 3, OP8_RPMH_VRM = 4, OP8_RPMH_BCM = 5 }; /* bits 19:16 of a resource address */
 
 #define OP8_RPMH_AUX_MAX 32
+
 typedef struct _OP8_RPMH_ENTRY {
     ULONG Addr;
     ULONG AuxBytes;
@@ -27,6 +28,7 @@ typedef struct _OP8_RPMH_ENTRY {
 } OP8_RPMH_ENTRY;
 
 #define OP8_RAIL_LEVELS 16
+
 typedef struct _OP8_RAIL_TABLE {
     ULONG Addr;
     ULONG Count;                   /* corners, including corner 0 = off */
@@ -85,6 +87,7 @@ VOID Op8RscSnapshot(OP8_RSC *Rsc, ULONG Tcs, ULONG *Out);
 /* ---- vote.c ---- */
 
 #define OP8_RAIL_USERS 4u
+
 typedef struct _OP8_RAIL {
     OP8_RAIL_TABLE Table;
     ULONG Floor;                /* lowest corner ever sent; at least 1, so the rail is never voted off */

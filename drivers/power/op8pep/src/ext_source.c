@@ -23,107 +23,99 @@
 #include "ext_source_internal.h"
 
 static const GUID Op8GuidSelectExtSource = {
-    0xc9a3994a, 0xe72c, 0x4e73, { 0x8c, 0x8f, 0x41, 0x22, 0x5d, 0xcd, 0xc1, 0x54 }
-};
+    0xc9a3994a, 0xe72c, 0x4e73, {0x8c, 0x8f, 0x41, 0x22, 0x5d, 0xcd, 0xc1, 0x54}};
 
-static const OP8_EXT_ROW Op8PlanXo[] = { { 19200000, 0x30, 0 }, { 0, 0, 0 } };
-static const OP8_EXT_ROW Op8PlanAhb[] = {
-    { 19200000, 0x30, 0 }, { 37500000, 0x80, 0 }, { 75000000, 0x100, 0 }, { 0, 0, 0 }
-};
+static const OP8_EXT_ROW Op8PlanXo[] = {{19200000, 0x30, 0}, {0, 0, 0}};
+static const OP8_EXT_ROW Op8PlanAhb[] = {{19200000, 0x30, 0}, {37500000, 0x80, 0}, {75000000, 0x100, 0}, {0, 0, 0}};
 
 static const OP8_EXT_ROW Op8PlanByte[] = {
-    { 19200000, 0x30, 0 }, { 187500000, 0x40, 0 }, { 300000000, 0x80, 0 }, { 358000000, 0xC0, 0 }, { 0, 0, 0 }
-};
+    {19200000, 0x30, 0}, {187500000, 0x40, 0}, {300000000, 0x80, 0}, {358000000, 0xC0, 0}, {0, 0, 0}};
 
 static const OP8_EXT_ROW Op8PlanPclk[] = {
-    { 19200000, 0x30, 0 }, { 300000000, 0x40, 0 }, { 480000000, 0x80, 0 }, { 625000000, 0xC0, 0 }, { 0, 0, 0 }
-};
+    {19200000, 0x30, 0}, {300000000, 0x40, 0}, {480000000, 0x80, 0}, {625000000, 0xC0, 0}, {0, 0, 0}};
 
 static const OP8_EXT_ROW Op8PlanDpLink[] = {
-    { 19200000, 0x30, 0 }, { 270000000, 0x40, 0 }, { 540000000, 0xC0, 0 }, { 810000000, 0x100, 0 }, { 0, 0, 0 }
-};
+    {19200000, 0x30, 0}, {270000000, 0x40, 0}, {540000000, 0xC0, 0}, {810000000, 0x100, 0}, {0, 0, 0}};
 
 static const OP8_EXT_ROW Op8PlanDpPixel[] = {
-    { 19200000, 0x30, 0 }, { 337500000, 0x40, 0 }, { 675000000, 0xC0, 1 }, { 675000000, 0x100, 1 }, { 0, 0, 0 }
-};
+    {19200000, 0x30, 0}, {337500000, 0x40, 0}, {675000000, 0xC0, 1}, {675000000, 0x100, 1}, {0, 0, 0}};
 
 static const OP8_EXT_ROW Op8PlanCrypto[] = {
-    { 12800000, 0x30, 0 }, { 180000000, 0x40, 0 }, { 360000000, 0xC0, 0 }, { 540000000, 0x100, 0 }, { 0, 0, 0 }
-};
+    {12800000, 0x30, 0}, {180000000, 0x40, 0}, {360000000, 0xC0, 0}, {540000000, 0x100, 0}, {0, 0, 0}};
 
-static const OP8_EXT_ROW Op8PlanEdpLink[] = { { 19200000, 0x30, 0 },  { 270000000, 0x40, 0 },  { 594000000, 0x80, 1 },
-                                              { 594000000, 0xC0, 1 }, { 810000000, 0x100, 0 }, { 0, 0, 0 } };
-static const OP8_EXT_ROW Op8PlanEdpPixel[] = { { 19200000, 0x30, 0 },  { 337500000, 0x40, 0 },  { 371500000, 0x80, 1 },
-                                               { 675000000, 0xC0, 1 }, { 675000000, 0x100, 1 }, { 0, 0, 0 } };
-static const OP8_EXT_ROW Op8PlanMdp[] = { { 19200000, 0x30, 0 },  { 171428571, 0x40, 0 },  { 300000000, 0x80, 0 },
-                                          { 345000000, 0xC0, 0 }, { 460000000, 0x100, 0 }, { 0, 0, 0 } };
+static const OP8_EXT_ROW Op8PlanEdpLink[] = {{19200000, 0x30, 0},  {270000000, 0x40, 0},  {594000000, 0x80, 1},
+                                             {594000000, 0xC0, 1}, {810000000, 0x100, 0}, {0, 0, 0}};
+static const OP8_EXT_ROW Op8PlanEdpPixel[] = {{19200000, 0x30, 0},  {337500000, 0x40, 0},  {371500000, 0x80, 1},
+                                              {675000000, 0xC0, 1}, {675000000, 0x100, 1}, {0, 0, 0}};
+static const OP8_EXT_ROW Op8PlanMdp[] = {{19200000, 0x30, 0},  {171428571, 0x40, 0},  {300000000, 0x80, 0},
+                                         {345000000, 0xC0, 0}, {460000000, 0x100, 0}, {0, 0, 0}};
 
 static const OP8_EXT_DOMAIN Op8ExtDomain[OP8_EXT_DOMAINS] = {
-    [ExtAhb] = { Op8PlanAhb, 0x2bc, 0, 0 },
-    [ExtByte0] = { Op8PlanByte, 0x110, 0, 0 },
-    [ExtByte1] = { Op8PlanByte, 0x12c, 0, 0 },
-    [ExtPclk0] = { Op8PlanPclk, 0x098, 8, 0 },
-    [ExtPclk1] = { Op8PlanPclk, 0x0b0, 8, 0 },
-    [ExtEsc0] = { Op8PlanXo, 0x148, 0, 0 },
-    [ExtEsc1] = { Op8PlanXo, 0x160, 0, 0 },
-    [ExtDpLink] = { Op8PlanDpLink, 0x178, 0, 0, 0, 1 },
-    [ExtDpLink1] = { Op8PlanDpLink, 0x20c, 0, 0 },
-    [ExtDpPixel] = { Op8PlanDpPixel, 0x1ac, 16, 0, 0x04c, 1 },
-    [ExtDpPixel1] = { Op8PlanDpPixel, 0x1c4, 16, 0, 0x050, 1 },
-    [ExtDpPixel2] = { Op8PlanDpPixel, 0x1f4, 16, 0 },
-    [ExtDpAux] = { Op8PlanXo, 0x1dc, 0, 0 },
-    [ExtDpAux1] = { Op8PlanXo, 0x240, 0, 0 },
-    [ExtDpCrypto] = { Op8PlanCrypto, 0x194, 0, 0 },
-    [ExtDpCrypto1] = { Op8PlanCrypto, 0x228, 0, 0 },
-    [ExtEdpPixel] = { Op8PlanEdpPixel, 0x258, 16, 0 },
-    [ExtEdpLink] = { Op8PlanEdpLink, 0x270, 0, 0 },
-    [ExtEdpAux] = { Op8PlanXo, 0x28c, 0, 0 },
-    [ExtEdpGtc] = { Op8PlanXo, 0x2a4, 0, 0 },
-    [ExtMdp] = { Op8PlanMdp, 0x0c8, 0, 0 },
-    [ExtRot] = { Op8PlanMdp, 0x0e0, 0, 0 },
-    [ExtVsync] = { Op8PlanXo, 0x0f8, 0, 0 },
+    [ExtAhb] = {Op8PlanAhb, 0x2bc, 0, 0},
+    [ExtByte0] = {Op8PlanByte, 0x110, 0, 0},
+    [ExtByte1] = {Op8PlanByte, 0x12c, 0, 0},
+    [ExtPclk0] = {Op8PlanPclk, 0x098, 8, 0},
+    [ExtPclk1] = {Op8PlanPclk, 0x0b0, 8, 0},
+    [ExtEsc0] = {Op8PlanXo, 0x148, 0, 0},
+    [ExtEsc1] = {Op8PlanXo, 0x160, 0, 0},
+    [ExtDpLink] = {Op8PlanDpLink, 0x178, 0, 0, 0, 1},
+    [ExtDpLink1] = {Op8PlanDpLink, 0x20c, 0, 0},
+    [ExtDpPixel] = {Op8PlanDpPixel, 0x1ac, 16, 0, 0x04c, 1},
+    [ExtDpPixel1] = {Op8PlanDpPixel, 0x1c4, 16, 0, 0x050, 1},
+    [ExtDpPixel2] = {Op8PlanDpPixel, 0x1f4, 16, 0},
+    [ExtDpAux] = {Op8PlanXo, 0x1dc, 0, 0},
+    [ExtDpAux1] = {Op8PlanXo, 0x240, 0, 0},
+    [ExtDpCrypto] = {Op8PlanCrypto, 0x194, 0, 0},
+    [ExtDpCrypto1] = {Op8PlanCrypto, 0x228, 0, 0},
+    [ExtEdpPixel] = {Op8PlanEdpPixel, 0x258, 16, 0},
+    [ExtEdpLink] = {Op8PlanEdpLink, 0x270, 0, 0},
+    [ExtEdpAux] = {Op8PlanXo, 0x28c, 0, 0},
+    [ExtEdpGtc] = {Op8PlanXo, 0x2a4, 0, 0},
+    [ExtMdp] = {Op8PlanMdp, 0x0c8, 0, 0},
+    [ExtRot] = {Op8PlanMdp, 0x0e0, 0, 0},
+    [ExtVsync] = {Op8PlanXo, 0x0f8, 0, 0},
 };
 
 static const OP8_EXT_CLOCK Op8ExtClock[] = {
-    { "disp_cc_mdss_ahb_clk", ExtAhb },
-    { "disp_cc_mdss_non_gdsc_ahb_clk", ExtAhb },
-    { "disp_cc_mdss_rscc_ahb_clk", ExtAhb },
-    { "disp_cc_mdss_byte0_clk", ExtByte0 },
-    { "disp_cc_mdss_byte0_intf_clk", ExtByte0 },
-    { "disp_cc_mdss_byte1_clk", ExtByte1 },
-    { "disp_cc_mdss_byte1_intf_clk", ExtByte1 },
-    { "disp_cc_mdss_dp_aux1_clk", ExtDpAux1 },
-    { "disp_cc_mdss_dp_aux_clk", ExtDpAux },
-    { "disp_cc_mdss_dp_crypto1_clk", ExtDpCrypto1 },
-    { "disp_cc_mdss_dp_crypto_clk", ExtDpCrypto },
-    { "disp_cc_mdss_spdm_dp_crypto_clk", ExtDpCrypto },
-    { "disp_cc_mdss_dp_link1_clk", ExtDpLink1 },
-    { "disp_cc_mdss_dp_link1_intf_clk", ExtDpLink1 },
-    { "disp_cc_mdss_dp_link_clk", ExtDpLink },
-    { "disp_cc_mdss_dp_link_intf_clk", ExtDpLink },
-    { "disp_cc_mdss_dp_pixel1_clk", ExtDpPixel1 },
-    { "disp_cc_mdss_spdm_dp_pixel1_clk", ExtDpPixel1 },
-    { "disp_cc_mdss_dp_pixel2_clk", ExtDpPixel2 },
-    { "disp_cc_mdss_dp_pixel_clk", ExtDpPixel },
-    { "disp_cc_mdss_spdm_dp_pixel_clk", ExtDpPixel },
-    { "disp_cc_mdss_edp_aux_clk", ExtEdpAux },
-    { "disp_cc_mdss_edp_gtc_clk", ExtEdpGtc },
-    { "disp_cc_mdss_edp_link_clk", ExtEdpLink },
-    { "disp_cc_mdss_edp_link_intf_clk", ExtEdpLink },
-    { "disp_cc_mdss_edp_pixel_clk", ExtEdpPixel },
-    { "disp_cc_mdss_esc0_clk", ExtEsc0 },
-    { "disp_cc_mdss_esc1_clk", ExtEsc1 },
-    { "disp_cc_mdss_mdp_clk", ExtMdp },
-    { "disp_cc_mdss_mdp_lut_clk", ExtMdp },
-    { "disp_cc_mdss_spdm_mdp_clk", ExtMdp },
-    { "disp_cc_mdss_pclk0_clk", ExtPclk0 },
-    { "disp_cc_mdss_spdm_pclk0_clk", ExtPclk0 },
-    { "disp_cc_mdss_pclk1_clk", ExtPclk1 },
-    { "disp_cc_mdss_spdm_pclk1_clk", ExtPclk1 },
-    { "disp_cc_mdss_rot_clk", ExtRot },
-    { "disp_cc_mdss_spdm_rot_clk", ExtRot },
-    { "disp_cc_mdss_rscc_vsync_clk", ExtVsync },
-    { "disp_cc_mdss_vsync_clk", ExtVsync },
+    {"disp_cc_mdss_ahb_clk", ExtAhb},
+    {"disp_cc_mdss_non_gdsc_ahb_clk", ExtAhb},
+    {"disp_cc_mdss_rscc_ahb_clk", ExtAhb},
+    {"disp_cc_mdss_byte0_clk", ExtByte0},
+    {"disp_cc_mdss_byte0_intf_clk", ExtByte0},
+    {"disp_cc_mdss_byte1_clk", ExtByte1},
+    {"disp_cc_mdss_byte1_intf_clk", ExtByte1},
+    {"disp_cc_mdss_dp_aux1_clk", ExtDpAux1},
+    {"disp_cc_mdss_dp_aux_clk", ExtDpAux},
+    {"disp_cc_mdss_dp_crypto1_clk", ExtDpCrypto1},
+    {"disp_cc_mdss_dp_crypto_clk", ExtDpCrypto},
+    {"disp_cc_mdss_spdm_dp_crypto_clk", ExtDpCrypto},
+    {"disp_cc_mdss_dp_link1_clk", ExtDpLink1},
+    {"disp_cc_mdss_dp_link1_intf_clk", ExtDpLink1},
+    {"disp_cc_mdss_dp_link_clk", ExtDpLink},
+    {"disp_cc_mdss_dp_link_intf_clk", ExtDpLink},
+    {"disp_cc_mdss_dp_pixel1_clk", ExtDpPixel1},
+    {"disp_cc_mdss_spdm_dp_pixel1_clk", ExtDpPixel1},
+    {"disp_cc_mdss_dp_pixel2_clk", ExtDpPixel2},
+    {"disp_cc_mdss_dp_pixel_clk", ExtDpPixel},
+    {"disp_cc_mdss_spdm_dp_pixel_clk", ExtDpPixel},
+    {"disp_cc_mdss_edp_aux_clk", ExtEdpAux},
+    {"disp_cc_mdss_edp_gtc_clk", ExtEdpGtc},
+    {"disp_cc_mdss_edp_link_clk", ExtEdpLink},
+    {"disp_cc_mdss_edp_link_intf_clk", ExtEdpLink},
+    {"disp_cc_mdss_edp_pixel_clk", ExtEdpPixel},
+    {"disp_cc_mdss_esc0_clk", ExtEsc0},
+    {"disp_cc_mdss_esc1_clk", ExtEsc1},
+    {"disp_cc_mdss_mdp_clk", ExtMdp},
+    {"disp_cc_mdss_mdp_lut_clk", ExtMdp},
+    {"disp_cc_mdss_spdm_mdp_clk", ExtMdp},
+    {"disp_cc_mdss_pclk0_clk", ExtPclk0},
+    {"disp_cc_mdss_spdm_pclk0_clk", ExtPclk0},
+    {"disp_cc_mdss_pclk1_clk", ExtPclk1},
+    {"disp_cc_mdss_spdm_pclk1_clk", ExtPclk1},
+    {"disp_cc_mdss_rot_clk", ExtRot},
+    {"disp_cc_mdss_spdm_rot_clk", ExtRot},
+    {"disp_cc_mdss_rscc_vsync_clk", ExtVsync},
+    {"disp_cc_mdss_vsync_clk", ExtVsync},
 };
 
 static OP8_EXT_STATE g_Op8Ext;
@@ -208,7 +200,7 @@ VOID Op8ExtSource(OP8_OWNED *o, PPEP_POWER_CONTROL_REQUEST p)
 {
     const UCHAR *in = (const UCHAR *)p->InBuffer;
     ULONG *out = (ULONG *)p->OutBuffer;
-    ULONG v[6] = { 0 }, length = 0, clock = MAXULONG, domain = MAXULONG, corner = 0, flags = 0;
+    ULONG v[6] = {0}, length = 0, clock = MAXULONG, domain = MAXULONG, corner = 0, flags = 0;
     ULONG cmd = 0, cfg = 0, regM = 0, regN = 0, regD = 0;
     NTSTATUS answer = OP8_EXT_FAIL;
     BOOLEAN log = FALSE;
@@ -238,7 +230,7 @@ VOID Op8ExtSource(OP8_OWNED *o, PPEP_POWER_CONTROL_REQUEST p)
         const OP8_EXT_DOMAIN *d = &Op8ExtDomain[domain];
         PVOID page = Op8ExtPage();
         if (d->Set && v[0] && answer == STATUS_SUCCESS && g_Op8Features.DpClocks) {
-            const OP8_DP_CLOCK ask = { v[1], v[2], v[3], v[4] };
+            const OP8_DP_CLOCK ask = {v[1], v[2], v[3], v[4]};
             BOOLEAN set = FALSE;
             if (page) {
                 KeAcquireSpinLock(&g_Op8Ext.Lock, &irql); /* one at a time */

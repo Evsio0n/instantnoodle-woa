@@ -11,19 +11,19 @@
 #include "thermal.h"
 
 enum { GccFirstWord = 0x0017d000 };
-static LONG ReadLong(volatile LONG *x)
-{
-    return InterlockedCompareExchange(x, 0, 0);
-}
+
+static LONG ReadLong(volatile LONG *x) { return InterlockedCompareExchange(x, 0, 0); }
 
 /* 0 = not looked at, 1 = assigned, -1 = not assigned or revoked. */
 static volatile LONG gccAssigned;
+
 enum { GccPreparing = 2 };
-static const ULONG gccMmuWords[2] = { 0x0017d02c, 0x0017d03c };
+
+static const ULONG gccMmuWords[2] = {0x0017d02c, 0x0017d03c};
 
 /* GCC and GPUCC registers behind the GPU SMMU's bus clocks; the last one is the GPU CX power domain. */
-static const ULONG gccFabricWords[8] = { 0x171004,  0x17100c,  0x171018,  0x171154,
-                                         0x3d91078, 0x3d9109c, 0x3d91098, 0x3d9106c };
+static const ULONG gccFabricWords[8] = {0x171004,  0x17100c,  0x171018,  0x171154,
+                                        0x3d91078, 0x3d9109c, 0x3d91098, 0x3d9106c};
 
 static volatile LONG gccInfo[10];
 
@@ -114,8 +114,8 @@ static struct {
 /* Keeps the translated addresses, because the list belongs to the framework. */
 static int GccCaptureWords(WDFCMRESLIST tr, int first)
 {
-    ULONG allowed[] = { GccFirstWord,      gccFabricWords[0], gccFabricWords[1], gccFabricWords[2],
-                        gccFabricWords[3], gccMmuWords[0],    gccMmuWords[1] };
+    ULONG allowed[] = {GccFirstWord,      gccFabricWords[0], gccFabricWords[1], gccFabricWords[2],
+                       gccFabricWords[3], gccMmuWords[0],    gccMmuWords[1]};
     ULONG count = (ULONG)(sizeof(allowed) / sizeof(allowed[0]));
     if (first < 0 || !tr || (ULONG)first + count > WdfCmResourceListGetCount(tr))
         return 0;
@@ -150,7 +150,7 @@ static void GccPrepareAssigned(WDFCMRESLIST raw, WDFCMRESLIST translated)
             i = -1;
 
         /* PEP0's interrupts in board order. Only the raw list has these numbers. */
-        static const ULONG irq[] = { 538, 540, 539, 541, 37, 161, 421, 64, 65, 613 };
+        static const ULONG irq[] = {538, 540, 539, 541, 37, 161, 421, 64, 65, 613};
         for (unsigned j = 0; i >= 0 && j < 10; j++) {
             PCM_PARTIAL_RESOURCE_DESCRIPTOR d = WdfCmResourceListGetDescriptor(raw, j);
             if (!d || d->Type != CmResourceTypeInterrupt || d->u.Interrupt.Vector != irq[j])
@@ -163,11 +163,12 @@ static void GccPrepareAssigned(WDFCMRESLIST raw, WDFCMRESLIST translated)
 }
 
 enum { GccLayoutNone, GccLayoutIrqOnly, GccLayoutAssigned, GccLayoutConflict, GccLayoutClosed };
+
 static volatile LONG gccLayout, gccWriter, gccSeq, gccRecord[11];
 
 static int GccIrqsMatch(WDFCMRESLIST list, int raw)
 {
-    static const ULONG irq[] = { 538, 540, 539, 541, 37, 161, 421, 64, 65, 613 };
+    static const ULONG irq[] = {538, 540, 539, 541, 37, 161, 421, 64, 65, 613};
     if (!list || WdfCmResourceListGetCount(list) != 10)
         return 0;
     for (ULONG i = 0; i < 10; i++) {
@@ -199,13 +200,13 @@ VOID Op8GccStop(VOID)
 /* Returns 0 when the layout changed while it was working. */
 static int GccResolve(ULONG64 queued, const OP8_POWER_REPORT *report, LONG layout, ULONG *out)
 {
-    Op8Plan plan = { 0 };
+    Op8Plan plan = {0};
     ULONG required = 0, assigned = 0;
     ULONG veto = report->veto;
     if (!queued || queued != report->demand || queued != Op8DemandSnapshot() || !Op8ResolveDemand(queued, &plan))
         veto |= Op8DemandMoved;
     else {
-        const ULONG ids[] = { GpuSmmuClock, GpuCfgAhb, GfxMemnoc, GpuSnocDvm, DdrAxi, MmuTcu, GpuSmmuDomain };
+        const ULONG ids[] = {GpuSmmuClock, GpuCfgAhb, GfxMemnoc, GpuSnocDvm, DdrAxi, MmuTcu, GpuSmmuDomain};
         for (unsigned i = 0; i < 7; i++)
             if (plan.refs[ids[i]])
                 required |= 1u << i;
@@ -220,17 +221,17 @@ static int GccResolve(ULONG64 queued, const OP8_POWER_REPORT *report, LONG layou
         return 0;
     if (Op8DemandSnapshot() != queued)
         veto |= Op8DemandMoved;
-    const ULONG data[] = { 1,
-                           (ULONG)(queued >> 32),
-                           required,
-                           assigned,
-                           required & ~assigned,
-                           veto,
-                           plan.refs[GpuSmmuClock],
-                           plan.refs[GpuSmmuDomain],
-                           plan.refs[MmuTcu],
-                           plan.refs[CxDomain],
-                           plan.refs[GmuClock] };
+    const ULONG data[] = {1,
+                          (ULONG)(queued >> 32),
+                          required,
+                          assigned,
+                          required & ~assigned,
+                          veto,
+                          plan.refs[GpuSmmuClock],
+                          plan.refs[GpuSmmuDomain],
+                          plan.refs[MmuTcu],
+                          plan.refs[CxDomain],
+                          plan.refs[GmuClock]};
     RtlCopyMemory(out, data, sizeof(data));
     return 1;
 }

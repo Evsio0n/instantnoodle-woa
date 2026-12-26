@@ -14,15 +14,9 @@
 #define DB_DATA    144u
 #define DB_ENTRY   24u
 
-static ULONG ReadLe16(const UCHAR *p)
-{
-    return (ULONG)p[0] | (ULONG)p[1] << 8;
-}
+static ULONG ReadLe16(const UCHAR *p) { return (ULONG)p[0] | (ULONG)p[1] << 8; }
 
-static ULONG ReadLe32(const UCHAR *p)
-{
-    return ReadLe16(p) | ReadLe16(p + 2) << 16;
-}
+static ULONG ReadLe32(const UCHAR *p) { return ReadLe16(p) | ReadLe16(p + 2) << 16; }
 
 static BOOLEAN DbSameName(const UCHAR *id, const char *name)
 {

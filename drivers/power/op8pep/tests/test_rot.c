@@ -22,10 +22,7 @@ static void ModelWrite(int r, ULONG v);
 #define RotStall(us)    ((void)(us))
 #include "display/rot_prepare.c"
 
-static ULONG Branch(ULONG v, int stuck)
-{
-    return (v & 1) && !stuck ? v & ~ROT_CBCR_OFF : v | ROT_CBCR_OFF;
-}
+static ULONG Branch(ULONG v, int stuck) { return (v & 1) && !stuck ? v & ~ROT_CBCR_OFF : v | ROT_CBCR_OFF; }
 
 static ULONG ModelRead(int r)
 {
@@ -67,8 +64,8 @@ static int g_Failed;
 static void Check(const char *name, ULONG allow, ULONG want, int writes, ULONG cfg, int axiOn)
 {
     const int readOnly = 1 << RotGdsc | 1 << RotMdpCbcr | 1 << RotMdpCmd | 1 << RotMdpCfg;
-    OP8_ROT_IO io = { { 0 } };
-    ULONG rec[16] = { 0 }, state = RotPrepareCore(&io, allow, rec);
+    OP8_ROT_IO io = {{0}};
+    ULONG rec[16] = {0}, state = RotPrepareCore(&io, allow, rec);
     ULONG axi = ModelRead(RotAxi) & (ROT_CBCR_OFF | ROT_CBCR_EN);
     int ok = state == want && M.writes == writes && M.v[RotCfg] == cfg && axi == (axiOn ? ROT_CBCR_EN : ROT_CBCR_OFF) &&
              !(M.mask & readOnly);

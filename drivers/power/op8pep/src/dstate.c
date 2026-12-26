@@ -41,12 +41,11 @@ static BOOLEAN Op8ValidTopology(ULONG index, const PEP_DEVICE_REGISTER_V2 *reg)
 }
 
 /* PoFx passes the ACPI path for some notifications and the device instance id for others; both are matched. */
-static const WCHAR *const g_Op8OwnPath[OP8_OWN_DEVICES] = { L"\\_SB.GPU0", L"\\_SB.MMU0", L"\\_SB.MMU1" };
+static const WCHAR *const g_Op8OwnPath[OP8_OWN_DEVICES] = {L"\\_SB.GPU0", L"\\_SB.MMU0", L"\\_SB.MMU1"};
 
-static const WCHAR *const g_Op8OwnInstance[OP8_OWN_DEVICES] = {
-    L"ACPI\\QCOM253A\\0", L"ACPI\\VEN_QCOM&DEV_2509&SUBSYS_MTP08250&REV_0002\\0",
-    L"ACPI\\VEN_QCOM&DEV_2509&SUBSYS_MTP08250&REV_0002\\1"
-};
+static const WCHAR *const g_Op8OwnInstance[OP8_OWN_DEVICES] = {L"ACPI\\QCOM253A\\0",
+                                                               L"ACPI\\VEN_QCOM&DEV_2509&SUBSYS_MTP08250&REV_0002\\0",
+                                                               L"ACPI\\VEN_QCOM&DEV_2509&SUBSYS_MTP08250&REV_0002\\1"};
 
 OP8_IDS g_Op8Ids;
 

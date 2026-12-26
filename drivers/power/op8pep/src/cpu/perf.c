@@ -22,6 +22,7 @@ OP8_PERF_COMPONENT g_Perf[OP8_OWN_DEVICES][OP8_MAX_COMPONENTS];
  * names (PREPARE, else INIT, else "none") and moves only when a request was reported as succeeded. ntoskrnl only
  * logs the value, so "none" is safe. */
 static volatile LONG g_PerfCurrent[OP8_OWN_DEVICES][OP8_MAX_COMPONENTS][OP8_MAX_SETS];
+
 typedef struct _OP8_PERF_QUERY_STATS {
     volatile LONG Answered, Unknown, Refused, Seeded, Applied;
 } OP8_PERF_QUERY_STATS;
@@ -132,7 +133,7 @@ BOOLEAN RegisterPerf(OP8_OWNED *Owner, PPEP_REGISTER_COMPONENT_PERF_STATES Regis
 {
     PPEP_COMPONENT_PERF_INFO info = Registration->PerfStateInfo;
     OP8_PERF_COMPONENT *state;
-    OP8_PERF_SET sets[OP8_MAX_SETS] = { 0 };
+    OP8_PERF_SET sets[OP8_MAX_SETS] = {0};
     ULONG i;
 
     state = LockPerf(Owner, Registration->Component);
@@ -194,7 +195,7 @@ invalid:
 NTSTATUS CapturePerf(OP8_OWNED *Owner, PPEP_REQUEST_COMPONENT_PERF_STATE Request, BOOLEAN *empty)
 {
     ULONG i, mask = 0;
-    ULONG64 values[OP8_MAX_SETS] = { 0 };
+    ULONG64 values[OP8_MAX_SETS] = {0};
     OP8_PERF_COMPONENT *state;
     NTSTATUS result = STATUS_INVALID_PARAMETER;
     *empty = FALSE;

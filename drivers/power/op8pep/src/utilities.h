@@ -4,6 +4,7 @@
 #include "op8pep.h"
 
 #define OP8LOG_ENTRIES 256
+
 typedef struct _OP8LOG_ENTRY {
     ULONG64 Time; /* KeQueryInterruptTime */
     ULONG Code;   /* OP8EV_* */

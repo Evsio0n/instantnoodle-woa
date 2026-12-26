@@ -78,8 +78,8 @@ static ULONG RpmhHoldMmcx(OP8_RSC *Rsc, OP8_RAIL *Rail)
 /* Once, from PrepareHardware (PASSIVE_LEVEL). */
 VOID Op8RpmhStart(VOID)
 {
-    OP8_RAIL rail = { 0 };
-    OP8_RSC rsc = { 0 };
+    OP8_RAIL rail = {0};
+    OP8_RSC rsc = {0};
     ULONG state = RpmhOff;
     if (g_Op8Features.RpmhVote) {
         state = RpmhNoMap;
@@ -106,7 +106,4 @@ VOID Op8RpmhStart(VOID)
     Op8Log(OP8EV_RPMH, (NTSTATUS)state, (ULONG64)g_RpmhRec[2] << 32 | g_RpmhRec[3], g_RpmhRec[8]);
 }
 
-VOID Op8RpmhStatus(ULONG *Out)
-{
-    RtlCopyMemory(Out, g_RpmhRec, sizeof(g_RpmhRec));
-}
+VOID Op8RpmhStatus(ULONG *Out) { RtlCopyMemory(Out, g_RpmhRec, sizeof(g_RpmhRec)); }

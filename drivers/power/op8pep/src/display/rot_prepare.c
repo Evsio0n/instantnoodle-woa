@@ -109,7 +109,7 @@ VOID Op8RotPrepare(VOID)
 {
     PHYSICAL_ADDRESS pd, pg;
     PUCHAR d, g;
-    ULONG rec[OP8_ROT_STATUS_WORDS] = { 0 };
+    ULONG rec[OP8_ROT_STATUS_WORDS] = {0};
     ULONG st = RotNoMap, i;
     if (KeGetCurrentIrql() != PASSIVE_LEVEL || InterlockedCompareExchange(&g_RotBusy, 1, 0))
         return;

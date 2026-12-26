@@ -33,10 +33,7 @@ static CHAR g_WdSay[700];        /* messages from before the thread ran; written
 static volatile LONG g_WdSayDone;
 static HANDLE g_KeyQrtr, g_KeySlpi, g_KeyAdsp;
 
-static ULONG PepWdMs(VOID)
-{
-    return (ULONG)(KeQueryInterruptTime() / 10000);
-}
+static ULONG PepWdMs(VOID) { return (ULONG)(KeQueryInterruptTime() / 10000); }
 
 static VOID PepWdSay(PCSTR fmt, ...)
 {

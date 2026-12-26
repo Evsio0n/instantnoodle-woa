@@ -4,6 +4,7 @@
 #include "op8pep.h"
 
 #define OP8_OWN_MAGIC 'nwO8'
+
 typedef struct _OP8_OWNED {
     ULONG Magic; /* OP8_OWN_MAGIC once registered */
     ULONG Index;

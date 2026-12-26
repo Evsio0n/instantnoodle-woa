@@ -15,15 +15,9 @@
 #include "rpmh.h"
 #include "rsc_regs.h"
 
-static ULONG ReadRsc(OP8_RSC *r, ULONG off)
-{
-    return r->Read(r->Context, off);
-}
+static ULONG ReadRsc(OP8_RSC *r, ULONG off) { return r->Read(r->Context, off); }
 
-static VOID WriteRsc(OP8_RSC *r, ULONG off, ULONG v)
-{
-    r->Write(r->Context, off, v);
-}
+static VOID WriteRsc(OP8_RSC *r, ULONG off, ULONG v) { r->Write(r->Context, off, v); }
 
 /* Write and wait until the register shows the value, as Linux does for the control and enable registers. */
 static BOOLEAN WrSync(OP8_RSC *r, ULONG off, ULONG v)
