@@ -1,20 +1,7 @@
 /** @file
-  UsbSid0.c: re-create UEFI's SID-0 SMMU route for USB kernel debugging at
-  the end of ExitBootServices (QHEE_EL2_USB_SID0_ROUTE, 'USBE').
-
-  Moved verbatim from Mu_Basecore MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
-  (開發記錄, 重構計畫, 2026-12-11) with its
-  comments, which follow unchanged (they still say "Dispatcher.c",
-  "CoreDispatcher", "DxeMain.c" and "stays 0 here; build-desktop.py ... sets
-  it in its staged copy" where they did).  What the move changed:
-    - The QHEE_EL2_* default that stood here ("#ifndef ... #define ... 0")
-      is in Op8El2Config.h; build-desktop.py gives the switch to the
-      staged Op8El2Dxe compile (build-op8el2.sh -D), no longer to
-      Dispatcher.c.  The #error checks kept their place and text.
-    - QheeEl2UsbSid0Route is called from Op8El2Dxe.c's EbsLast callback in
-      its old place (right after the watchdog arming); no longer STATIC.
-    - Record addresses use OP8_REC_USBE_BASE and OP8_REC_SMMUEBS_BASE (same
-      values).
+  UsbSid0.c: make the firmware's SMMU route for the USB controller (SID 0) again
+  at the end of ExitBootServices, for kernel debugging over USB
+  (QHEE_EL2_USB_SID0_ROUTE, 'USBE').
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -26,30 +13,23 @@
 #include <Op8Records.h>
 #include "Op8El2Internal.h"
 
+// The firmware removes its own SID 0 route before ExitBootServices.  Windows runs
+// without it until qcsmmu8250 sets sCR0.USFCFG about 20 s later; from then on the
+// debugger's USB DMA has no SMR and faults.
 //
-// 2026-12-10 (開發記錄): UEFI's own SID-0 route
-// (SMR 3 -> bank 4) is removed before EBS; re-create it here so the USB stream
-// (kernel debugging over USB) survives qcsmmu8250 setting USFCFG.
-// Iteration 11 (啟動工具 #2152) read in BDS: SMR 3 = 0x80000000 (SID 0, mask 0),
-// S2CR 0x00000004, bank 4 SCTLR 0x000000E0 (M 0), CBAR 0x0001F000, TTBR0/TCR 0;
-// at EBS the kept SMRs were [5, 7, 102] and none matched SID 0.  The handoff
-// clears sCR0.USFCFG, so Windows runs fine until qcsmmu8250 sets it again
-// (about EBS+20 s); then the KD transport's DWC3 DMA on SID 0 has no SMR and faults.
-// QheeEl2UsbSid0Route runs from QheeEl2SmmuHandoff after the SMR drops, the
-// USFCFG clear and the watchdog arming (a stalled access still ends in the
-// bite):
+// QheeEl2UsbSid0Route runs after the SMMU handoff and after the watchdog is
+// armed, so that a stalled access still ends in the bite:
 //   - any valid SMR (< NUMSMRG) matching SID 0 ((0 ^ ID) & ~MASK == 0): nothing
 //     is written (sCR0.SMCFCFG is set: a second match would be a conflict fault);
 //   - else the highest invalid SMR index and a free bank, 62 down to 57 (63 is
-//     the Wi-Fi bank of Pcie0Hold.c pcie0_stream), whose GR1 CBAR reads
-//     0x00020000 (EL2 "unused") and that no valid S2CR names; the bank is set
-//     like UEFI's bank 4 (SCTLR 0x000000E0, CBAR 0x0001F000, no TTBR/TCR
-//     writes), then S2CR = bank (TYPE translate), then SMR = 0x80000000 last,
-//     and the index is added to the EBS record's kept bitmap and count
-//     (0xC0001B98, 0xC0001B60), so that record still lists every SMR Windows
-//     starts with.
-// Record 'USBE', 16 x u32 at DRAM 0xC0001440..0xC000147F (ArchSec.c's record
-// ends at 0xC0001437, 'USB1' starts at 0xC0001480), cleaned to DRAM:
+//     the Wi-Fi bank of Pcie0Hold.c), whose GR1 CBAR reads 0x00020000 (EL2
+//     "unused") and that no valid S2CR names; the bank is set like the firmware's
+//     own (SCTLR 0x000000E0, CBAR 0x0001F000, no TTBR/TCR writes), then S2CR =
+//     bank (TYPE translate), then SMR = 0x80000000 last, and the index is added
+//     to the ExitBootServices record's kept bitmap and count (0xC0001B98,
+//     0xC0001B60), so that record still lists every SMR Windows starts with.
+//
+// Record 'USBE', 16 x u32 at DRAM 0xC0001440..0xC000147F, cleaned to DRAM:
 //   [0] 'USBE' 0x45425355 [1] decision: 0 entered, no exit recorded, 1 a valid
 //   SMR already matches SID 0, 2 no free SMR, 3 no free bank in 62..57, 4 routed,
 //   5 GR1 or bank page not mapped, 6 ID registers refused; [2] SMR index
@@ -58,12 +38,6 @@
 //   GR1 CBAR readback [8] SMR 5 [9] S2CR 5 [10] SMR 7 [11] S2CR 7 [12] sCR0 at
 //   this point [13] NUMSMRG (sIDR0 [7:0]) [14] valid SMRs at the end
 //   [15] 0x600D0000 when done.  Words not written stay 0xDEADDEAD.
-//
-// QHEE_EL2_USB_SID0_ROUTE stays 0 here; build-desktop.py --el2-usb-sid0 (RAM
-// variants only, with --el2-wdog, not with --usb-sid0) sets it in its staged
-// copy.
-//
-// (the QHEE_EL2_USB_SID0_ROUTE default is in Op8El2Config.h)
  #if QHEE_EL2_USB_SID0_ROUTE && !QHEE_EL2_WDOG_BITE_MS
   #error QHEE_EL2_USB_SID0_ROUTE needs QHEE_EL2_WDOG_BITE_MS (it runs after the watchdog is armed, and the bite is how the record is read)
  #endif

@@ -1,19 +1,16 @@
 /** @file
-  Op8Lib: small helpers shared by the OnePlus 8 EL2 code (重構計畫,
-  2026-12-11).  BASE library, no dependencies: usable from SEC (MMU off) and
-  from DXE.
+  Op8Lib: small helpers shared by the OnePlus 8 EL2 code.  BASE library without dependencies:
+  usable from SEC (MMU off) and from DXE.
 
-    Op8Smc64         one SMC with x0..x7 in and out (x8..x17 clobbered), as
-                     Dispatcher.c QheeEl2MemProtectScm issues it
+    Op8Smc64         one SMC with x0..x7 in and out (x8..x17 clobbered)
     Op8CurrentEl /   CurrentEL and "running at EL2"
     Op8IsEl2
-    Op8Record*       fixed DRAM records (Op8Records.h) in the pattern
-                     Dispatcher.c uses: pre-fill 0xDEADDEAD, tag in word 0,
-                     clean every 64-byte line to DRAM (DC CIVAC, DSB SY)
-                     after each write, so a reset or 900E read sees it
-    Op8ZeroRange     zero a range: DC ZVA blocks when DCZID_EL0 allows them,
-                     STP of XZR pairs otherwise and for the edges.  DC ZVA
-                     needs Normal memory: never use it on Device/MMIO.
+    Op8Record*       fixed DRAM records (Op8Records.h): pre-fill 0xDEADDEAD, tag in word 0, clean
+                     every 64-byte line to DRAM (DC CIVAC, DSB SY) after each write, so that a reset
+                     or a 900E read sees it
+    Op8ZeroRange     zero a range: DC ZVA blocks when DCZID_EL0 allows them, STP of XZR pairs
+                     otherwise and for the edges.  DC ZVA needs Normal memory: never use it on
+                     Device/MMIO.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/

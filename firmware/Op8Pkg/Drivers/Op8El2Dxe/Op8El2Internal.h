@@ -1,13 +1,21 @@
 /** @file
-  Op8El2Internal.h: what the Op8El2Dxe files share (重構計畫,
-  開發記錄, 2026-12-11).
+  Op8El2Internal.h: what the files of Op8El2Dxe share.
 
-    MemProtect.c  QheeEl2MemProtectScm  SIP SCM 6/8 ('MPSC'), moved from
-                                        Dispatcher.c
-    MemWipe.c     Op8El2MemWipe         the RAM wipe SCM 6/8 asks for ('WIPE')
-
-  Both exist only with QHEE_EL2_MEMPROTECT_SCM (Op8El2Config.h); Op8El2Dxe.c
-  calls them from its DriverDone callback when RamManagerDxe returns.
+    MemProtect.c    SIP SCM 6/8, which turns on TZ's PSCI MEM_PROTECT ('MPSC')
+    MemWipe.c       the RAM wipe SCM 6/8 asks for ('WIPE')
+    Probe.c         progress marks and the dispatch watchdog
+    Smmu.c          the APPS SMMU: before the first driver, and for Windows
+    StreamRoutes.c  SMMU routes of the DSPs and of Windows ('DSPS'), with
+                    VenusRoute.inc and HostRoutes.inc
+    Gpu.c           the Adreno SMMU record and the temporary mappings
+    Qhe2.c          ACPI table 'QHE2'
+    Dload.c         download mode and the ResetSystem stub ('DLD3')
+    Pon.c           the PM8150 PON registers ('PONB')
+    Wdog.c          the APSS watchdog ('WDG2')
+    DbgUart.c       the debug UART for the hypervisor's debugger
+    PsciProbe.c     what TZ answers to PSCI calls ('PSC1')
+    UsbProbe.c      USB controller and PHY state around ExitBootServices
+    UsbSid0.c       a route for the USB controller, for kernel debugging
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -50,28 +58,7 @@ Op8El2MemWipe (
 #endif
 
 //
-// Iteration 25 (開發記錄, 重構計畫, 2026-12-11): the rest of
-// the EL2 code that was in Mu_Basecore Dispatcher.c, one file per block (each
-// file's header says what the move changed):
-//
-//   Probe.c      DxeProbeDriver, QheeDispatchWatchdogArm, QheeProbeForceDump
-//   Smmu.c       QheeSmmuClean, QheeEl2SmmuPrepare, QheeEl2SmmuHandoff
-//   Gpu.c        QheeDeviceAttrIndex, QheeTmpMap, QheeTmpUnmapAll, QheeRead32,
-//                QheeEl2GpuSmmuRecord, mQheeGpuRec
-//   Qhe2.c       QheeEl2Qhe2Register, QheeEl2PublishQhe2
-//   Dload.c      QheeScmFast, QheeEl2ResetStubPrepare, QheeEl2ArmDload
-//   Pon.c        QheeSpinUs, QheePonReg, QheePonChannel, QheeEl2PonBootloader
-//   Wdog.c       QheeEl2WdogBite
-//   DbgUart.c    QheeEl2DbgUart
-//   PsciProbe.c  QheeEl2PsciProbe
-//   UsbProbe.c   QheeEl2UsbProbe
-//   UsbSid0.c    QheeEl2UsbSid0Route
-//
-// Op8El2Dxe.c calls them from its entry point (what CoreDispatcher did before
-// the first driver), DriverStart, EbsBegin and EbsLast.  Functions another
-// file uses are no longer STATIC; their #if guards are the ones they had.
-// The defines below were in Dispatcher.c and are used by two files each; the
-// ones with an Op8Records.h name use it (same values).
+// Registers and constants that more than one file uses
 //
 #include <Op8Records.h>
 
@@ -239,14 +226,9 @@ QheeEl2UsbSid0Route (
  #endif
 
 //
-// DspStreams.c (開發記錄, 2026-12-11): QHEE's SLPI / ADSP
-// stream-match entries re-created after the handoff ('DSPS'); exists only
-// with QHEE_EL2_DSP_STREAMS, called from EbsLast right after UsbSid0.c's step.
-//
-// Iteration 37: the file is StreamRoutes.c and the function
-// QheeEl2StreamRoutes (was QheeEl2DspStreams); it also builds the OS-side
-// streams generated from the phone's device tree (Op8DtStreams.h, switch
-// bits 2 and 3).  Same switch, same call site.
+// StreamRoutes.c: the stream-match entries QHEE had for SLPI and ADSP, made
+// again after the handoff ('DSPS'), and those Windows needs, generated from the
+// phone's device tree (Op8DtStreams.h, bits 2 and 3 of QHEE_EL2_DSP_STREAMS).
 //
  #if QHEE_EL2_DSP_STREAMS
 VOID
@@ -257,13 +239,12 @@ QheeEl2StreamRoutes (
  #endif
 
 //
-// VenusRoute.inc (2026-12-15), included at the end of StreamRoutes.c: the
-// video firmware's own stream (QHEE's recorded entry in the video block,
-// SID 0x2102 mask 0x400) on a translating bank that maps device address
-// 0 .. carveout size to the VIDEO carveout, as QHEE's stage 2 did for VMID 14.
-// QheeEl2VenusPrepare (entry point) builds the tables in reserved memory;
-// QheeEl2VenusRoute (EbsLast, after QheeEl2StreamRoutes) writes the bank,
-// S2CR and SMR.
+// VenusRoute.inc, included at the end of StreamRoutes.c: the video firmware's
+// own stream (SID 0x2102, mask 0x400) on a translating bank that maps device
+// address 0 up to the carveout size to the video carveout, as QHEE's stage 2
+// did.  QheeEl2VenusPrepare (entry point) builds the tables in reserved memory;
+// QheeEl2VenusRoute (EbsLast, after QheeEl2StreamRoutes) writes the bank, S2CR
+// and SMR.
 //
  #if QHEE_EL2_VENUS_FW
 VOID

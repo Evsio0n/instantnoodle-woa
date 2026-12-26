@@ -1,5 +1,5 @@
 diff --git a/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c b/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
-index 4c9df94..8c75076 100644
+index 4c9df94..c84115e 100644
 --- a/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
 +++ b/MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
 @@ -32,6 +32,15 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -18,7 +18,7 @@ index 4c9df94..8c75076 100644
  
  //
  // The Driver List contains one copy of every driver that has been discovered.
-@@ -381,6 +390,70 @@ CoreTrust (
+@@ -381,6 +390,63 @@ CoreTrust (
    return EFI_NOT_FOUND;
  }
  
@@ -34,21 +34,14 @@ index 4c9df94..8c75076 100644
 +  );
 +
 +//
-+// Op8Pkg (2026-12-11): DxeCore's four call-outs to
-+// Op8El2Dxe (Platforms/OnePlus/Op8Pkg), which installs the hook protocol at
-+// EL2 only.  1 DriverStart (before CoreStartImage), 2 DriverDone (after it),
-+// 3 EbsBegin and 4 EbsLast (DxeMain.c CoreExitBootServices).  The GUID and
++// DxeCore's four call-outs to Op8El2Dxe (Platforms/OnePlus/Op8Pkg), which
++// installs the hook protocol.  1 DriverStart (before CoreStartImage, with the
++// driver's file path), 2 DriverDone (after it), 3 EbsBegin and 4 EbsLast
++// (DxeMain.c CoreExitBootServices).  The GUID and
 +// the layout repeat Op8Pkg/Include/Protocol/Op8DxeCoreHook.h so DxeMain.inf
 +// needs no Op8Pkg.dec: keep them in step.  CoreLocateProtocol is tried on
 +// each call until it succeeds, then the pointer is kept; while the protocol
-+// is absent (EL1, or before Op8El2Dxe ran) a call does nothing.
-+//
-+// (2026-12-11): every other EL2 block that was in
-+// this file (the per-driver probe, the SMMU prepare/handoff, QHE2 and the GPU
-+// record, dload/reset stub, PON, watchdog, debug UART, PSCI and USB probes,
-+// the USB SID-0 route) moved to Op8El2Dxe (Probe.c ... UsbSid0.c), which now
-+// installs the protocol at EL1 too.  DriverStart takes the driver's file path
-+// (Op8El2Dxe's DxeProbeDriver records its name; revision 0x00020000 there).
++// is absent (before Op8El2Dxe ran) a call does nothing.
 +//
 +typedef struct {
 +  UINT64    Revision;
@@ -89,7 +82,7 @@ index 4c9df94..8c75076 100644
  /**
    This is the main Dispatcher for DXE and it exits when there are no more
    drivers to run. Drain the mScheduledQueue and load and start a PE
-@@ -410,7 +483,17 @@ CoreDispatcher (
+@@ -410,7 +476,17 @@ CoreDispatcher (
  
    PERF_FUNCTION_BEGIN ();
  
@@ -107,7 +100,7 @@ index 4c9df94..8c75076 100644
      //
      // If the dispatcher is running don't let it be restarted.
      //
-@@ -418,7 +501,13 @@ CoreDispatcher (
+@@ -418,7 +494,13 @@ CoreDispatcher (
      return EFI_ALREADY_STARTED;
    }
  
@@ -121,7 +114,7 @@ index 4c9df94..8c75076 100644
  
    Status = CoreCreateEventEx (
               EVT_NOTIFY_SIGNAL,
-@@ -433,8 +522,16 @@ CoreDispatcher (
+@@ -433,8 +515,16 @@ CoreDispatcher (
      return Status;
    }
  
@@ -138,18 +131,18 @@ index 4c9df94..8c75076 100644
      //
      // Drain the Scheduled Queue
      //
-@@ -517,7 +614,9 @@ CoreDispatcher (
+@@ -517,7 +607,9 @@ CoreDispatcher (
            );
          ASSERT (DriverEntry->ImageHandle != NULL);
  
-+        Op8CoreHook (1, NULL, DriverEntry->FvFileDevicePath);   // Op8Pkg H1 DriverStart (iteration 25: Op8El2Dxe's DxeProbeDriver, called here before)
++        Op8CoreHook (1, NULL, DriverEntry->FvFileDevicePath);   // Op8Pkg H1 DriverStart
          Status = CoreStartImage (DriverEntry->ImageHandle, NULL, NULL);
 +        Op8CoreHook (2, &DriverEntry->FileName, NULL);          // Op8Pkg H2 DriverDone
  
          REPORT_STATUS_CODE_WITH_EXTENDED_DATA (
            EFI_PROGRESS_CODE,
 diff --git a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
-index 3c20568..6cf36c8 100644
+index 3c20568..9a6be4b 100644
 --- a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
 +++ b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
 @@ -7,6 +7,15 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -409,13 +402,11 @@ index 3c20568..6cf36c8 100644
    CoreDispatcher ();
  
    //
-@@ -773,6 +944,16 @@ CalculateEfiHdrCrc (
+@@ -773,6 +944,14 @@ CalculateEfiHdrCrc (
    @retval EFI_INVALID_PARAMETER  MapKey is incorrect.
  
  **/
-+// Op8Pkg (2026-12-11): DxeCore call-outs to Op8El2Dxe, see Op8CoreHook in Dispatcher.c
-+// (QheeEl2SmmuHandoff and QheeEl2UsbProbe, declared here
-+// before, moved with Dispatcher.c's EL2 code to Op8El2Dxe; FilePath is for DriverStart)
++// DxeCore call-outs to Op8El2Dxe, see Op8CoreHook in Dispatcher.c
 +VOID
 +Op8CoreHook (
 +  IN UINT32                    Point,
@@ -426,13 +417,11 @@ index 3c20568..6cf36c8 100644
  EFI_STATUS
  EFIAPI
  CoreExitBootServices (
-@@ -810,11 +991,21 @@ CoreExitBootServices (
+@@ -810,11 +989,17 @@ CoreExitBootServices (
  
    gMemoryMapTerminated = TRUE;
  
-+  // Op8Pkg H3 EbsBegin (2026-12-11): no-op unless Op8El2Dxe installed its protocol (EL2 only)
-+  // (iteration 25: EbsBegin now makes the USB probe stage 0 call that stood right here,
-+  // and Op8El2Dxe installs the protocol at EL1 too)
++  // Op8Pkg H3 EbsBegin: nothing without Op8El2Dxe
 +  Op8CoreHook (3, NULL, NULL);
 +
    //
@@ -440,9 +429,7 @@ index 3c20568..6cf36c8 100644
    //
    CoreNotifySignalList (&gEfiEventExitBootServicesGuid);
  
-+  // Op8Pkg H4 EbsLast (2026-12-11): after every EBS handler and the EL2 handoff; no-op unless Op8El2Dxe is there
-+  // (iteration 25: the EL2 handoff, QheeEl2SmmuHandoff and the calls it ended with, is now
-+  // EbsLast itself, Op8El2Dxe.c; its comment moved there with the call)
++  // Op8Pkg H4 EbsLast: after every ExitBootServices handler, for the SMMU handoff at EL2
 +  Op8CoreHook (4, NULL, NULL);
 +
    //

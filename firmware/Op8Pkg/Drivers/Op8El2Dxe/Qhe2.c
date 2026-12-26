@@ -1,24 +1,8 @@
 /** @file
-  Qhe2.c: ACPI table 'QHE2' (installed at EL1 and at EL2 when the ACPI table
-  protocol appears, filled at ExitBootServices at EL2).  The layout and its
-  history are in the el2d/el2e comment in Gpu.c.
-
-  Moved verbatim from Mu_Basecore MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
-  (開發記錄, 重構計畫, 2026-12-11) with its
-  comments, which follow unchanged (they still say "Dispatcher.c",
-  "CoreDispatcher", "DxeMain.c" and "stays 0 here; build-desktop.py ... sets
-  it in its staged copy" where they did).  What the move changed:
-    - The QHE2 parts of Dispatcher.c's GPU block: the local ACPI table
-      protocol and GUIDs, QheeQhe2Notify, QheeEl2PublishQhe2; plus
-      QheeEl2Qhe2Register, the notify registration that was the tail of
-      QheeEl2SmmuPrepare (see Smmu.c).
-    - DxeCore internals became the UEFI services they stand for:
-      CoreLocateProtocol / CoreCreateEvent / CoreRegisterProtocolNotify ->
-      gBS, gDxeCoreST -> gST; AllocateZeroPool / FreePool now come from
-      UefiMemoryAllocationLib (EfiBootServicesData, as DxeCore's).
-    - QheeEl2PublishQhe2 is called last from Op8El2Dxe.c's EbsLast callback,
-      as it was last in QheeEl2SmmuHandoff.  The copy source uses
-      OP8_QHE2_APPS_BASE (same value).
+  Qhe2.c: ACPI table 'QHE2', which tells the Windows drivers at which exception
+  level the firmware ran.  It is installed at EL1 and at EL2 when the ACPI table
+  protocol appears, and filled at ExitBootServices at EL2.  The layout is
+  described in Gpu.c.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -85,12 +69,8 @@ QheeQhe2Notify (
     UINT64  Cel;
 
     //
-    // Classification build (RAM only): record the EL the firmware was running at
-    // when it published QHE2.  0x8 = EL2 (takeover worked), 0x4 = EL1 (the
-    // handoff was refused and the firmware stayed at EL1).  A boot that never
-    // reaches ExitBootServices publishes nothing at all, which is what
-    // distinguishes "SEC refused" from "the image died earlier and the phone
-    // fell back to the installed system".
+    // The exception level the firmware runs at: 0x8 = EL2, 0x4 = EL1 (the takeover
+    // was refused).  A boot that never reaches ExitBootServices publishes nothing.
     //
     __asm__ volatile ("mrs %0, currentel" : "=r" (Cel));
     *(UINT32 *)(Table + 32) = (UINT32)Cel;
@@ -110,10 +90,8 @@ QheeQhe2Notify (
 }
 
 //
-// the "PublishQhe2:" tail of QheeEl2SmmuPrepare (Smmu.c), which ran at EL1
-// and at EL2 when CoreDispatcher started ("Classification build: still install QHE2 so
-// the boot can be classified"); Op8El2DxeEntryPoint calls it right after
-// QheeEl2SmmuPrepare.  CoreCreateEvent / CoreRegisterProtocolNotify are the gBS calls.
+// Install the table when the ACPI table protocol appears.  Called from the entry
+// point at EL1 and at EL2, right after QheeEl2SmmuPrepare.
 //
 VOID
 QheeEl2Qhe2Register (

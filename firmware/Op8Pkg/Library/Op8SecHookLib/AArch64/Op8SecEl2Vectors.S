@@ -1,20 +1,8 @@
 //
 // Op8SecHookLib: the OnePlus 8 SEC EL2 vector table and its recorders.
 //
-// Moved unchanged from SiliciumPkg Sec/AArch64/Exception.S on 2026-12-11
-// (開發記錄, 重構計畫); only the address and
-// magic immediates are now spelled with their Include/Op8Records.h names
-// (same values, same instructions).  SecPlatformHookExceptionVectors
-// (Op8SecHook.c, formerly Sec.c SecEntry) points VBAR_EL2 here on the EL2
-// pass.  Everything below the next comment block is the moved text.
-//
-// Moved together with it, from above SecEntry in Sec.c, where it stood with no
-// code under it any more (the sampler start it describes is gone; the sampler
-// is SecEl2IrqException below):
-//
-// Starts the EL2 physical timer as a PC sampler.  The CNTHP interrupt is PPI
-// 26 on the primary redistributor.  Only the minimum GIC state is touched;
-// QHEE has already powered and routed the GIC for its own timer use.
+// SecPlatformHookExceptionVectors (Op8SecHook.c) points VBAR_EL2 here on the
+// EL2 pass.  The record addresses are in Include/Op8Records.h.
 //
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 //
@@ -28,7 +16,7 @@
 //
 // EL2 exception recorder and its own vector table.
 //
-// SecEntry points VBAR_EL2 at SecEl2VectorTable (in the firmware image, so it
+// VBAR_EL2 points at SecEl2VectorTable (in the firmware image, so it
 // stays reachable whether the EL2 MMU is off or on).  Every one of the 16
 // entries records its index, then the common recorder writes ESR_EL2, ELR_EL2,
 // FAR_EL2, SPSR_EL2 and CurrentEL to DRAM.  Finally QHEE's own vector table is
@@ -60,12 +48,11 @@ ASM_FUNC (SecEl2SyncException)
   dsb   sy
 
   //
-  // Paint a red bar at y=760 so an EL2 fault is visible on the screen even when
-  // the machine never resets and no 900E dump is possible.  The vector index is
-  // encoded by how many 60 px cells are filled (index + 1 cells).
+  // Paint a red bar so an EL2 fault is visible on the screen even when the
+  // machine never resets and no 900E dump is possible.
   //
   movz  x7, #(OP8_FB_EL2_FAULT_BAR >> 16), lsl #16
-  movk  x7, #(OP8_FB_EL2_FAULT_BAR & 0xFFFF)   // framebuffer at (x=20, y=520): big red bar
+  movk  x7, #(OP8_FB_EL2_FAULT_BAR & 0xFFFF)   // in the framebuffer
   movz  x9, #0xFF00, lsl #16         // 0x00FF0000 red
   mov   x10, #60
 4:
@@ -86,7 +73,8 @@ ASM_FUNC (SecEl2SyncException)
   eret
 
 //
-// Timer-IRQ PC sampler.  Runs from the same EL2 vector table but records to a
+// Timer-IRQ PC sampler, for tests: nothing starts the EL2 physical timer
+// (CNTHP, PPI 26) in this source.  Runs from the same EL2 vector table but records to a
 // separate area, acknowledges the interrupt and returns without restoring
 // QHEE's VBAR, so sampling continues.  After 100 samples it disables the EL2
 // MMU, restores QHEE's vector table and executes BRK to obtain a 900E dump.

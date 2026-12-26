@@ -2,26 +2,6 @@
   Dload.c: download mode and the ResetSystem stub at ExitBootServices
   (QHEE_EL2_ARM_DLOAD, 'DLD3'), and the fast SIP call helper QheeScmFast.
 
-  Moved verbatim from Mu_Basecore MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
-  (開發記錄, 重構計畫, 2026-12-11) with its
-  comments, which follow unchanged (they still say "Dispatcher.c",
-  "CoreDispatcher", "DxeMain.c" and "stays 0 here; build-desktop.py ... sets
-  it in its staged copy" where they did).  What the move changed:
-    - The QHEE_EL2_* default that stood here ("#ifndef ... #define ... 0")
-      is in Op8El2Config.h; build-desktop.py gives the switch to the
-      staged Op8El2Dxe compile (build-op8el2.sh -D), no longer to
-      Dispatcher.c.  The #error checks kept their place and text.
-    - QheeEl2ResetStubPrepare (once when CoreDispatcher started) is called
-      from Op8El2DxeEntryPoint; QheeEl2ArmDload from Op8El2Dxe.c's EbsLast
-      callback, in its old place in the chain.  CoreAllocatePages ->
-      gBS->AllocatePages, gDxeCoreRT -> gRT, DxeMain.c CalculateEfiHdrCrc ->
-      QheeCalculateEfiHdrCrc (its copy below).
-    - QheeScmFast (also used by Wdog.c and PsciProbe.c), QheeEl2ResetStubPrepare
-      and QheeEl2ArmDload are no longer STATIC.  QheeSpinUs and the PON
-      helpers QheeEl2ArmDload uses are in Pon.c; QHEE_TCSR_BOOT_MISC is in
-      Op8El2Internal.h.  'DLD3' addresses use OP8_REC_DLD3_BASE and
-      OP8_REC_DLD3RAW_BASE (same values).
-
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
@@ -35,59 +15,28 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
+// Arm download mode, so that a reset during an EL2 test ends in 900E, where the
+// TZ log, the TRACE window and the CPU records can still be read.
 //
-// el2k (2026-12-10, RAM test only): catch the reset that follows winload's
-// Hyper-V launch at EL2 (開發記錄, no 900E, no
-// event 41).  winload exits boot services in OslFwKernelSetup(1) and only then
-// launches the hypervisor (OslVirtSetup(3) -> OslArchHypervisorSetup(1)), so
-// ExitBootServices is early enough.  Here the download mode is armed so that
-// a later PSCI or PS_HOLD reset lands in 900E, where capture_900e.py keeps the
-// TZ diag log, the TRACE window and the CPU records before anything resets.
-//   el2k first used the BOOT service dload call alone (SIP fast SMC64
-//   0xC2000110, args 0x10 and 0, as the phone's Android kernel does in
-//   msm-poweroff set_dload_mode); neither the Hyper-V reset nor a plain
-//   Windows restart then reached 900E.  Qualcomm's scm_sip_interface.h lists
-//   that call under "Deprecated Command IDs" ("Functionality moved to Secure IO
-//   syscall"), and Linux qcom_scm_set_download_mode uses it only when
-//   INFO_IS_CALL_AVAIL says it exists, else it writes QCOM_DLOAD_FULLDUMP
-//   (0x10, field 5:4 = 1) to TCSR_BOOT_MISC_DETECT (0x01FD3000, the board
-//   DT's tcsr-boot-misc-detect) with the secure IO write call.  el2k2 does
-//   the same: query 0x02000110 (INFO 0xC2000601), use it if present, else IO
-//   write 0xC2000502 (address, value), and read TCSR back (IO read 0xC2000501).
-//   el2k2 result (hv-off): INFO said the BOOT call is gone (x1 0), the IO
-//   write returned 0 and TCSR read back 0x10, yet a plain Windows restart
-//   still came back to the daily desktop, not 900E.  Linux msm-poweroff
-//   enters download mode only through a WARM reset: msm_restart_prepare sets
-//   need_warm_reset when download mode is on and calls
-//   qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET), which writes the
-//   PM8150 PON PS_HOLD reset type (SID 0, PON 0x800: PS_HOLD_RST_CTL 0x85A
-//   [3:0] = 1 warm, PS_HOLD_RST_CTL2 0x85B bit 7 enable; clear the enable,
-//   wait, set the type, enable again, as the firmware's ReturnFastboot does
-//   for type 7 hard).  PSCI SYSTEM_RESET only drops PS_HOLD, so the PMIC does
-//   whatever type was last written, and a hard reset loses the TCSR value.
-//   el2k3 also sets the warm type, over the apps SPMI channel that owns PON
-//   (arbiter v5, as ReturnFastboot.c spmi_channel / pon_reg).
-//   el2k3 results: PS_HOLD was already warm before the write (CTL 0x01, CTL2
-//   0x80), TCSR 0x10; a plain Windows restart (hv-off) still came back to the
-//   daily desktop, and with Hyper-V on the launch reset (56 s after the RAM
-//   boot) was clean too, no 900E.  So both go through PSCI SYSTEM_RESET, which
-//   TZ treats as a clean reboot: download mode does not survive it.  (UEFI's
-//   own ResetSystem is ArmPsciResetSystemLib, PSCI as well.)
-//   el2k4: replace the runtime ResetSystem with a small stub (one page of
-//   EfiRuntimeServicesCode allocated when the dispatcher starts, installed at
-//   ExitBootServices; RuntimeDxe converts gRT->ResetSystem at
-//   SetVirtualAddressMap like any runtime pointer).  For cold, warm and
-//   platform resets it keeps the call in registers (x19 type, x20 status,
-//   x21 data size, x22 data, x23 caller, x24 sp, x25 CurrentEL, x26 fp, x27
-//   'RSTHOOK1') and asks TZ for a secure watchdog bite
-//   (TZ_SECURE_WDOG_TRIGGER 0x02000108 x1 = 1, as QheeForceDump; then the
-//   SMC64 form 0xC2000108), which lands in 900E; only if both return does it
-//   do the PSCI reset.  Shutdown stays PSCI SYSTEM_OFF.  A reset that passes
-//   through EFI ResetSystem (winload, hvloader, Windows if it uses EFI) then
-//   becomes a 900E; a reset that still comes back clean went to PSCI directly.
-// QHEE_EL2_ARM_DLOAD stays 0 here; build-desktop.py --el2-dload (RAM
-// variants only) sets it to 1 in its staged copy, so no other build changes.
-// Record, inside the window QHE2 carries (so Windows at EL2 can read it):
+// Three things are needed:
+//   - TCSR_BOOT_MISC_DETECT (0x01FD3000, tcsr-boot-misc-detect in the device
+//     tree) = QCOM_DLOAD_FULLDUMP (0x10).  As in Linux qcom_scm_set_download_mode:
+//     ask INFO (0xC2000601) whether the BOOT call 0x02000110 exists and use it,
+//     else write with the secure IO call 0xC2000502 and read back with
+//     0xC2000501.  This phone has only the secure IO call.
+//   - A warm PS_HOLD reset, because a hard reset loses the TCSR value.  PM8150
+//     PON (SID 0, 0x800): PS_HOLD_RST_CTL 0x85A [3:0] = 1 warm, and
+//     PS_HOLD_RST_CTL2 0x85B bit 7 enables it.  Clear the enable bit, wait, set
+//     the type, enable again.
+//   - A reset that does not go through PSCI SYSTEM_RESET: TZ treats that call as
+//     a clean reboot, and download mode does not survive it.  The stub below
+//     replaces the runtime ResetSystem and asks TZ for a secure watchdog bite
+//     first.  Shutdown stays PSCI SYSTEM_OFF.
+//
+// A reset that calls PSCI directly still comes back clean; this includes a plain
+// Windows restart and the hypervisor's own reset.
+//
+// Record, inside the window that QHE2 carries, so Windows at EL2 can read it:
 //   0xC0001BB0 u32 magic 'DLD3'; u32 [7:0] call available (x1 of the INFO
 //              call), [15:8] PS_HOLD_RST_CTL and [23:16] CTL2 before, [31:24]
 //              PON result (1 warm set and read back, 0x80 no apps channel,
@@ -95,9 +44,6 @@
 //              arming call (x0); u32 [15:0] TCSR read back, [23:16]
 //              PS_HOLD_RST_CTL and [31:24] CTL2 after
 //   0xC0001BC0 (not in QHE2): x0/x1 of INFO, of the arming call, of IO read
-//
-// (the QHEE_EL2_ARM_DLOAD default is in Op8El2Config.h)
-// QHEE_TCSR_BOOT_MISC 0x01FD3000ULL: Op8El2Internal.h (Wdog.c uses it too)
 
  #if QHEE_EL2_ARM_DLOAD || QHEE_EL2_WDOG_BITE_MS
 UINT64
@@ -129,8 +75,7 @@ QheeScmFast (
 
  #if QHEE_EL2_ARM_DLOAD
 //
-// DxeMain.c CalculateEfiHdrCrc (upstream DxeCore), which QheeEl2ArmDload
-// used on gDxeCoreRT; the same steps on gRT (the same table).
+// Recompute the CRC of a table header, as DxeCore's CalculateEfiHdrCrc does.
 //
 STATIC
 VOID
@@ -143,8 +88,7 @@ QheeCalculateEfiHdrCrc (
   Hdr->CRC32 = 0;
 
   //
-  // If gBS->CalculateCrce32 () == CoreEfiNotAvailableYet () then
-  //  Crc will come back as zero if we set it to zero here
+  // The CRC stays 0 if CalculateCrc32 is not available.
   //
   Crc = 0;
   gBS->CalculateCrc32 ((UINT8 *)Hdr, Hdr->HeaderSize, &Crc);
@@ -155,23 +99,19 @@ QheeCalculateEfiHdrCrc (
 
 #if QHEE_EL2_ARM_DLOAD
 //
-// el2k4 ResetSystem stub, position independent, no memory writes (assembled
-// with clang -target aarch64-none-elf; source in the comment):
-//   mov x19..x22, x0..x3; mov x23, x30; mov x24, sp; mrs x25, CurrentEL;
-//   mov x26, x29; ldr x27, magic; cmp w19, #2; b.eq off
-//   ldr x0, =0x02000108; mov x1, #1; mov x2, #0; mov x3, #0; smc #0
-//   ldr x0, =0xC2000108; mov x1, #1; mov x2, #1; mov x3, #0; smc #0
-//   ldr x0, =0x84000009; mov x1..x3, #0; smc #0; 1: wfi; b 1b
-//   off: ldr x0, =0x84000008; smc #0; 2: wfi; b 2b
-//   magic .quad 'RSTHOOK1'
-// el2k4 result (hv-off): the stub was installed (record bit) and EL2 Windows
-// booted with it, but a plain restart still came back clean: either Windows
-// resets through PSCI itself, or the stub ran and both watchdog calls
-// returned.  el2k5 (the words below, magic 'RSTHOOK5') narrows that: before
-// the watchdog calls it writes TCSR_BOOT_MISC_DETECT = 0x10 again (secure IO
-// write 0xC2000502, x1 2, x2 0x01FD3000, x3 0x10), and after them it tries
-// PSCI SYSTEM_RESET2 warm (0xC4000012, type 0, cookie 0) before plain
-// SYSTEM_RESET, so a call that reaches the stub has three ways into 900E.
+// The ResetSystem stub: position independent, no memory writes.  It keeps the
+// call in registers for the dump: x19 type, x20 status, x21 data size, x22 data,
+// x23 caller, x24 sp, x25 CurrentEL, x26 fp, x27 'RSTHOOK5'.
+//
+// For a shutdown it calls PSCI SYSTEM_OFF.  For any other type it writes
+// TCSR_BOOT_MISC_DETECT = 0x10 again (secure IO write 0xC2000502, x1 2,
+// x2 0x01FD3000, x3 0x10), then tries in this order; each call returns only if
+// it failed:
+//   TZ_SECURE_WDOG_TRIGGER 0x02000108, x1 = 1
+//   the same call in its SMC64 form 0xC2000108
+//   PSCI SYSTEM_RESET2 warm 0xC4000012, type 0, cookie 0
+//   PSCI SYSTEM_RESET 0x84000009
+// Assembled with clang -target aarch64-none-elf.
 //
 STATIC CONST UINT32  mQheeResetStub[] = {
   0xAA0003F3, 0xAA0103F4, 0xAA0203F5, 0xAA0303F6, 0xAA1E03F7, 0x910003F8, 0xD5384259, 0xAA1D03FA,
@@ -187,8 +127,9 @@ STATIC EFI_PHYSICAL_ADDRESS  mQheeResetStubPage;
 #endif
 
 //
-// el2k4: called once when the dispatcher starts (memory services are still
-// up then; at ExitBootServices an allocation would change the map key).
+// Called once from the entry point: at ExitBootServices an allocation would
+// change the map key.  RuntimeDxe converts gRT->ResetSystem like any runtime
+// pointer.
 //
 VOID
 QheeEl2ResetStubPrepare (
@@ -252,7 +193,7 @@ QheeEl2ArmDload (
   Raw[4] = QheeScmFast (0xC2000501ULL, 1, QHEE_TCSR_BOOT_MISC, 0, &Tcsr);  // IO read back
   Raw[5] = Tcsr;
 
-  // el2k3: PS_HOLD reset type warm (1), so a PSCI reset keeps TCSR and XBL sees download mode
+  // PS_HOLD reset type warm (1), so that TCSR survives and XBL sees download mode
   Ctl   = 0;
   Ctl2  = 0;
   PonCh = QheePonChannel ();
@@ -286,7 +227,7 @@ QheeEl2ArmDload (
 
   Rec[3] = (UINT32)(Tcsr & 0xFFFF) | (UINT32)Ctl << 16 | (UINT32)Ctl2 << 24;
 
-  // el2k4: from here on a reset through EFI ResetSystem asks TZ for a secure watchdog bite (900E)
+  // From here on a reset through EFI ResetSystem asks TZ for a secure watchdog bite.
   Raw[6] = mQheeResetStubPage;
   if (mQheeResetStubPage != 0) {
     gRT->ResetSystem = (EFI_RESET_SYSTEM)(UINTN)mQheeResetStubPage;

@@ -2,10 +2,8 @@
   EL2 takeover payload: make the firmware's blocks executable in QHEE's page
   tables, retire QHEE from EL2, and re-enter the firmware with the MMU off.
 
-  NOTE: an earlier attempt built its own EL2 identity map here and enabled the
-  MMU before jumping.  That reliably hung at the TLBI step, so the takeover never
-  completed; this is the known-good variant that does reach the firmware at EL2.
-  See 開發記錄 for that history.
+  It uses QHEE's page tables: building an EL2 identity map of its own here and
+  enabling the MMU before the jump hangs at the TLBI step.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/

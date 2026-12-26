@@ -1,22 +1,7 @@
 /** @file
   Gpu.c: the Adreno SMMU record at ExitBootServices (QHE2 words 0..255, GPU
-  window 0xC0001C00) and the temporary EL2 mappings it and the other
+  window 0xC0001C00) and the temporary EL2 mappings that it and the other
   ExitBootServices readers use (QheeTmpMap, QheeTmpUnmapAll).
-
-  Moved verbatim from Mu_Basecore MdeModulePkg/Core/Dxe/Dispatcher/Dispatcher.c
-  (開發記錄, 重構計畫, 2026-12-11) with its
-  comments, which follow unchanged (they still say "Dispatcher.c",
-  "CoreDispatcher", "DxeMain.c" and "stays 0 here; build-desktop.py ... sets
-  it in its staged copy" where they did).  What the move changed:
-    - QheeEl2GpuSmmuRecord is called from Op8El2Dxe.c's EbsLast callback
-      (it was the first call after the SMR drops in QheeEl2SmmuHandoff).
-    - QheeDeviceAttrIndex, QheeTmpMap, QheeTmpUnmapAll, QheeRead32,
-      QheeEl2GpuSmmuRecord and mQheeGpuRec are no longer STATIC (DbgUart.c,
-      UsbProbe.c, UsbSid0.c and Qhe2.c use them).  The QHE2 parts of this
-      block (the ACPI table protocol, QheeQhe2Notify, QheeEl2PublishQhe2) are
-      in Qhe2.c; QHEE_GPU_REC_WORDS, QHEE_APPS_REC_WORDS and QHEE_QHE2_LENGTH
-      in Op8El2Internal.h (as OP8_QHE2_* of Op8Records.h, same values).
-    - The GPU window address uses OP8_REC_GPUWIN_BASE (same value).
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -29,70 +14,45 @@
 #include "Op8El2Internal.h"
 
 //
-// el2d, same day.  el2c got past both SMMU problems and into Windows, then
-// qcdxkm8250 could not start the GPU: after the first ring submission the
-// command processor never went idle (RBBM_STATUS 0x00800005, ring event 0x1E72
-// from qcdx+0x1D19C, CP_RB_RPTR already equal to the write pointer), and the
-// driver's own cleanup then bugchecked 0xA (KeSetEvent on an event it never
-// set up).  The zap shader (PAS 13) authenticated with status 0, as at EL1, and
-// the TrEE failures are the same at EL1.  Next suspect: the Adreno SMMU at
-// 0x03DA0000.  At EL1 QHEE owns it as it owns the APPS one, and the daily image
-// keeps GPU CX powered through ExitBootServices (--gpu-power-hold), so whatever
-// QHEE left in it reaches Windows unchanged.
+// Record the state of the Adreno SMMU (0x03DA0000) at ExitBootServices.  It only
+// reads: whatever QHEE and the boot loader left there reaches Windows unchanged.
 //
-// This step only reads the Adreno SMMU; it writes nothing there.  At
-// ExitBootServices, if the pages are mapped (the EL2 memory map adds
-// 0x03DA0000, 64 KB) and GPU CX is on (GPUCC CX_GDSCR or CX status bit 31),
-// record its global registers, stream-match table, context bank attributes and
-// the first registers of each context bank.  A Windows bugcheck resets into the
-// daily boot, which loses the 900E window, and reserved memory is not in a
-// kernel dump; but Windows copies every ACPI table into its own memory (seen in
-// the el2c MEMORY.DMP), so the record goes into ACPI table 'QHE2': installed
-// empty at EL2 when the ACPI table protocol appears, filled and re-summed here,
-// with a copy of the APPS records (0xC0001600..0xC0001BBF) behind it.
-//   QHE2 body (u32 words after the 36-byte header):
-//   [0] 'GPU1' [1] flags: 1 GPUCC mapped, 2 GR0 mapped, 4 CX on, 8 ID registers
-//       sane, 0x10 GR1 mapped, 0x20 a context bank page read, 0x80 done
-//   [2] CX_GDSCR [3] CX status [4] sCR0 [5] sGFSR [6] sGFSYNR0 [7] sGFSYNR1
-//   [8] sIDR0 [9] sIDR1 [10] sIDR2 [11] sIDR7 [12] SMRs read [13] banks read
-//   [14] page size [15] stage [16..47] SMR [48..79] S2CR [80..95] CBAR
-//   [96..111] CBA2R [112..239] per bank: SCTLR, TCR2, TTBR0 lo, TTBR0 hi, TCR,
-//   FSR, FAR lo, FSYNR0 [256..623] bytes 0xC0001600..0xC0001BBF
-// Words 0..111 are also written to 0xC0001C00 (inside the 900E window, below
-// Sec.c's 0xC0001DC0), the stage word first, in case a read stalls.
+// The record goes into ACPI table 'QHE2', because Windows copies every ACPI table
+// into its own memory: a kernel dump then has it, while reserved memory is not in
+// the dump.  The table is installed empty when the ACPI table protocol appears
+// and filled here.
 //
-// el2e, same day.  el2d never reached ExitBootServices: the watchdog bit about
-// 27 s in, with the APPS early record written and the GPU window empty.  The
-// only other change in el2d was the EL2 memory-map entry for 0x03DA0000, so
-// that entry is gone again and nothing maps the GPU SMMU during BDS.  (The
-// SmmuHandoff observer cannot have been the reader: the memory map names GPU_CC
-// at 0x02C90000, the SM8150 address, so its GPUCC check stays unmapped.)
-// Instead, at ExitBootServices only, QheeTmpMap puts device/XN entries for the
-// pages it needs into empty slots of the live EL2 tables (a 2 MB block in an
-// empty level-2 slot, or a 4 KB page in an existing level-3 table; it never
-// allocates), and QheeTmpUnmapAll restores every slot and invalidates the EL2
-// TLB before the record is published.  Reads are ordered so that no block is
-// touched before the clock that feeds it is seen running:
+// Nothing maps the GPU SMMU before this point: a mapping in the EL2 memory map
+// made the boot hang before ExitBootServices.  QheeTmpMap puts device, XN entries
+// for the pages it needs into empty slots of the live EL2 tables and never
+// allocates; QheeTmpUnmapAll restores every slot and invalidates the EL2 TLB
+// before the record is published.
+//
+// A read of a block without its clock stalls the bus, so the order is:
 //   GCC_GPU_CFG_AHB_CBCR 0x00171004 bit 31 (CLK_OFF) clear, then GPUCC CX GDSC
 //   on, GPU_CC_AHB_CBCR 0x03D91078 and GPU_CC_HLOS1_VOTE_GPU_SMMU 0x03D95000
 //   both running, and only then the GPU SMMU.
-// el2c's MEMORY.DMP showed what this is after: qcsmmu8250 at EL2 files one
-// stream it did not program, SMR 0x01800003 (SID 3, mask 0x180) on context
-// bank 5, as an "XBL assigned" entry; at EL1 its table has no such entry.  The
-// ring the CP stopped on was ME_INIT, SET_PROTECTED_MODE 0, WAIT_FOR_IDLE, three
-// REG_TO_MEM, SET_PROTECTED_MODE 1, SET_SECURE_MODE 0 (run the zap shader and
-// leave secure mode), WAIT_FOR_IDLE: the CP never idles after the zap step.
-//   el2e layout changes (words as above otherwise):
-//   [1] flags add 0x40: GCC/GPUCC clocks seen running
-//   [80..87] CBAR, [88] GCC_GPU_CFG_AHB_CBCR [89] GCC_GPU_MEMNOC_GFX_CBCR
-//   [90] GCC_GPU_SNOC_DVM_GFX_CBCR [91] GPU_CC_AHB_CBCR [92] GPU_CC_HLOS1_VOTE_
-//   GPU_SMMU_CBCR [93] GPU_CC_GX_GDSCR [94] temporary entries made [95] MAIR_EL2
-//   [96..103] CBA2R [104] sCR1 [105] sACR [106..107] sGFAR [108] TCR_EL2
-//   [109] MAIR index used [110] GCC page map result [111] GPUCC map result
+//
+// QHE2 body (u32 words after the 36-byte header):
+//   [0] 'GPU1' [1] flags: 1 GPUCC mapped, 2 GR0 mapped, 4 CX on, 8 ID registers
+//       sane, 0x10 GR1 mapped, 0x20 a context bank page read, 0x40 GCC/GPUCC
+//       clocks seen running, 0x80 done
+//   [2] CX_GDSCR [3] CX status [4] sCR0 [5] sGFSR [6] sGFSYNR0 [7] sGFSYNR1
+//   [8] sIDR0 [9] sIDR1 [10] sIDR2 [11] sIDR7 [12] SMRs read [13] banks read
+//   [14] page size [15] stage [16..47] SMR [48..79] S2CR [80..87] CBAR
+//   [88] GCC_GPU_CFG_AHB_CBCR [89] GCC_GPU_MEMNOC_GFX_CBCR
+//   [90] GCC_GPU_SNOC_DVM_GFX_CBCR [91] GPU_CC_AHB_CBCR
+//   [92] GPU_CC_HLOS1_VOTE_GPU_SMMU_CBCR [93] GPU_CC_GX_GDSCR
+//   [94] temporary entries made [95] MAIR_EL2 [96..103] CBA2R [104] sCR1
+//   [105] sACR [106..107] sGFAR [108] TCR_EL2 [109] MAIR index used
+//   [110] GCC page map result [111] GPUCC map result
 //   [112..239] 8 banks x 16: SCTLR ACTLR TCR2 TTBR0(2) TTBR1(2) TCR CONTEXTIDR
 //   MAIR0 MAIR1 FSR FAR(2) FSYNR0 FSYNR1
 //   [240..255] for the first two banks with SCTLR.M set: bank, 0, and the first
 //   three descriptors (lo, hi) of the table TTBR0 points at, if it is mapped
+//   [256..623] a copy of the APPS records, bytes 0xC0001600..0xC0001BBF
+// Words 0..111 are also written to 0xC0001C00 (inside the 900E window), the
+// stage word first, in case a read stalls.
 //
 #define QHEE_GPU_SMMU           0x03DA0000ULL
 #define QHEE_GCC_GPU_PAGE       0x00171000ULL
@@ -105,7 +65,6 @@
 #define QHEE_TMP_MAX            24U
 #define QHEE_GPUCC_CX_GDSCR     0x03D9106CULL
 #define QHEE_GPUCC_CX_STATUS    0x03D91540ULL
-// QHEE_GPU_REC_WORDS 256U, QHEE_APPS_REC_WORDS 368U, QHEE_QHE2_LENGTH: Op8El2Internal.h (Qhe2.c uses them too)
 #define QHEE_GPU_WINDOW_WORDS   112U
 
 UINT32          mQheeGpuRec[QHEE_GPU_REC_WORDS];   // Qhe2.c reads it

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """op8records.py: read Op8Pkg/Include/Op8Records.h (the single source of the OnePlus 8 EL2 fixed DRAM records) and
-check a reader of those records against it (重構計畫, 2026-12-11).
+check a reader of those records against it.
 
   op8records.py [--header H] list              every record: base, end, size, tag
-  op8records.py [--header H] check [HVPM.py]    compare the offsets/sizes/tags 事後讀取工具 reads with the header
-  op8records.py [--header H] json               the parsed header as JSON (for 事後讀取工具 and other tools)
+  op8records.py [--header H] check [HVPM.py]    compare the offsets/sizes/tags a reader script uses with the header
+  op8records.py [--header H] json               the parsed header as JSON
 
-The default reader path is `hvpm.py`; override it with OP8_HVPM or on the command line.
+The reader is a Python script of your own that decodes a 900E memory read; it is not part of this repository.  Its
+default path is `hvpm.py`; override it with OP8_HVPM or on the command line.
 Exit status of `check`: 0 when every read the reader does matches a record, 1 when something does not.
 
 Python module use:  import op8records; recs = op8records.load()  -> {name: {'base','size','tag','magic64'}}
@@ -67,7 +68,7 @@ def cmd_list(recs):
 
 
 def hvpm_reads(path):
-    """(what, absolute address, size, tag or None) for every fixed read 事後讀取工具 does."""
+    """(what, absolute address, size, tag or None) for every fixed read the reader does."""
     src = pathlib.Path(path).read_text()
     reads = []
     m = re.search(r"read_range\((0x[0-9A-Fa-f]+),\s*(0x[0-9A-Fa-f]+),[^)]*\)\)\s*\n\s*trace\s*=", src)
@@ -104,7 +105,7 @@ def cmd_check(recs, hvpm):
     for n, r in recs.items():
         by_base.setdefault(r['base'], []).append(n)
     seen = set()
-    print('事後讀取工具: %s' % hvpm)
+    print('reader: %s' % hvpm)
     for what, addr, size, tag, kind in hvpm_reads(hvpm):
         cands = by_base.get(addr, [])
         exact = [n for n in cands if recs[n]['size'] == size]
@@ -128,7 +129,7 @@ def cmd_check(recs, hvpm):
     lo, hi = d['OP8_TRACE_BASE'], d['OP8_TRACE_BASE'] + d['OP8_TRACE_DUMP_SIZE']
     unread = sorted((r['base'], n) for n, r in recs.items() if r['record'] and lo <= r['base'] < hi and n not in seen)
     if unread:
-        print('in TRACE.BIN, not decoded by 事後讀取工具 (raw bytes are still in the dump):')
+        print('in TRACE.BIN, not decoded by the reader (raw bytes are still in the dump):')
         for base, n in unread:
             print('          %-10s %#012x %#6x %s' % (n, base, recs[n]['size'], tagname(recs[n]['tag'])))
     print('%d mismatch(es)' % bad)
