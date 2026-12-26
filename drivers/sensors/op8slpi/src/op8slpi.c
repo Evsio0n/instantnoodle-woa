@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
- * NOTICE.md and ../adsp/LICENSES/APSL-2.0.txt. */
+ * NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* op8qrtr loads this non-PnP driver for Mode 6. One worker boots SLPI and serves sensors.
  * Unload stops the worker and watchdog. The DSP, mappings and votes last until reset.
  * The service key holds boot and SEE status. EL2 also gets a write-through log copy. */

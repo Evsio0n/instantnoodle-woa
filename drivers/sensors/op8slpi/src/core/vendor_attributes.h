@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/hk_vendor_attributes.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Track wise_light and proximity attributes on the registry client. */
 #pragma once
 #include "registry_read.h"

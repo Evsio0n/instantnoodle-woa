@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/hk_wise_sample.h.
- * Modified 2026-12-02 to 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-02 to 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Select a wise_light configuration and decode light events.
  * Request on-change or the lowest advertised rate in 1..20 Hz.
  * The first three values are lux, C channel and period in milliseconds. */

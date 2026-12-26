@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/hk_fastrpc_wire.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Encode SensorsPD calls in caller-owned pages and decode apps_remotectl.open.
  * The caller supplies the DMA address and keeps the pages mapped. */
 #include "fastrpc_wire.h"

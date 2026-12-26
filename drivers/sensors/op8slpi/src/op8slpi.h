@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
- * NOTICE.md and ../adsp/LICENSES/APSL-2.0.txt. */
+ * NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Worker lifetime, service-key receipts and logging shared by boot and streaming. */
 #pragma once
 #include <ntddk.h>

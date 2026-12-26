@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/hk_registry_read.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Bind one SEE registry client and track four read requests.
  * Check source, client and group before committing a complete indication.
  * Key mismatches are recorded separately from transport acknowledgements. */

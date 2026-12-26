@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
- * NOTICE.md and ../adsp/LICENSES/APSL-2.0.txt. */
+ * NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Cold boot only. Read C:\op8\slpi\slpi.mdt and slpi.bNN, vote on DRV2 TCS 2,
  * load PAS image 12 and wait for SMP2P READY before starting the sensor service.
  * No AOP load_state message or IPCC receive enable. Poll the pending signals.

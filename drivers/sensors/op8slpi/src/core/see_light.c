@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/hk_see_light.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* SEE request encoding, event framing and attribute decoding.
  * Spans borrow the input buffer. Keep the packet live until parsing finishes. */
 #include "see_light.h"

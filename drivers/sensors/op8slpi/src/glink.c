@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * Windows IN2010 port, derived from instantnoodle-xnu (hk_slpi_boot.c). Modified 2026-12-02 to 2026-12-18; see
- * NOTICE.md and ../adsp/LICENSES/APSL-2.0.txt. */
+ * NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* GLINK over SMEM. Create the descriptor (478) and TX FIFO (479) under TCSR mutex 3.
  * Read the DSP's RX FIFO (480) and ring IPCC signal 0 after publishing a TX head.
  * Packet handling lives in src/core/glink_core.c. */

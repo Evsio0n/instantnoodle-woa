@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/registry_keys.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* ODM comparison tables for registry_read.c only. */
 static const struct sr_key sr_keys_0[] = {
     {"bus_type",SR_I64, INT64_C(0), 0,0},

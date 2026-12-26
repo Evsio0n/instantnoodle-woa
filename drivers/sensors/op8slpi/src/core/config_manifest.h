@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/slpi_config_manifest.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Read-only pack offsets from registry-bundle-manifest.json. Included only by apps_std.c. */
 static const struct ssc_entry ssc_entries[]={
     {"/odm/etc/sensor/config/kona_ak991x_0.json", 0u, 5455u},

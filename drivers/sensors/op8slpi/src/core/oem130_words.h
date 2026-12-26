@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/slpi_oem130_words.h.
- * Modified 2026-12-02 to 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-02 to 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Data table for oem130.c only. Offsets follow the OP8 13.1 parser and IN2010 DTB.
  * /soc/oplus_sensor/gsensor@0 uses name 8 (BMI260), registry bus and IRQ, direction 1. */
 static const struct so130_word so130_oem_words[]={

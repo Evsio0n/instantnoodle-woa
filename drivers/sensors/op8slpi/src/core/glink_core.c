@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/slpi_glink_core.h.
- * Modified 2026-12-02 to 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-02 to 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* GLINK negotiation, FastRPC listener and QRTR service 400 subscriptions.
  * The worker supplies complete frames and publishes outgoing packets.
  * Keep the FastRPC channel alive across SEE endpoint changes. */

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/dev/slpi_std_scratch.h.
- * Modified 2026-12-18. See ../NOTICE.md and ../../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* Volatile registry files and directories for one SensorsPD session.
  * Allocate the zeroed file system outside the stack. No writes reach the pack or disk. */
 #include "std_scratch.h"
