@@ -24,7 +24,7 @@ try {
         $new = Join-Path $dir 'new.exe'
         $said = & "$f\csc.exe" /nologo /utf8output /codepage:65001 /optimize+ /target:exe /platform:x64 "/out:$new" "/r:$f\System.ServiceProcess.dll" "/r:$f\System.Management.dll" "$PSScriptRoot\Carry.cs" "$PSScriptRoot\Names.cs" "$PSScriptRoot\Second.cs" "$PSScriptRoot\Service.cs"
         if ($LASTEXITCODE) { throw "compile: $(($said | select -First 4) -join ' | ')" }
-        # (csc 5 cannot say ARM64: as in ../phone/build.ps1 the machine field makes Windows run it natively)
+        # (csc 5 cannot say ARM64: as in apps/build.ps1 the machine field makes Windows run it natively)
         $b = [IO.File]::ReadAllBytes($new); $o = [BitConverter]::ToInt32($b, 60) + 4
         if ([BitConverter]::ToUInt16($b, $o) -ne 0x8664) { throw 'not the x64 program expected' }
         $b[$o] = 0x64; $b[$o + 1] = 0xAA

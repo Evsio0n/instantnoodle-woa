@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What carries the modem's Wi-Fi calling packets: the Wi-Fi link as the driver is told it, the pipe of op8mdm's Wi-Fi device
-// (records: driver/modem/inc/mdm.h, MDM_PIPE_*), and the tunnel to the operator over Wi-Fi.
+// (records: drivers/modem/op8mdm/src/core/mdm.h, MDM_PIPE_*), and the tunnel to the operator over Wi-Fi.
 using System;
 using System.Security.Cryptography;
 using System.Collections.Generic;

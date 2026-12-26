@@ -5,9 +5,11 @@
 | 目录 | 内容 |
 | --- | --- |
 | [wifi-calling](wifi-calling/) | Windows 服务 `Op8WifiCalling`：Wi-Fi 通话，以及第二张卡的蜂窝接口 |
-| [phone](phone/) | 拨号（OP8 Dialer）与短信（OP8 Messages） |
+| [dialer](dialer/) | 拨号（OP8 Dialer） |
+| [messages](messages/) | 短信（OP8 Messages） |
+| [shared](shared/) | 两个程序共用的界面与双卡代码 |
 
-它们都依赖 [op8mdm](../driver/modem/README.md)。**不支持紧急呼叫。**
+它们都依赖 [op8mdm](../drivers/modem/op8mdm/README.md)。**不支持紧急呼叫。**
 
 ## Wi-Fi 通话服务
 
@@ -27,10 +29,10 @@ Wi-Fi 通话由数据机自己完成，服务只负责传递：Wi-Fi 连上时�
 ## 拨号与短信
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File phone\build.ps1 -App Dialer    # 或 Chat
+powershell -ExecutionPolicy Bypass -File apps\build.ps1 -App Dialer    # 或 Chat
 ```
 
-编译结果在 `%ProgramData%\Op8\Apps\<程序>\new\`。把它复制到上一层文件夹，再运行 `phone\install.ps1` 建立桌面快捷方式。
+编译结果在 `%ProgramData%\Op8\Apps\<程序>\new\`。把它复制到上一层文件夹，再运行 `apps\install.ps1` 建立桌面快捷方式。
 
 - **OP8 Dialer**：拨号、接听、按键音、免提、贴近耳朵时关闭屏幕、USSD、通话记录、联系人、Wi-Fi 通话设置。通话记录用 DPAPI 加密保存在当前用户的 `%LOCALAPPDATA%` 下。
 - **OP8 Messages**：两张卡的短信。发送和接收都经过 Windows 的短信接口。
@@ -40,6 +42,6 @@ powershell -ExecutionPolicy Bypass -File phone\build.ps1 -App Dialer    # 或 Ch
 
 ## 来源
 
-- 拨号程序的界面改写自 [woadialer](https://github.com/WOA-Project/woadialer)（提交 `ee6e2b3`，[MIT](phone/licenses/woadialer.txt)），短信程序改写自 [Chat](https://github.com/WOA-Project/Chat)（提交 `823cdac`，[MIT](phone/licenses/Chat.txt)）。原程序是 UWP，这里改成 WPF，通话改用 op8mdm 的接口。
-- `phone/Shared/Fluent.xaml` 的电话图标来自 Google 的 Material Icons（Apache-2.0）。
+- 拨号程序的界面改写自 [woadialer](https://github.com/WOA-Project/woadialer)（提交 `ee6e2b3`，[MIT](licenses/woadialer.txt)），短信程序改写自 [Chat](https://github.com/WOA-Project/Chat)（提交 `823cdac`，[MIT](licenses/Chat.txt)）。原程序是 UWP，这里改成 WPF，通话改用 op8mdm 的接口。
+- `shared/Fluent.xaml` 的电话图标来自 Google 的 Material Icons（Apache-2.0）。
 - 其余代码为本项目编写，[MIT](../LICENSE)。

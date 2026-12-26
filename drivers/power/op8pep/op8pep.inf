@@ -1,0 +1,72 @@
+; SPDX-License-Identifier: MIT
+; op8pep replaces qcpep on the same device (ACPI\QCOM2519); only one of them can be installed. See README.md.
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=12/24/2026,1.2.21.0
+CatalogFile=op8pep.cat
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir=13
+
+[SourceDisksNames]
+1=%Disk%,,,
+
+[SourceDisksFiles]
+op8pep.sys=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0...26100
+
+[Models.NTarm64.10.0...26100]
+%Device%=Op8Pep,ACPI\QCOM2519
+
+[Op8Pep.NT]
+CopyFiles=Files
+
+[Files]
+op8pep.sys
+
+; The two interfaces are registered here and stay disabled until the driver enables them (src/links.c):
+; the first is for qcsmmu (power resources), the second for qcdx (bandwidth commands).
+[Op8Pep.NT.Interfaces]
+AddInterface={55beca03-ba2c-4fbc-9efc-ee8eca56f0c7},,Existing
+AddInterface={99f8bbdb-5b65-444b-adbe-5b87efedd76c},,Existing
+
+[Existing]
+AddReg=Marker
+
+[Marker]
+HKR,,Op8Desktop,0x00010001,1
+
+[Op8Pep.NT.Services]
+AddService=op8pep,0x00000002,Service
+
+[Service]
+DisplayName=%Device%
+ServiceType=1
+; Boot start. Windows gives the processors to a PEP only when PEP0's whole driver stack starts at boot.
+StartType=0
+LoadOrderGroup=Base
+ErrorControl=1
+ServiceBinary=%13%\op8pep.sys
+AddReg=Params
+
+[Params]
+HKR,Parameters,OwnDevices,0x00010001,1
+HKR,Parameters,WdJoin,0x00010001,1
+HKR,Parameters,EvaluateStnd,0x00010001,1
+
+[Op8Pep.NT.Wdf]
+KmdfService=op8pep,Wdf
+
+[Wdf]
+KmdfLibraryVersion=1.15
+
+[Strings]
+Provider="IN2010 Board Support"
+Disk="IN2010 PEP"
+Device="OnePlus 8 platform extension plug-in (op8pep)"
