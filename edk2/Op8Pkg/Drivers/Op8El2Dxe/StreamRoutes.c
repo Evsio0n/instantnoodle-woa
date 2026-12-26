@@ -1080,3 +1080,9 @@ QheeEl2StreamRoutes (
 // Compiled only with QHEE_EL2_VENUS_FW.
 //
 #include "VenusRoute.inc"
+
+//
+// The USB-C controller's and PCIe2's stream routes, in their own file; it uses
+// this file's SMMU helpers. Compiled only with QHEE_EL2_HOST_STREAMS.
+//
+#include "HostRoutes.inc"

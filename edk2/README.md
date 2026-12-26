@@ -40,6 +40,8 @@ After success, install the compiled Touch.aml once through EFI_ACPI_TABLE_PROTOC
 
 The qualified host used segment 0, root bus 0 and subordinate bus 1. The root port's DBI window is at 0x60000000. The iATU maps downstream configuration at 0x60100000 and the memory aperture at 0x60300000 through 0x63FFFFFF. The resource table declares coherent access and INTx routing through GSIV 0xB5–0xB8. MCFG describes the two configuration buses and includes an ACPI checksum.
 
+[Op8Pkg/Library/Op8WifiLink](Op8Pkg/Library/Op8WifiLink/Pcie0Hold.c) is the development phone's implementation of this link, and [Op8ModemDxe](Op8Pkg/README.md#数据机与-wi-fi-的连接) does the same for the modem on segment 2.
+
 Keep table installation in the board's existing host-bridge initialization. Check for an existing PCI0 namespace device and an existing segment 0 MCFG allocation first; any merge with a platform-wide MCFG must preserve other segments. The platform must own the relevant clocks and rails, configure the PHY, establish link and ECAM/iATU mapping, and provide working interrupt routing and coherent, isolated DMA translation. Validate root port 17CB:010B and endpoint 17CB:1101 (subsystem 17CB:0108) using the platform's normal PCI stack before using its resources. These tables implement resource description only. The full on-device image had additional PCI ownership policy, WLAN firmware, endpoint calibration and OS driver configuration.
 
 ## Verification

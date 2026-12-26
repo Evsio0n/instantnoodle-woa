@@ -46,6 +46,7 @@
   UsbSid0.c
   StreamRoutes.c
   VenusRoute.inc
+  HostRoutes.inc
   Op8DtStreams.h
 
 [Packages]

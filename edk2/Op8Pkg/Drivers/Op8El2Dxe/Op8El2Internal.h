@@ -278,4 +278,16 @@ QheeEl2VenusRoute (
 
  #endif
 
+//
+// HostRoutes.inc, included at the end of StreamRoutes.c: the USB-C controller's
+// and PCIe2's streams on one bypass bank (EbsLast, after every other route).
+//
+ #if QHEE_EL2_HOST_STREAMS
+VOID
+QheeEl2HostRoutes (
+  VOID
+  );
+
+ #endif
+
 #endif // OP8_EL2_INTERNAL_H_
