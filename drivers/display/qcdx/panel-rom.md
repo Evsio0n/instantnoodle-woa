@@ -1,27 +1,33 @@
-# IN2010 panel description in GPU0._ROM
+# GPU0._ROM 里的屏幕描述
 
-The development firmware makes the Samsung ANA6705 panel description available to the Qualcomm Windows display driver through a board-specific three-argument ACPI method. The caller supplies a byte offset, requested length and panel selector. This single-panel implementation serves the built-in panel for all selectors. The tested profile describes a 1080 × 2400 command-mode DSI display, four lanes, DSC 1.1 and slices of 540 × 48 pixels.
+固件通过一个带三个参数的 ACPI 方法，把三星 ANA6705 屏幕的描述交给高通显示驱动。三个参数是字节偏移、长度和屏幕编号；这里只有内置屏幕，所有编号都返回同一份。实测的描述是 1080 × 2400 的 DSI 命令模式屏幕，四条通道，DSC 1.1，每片 540 × 48 像素。
 
-## Generate and integrate
+## 生成与接入
 
-Supply an authorized, board-matched panel description as UTF-8 XML or XML fragment. The development input used an OEM configuration and Windows-specific fields. The repository supplies the generator. Python 3.10 or newer is sufficient for generation.
+准备一份你有权使用、与屏幕相符的描述，UTF-8 的 XML 或 XML 片段。开发时用的是 OEM 配置加上 Windows 专用的字段。仓库只提供生成器，需要 Python 3.10 以上。
 
 ```sh
 python3 make_panel_rom.py /path/to/panel.xml In2010PanelRom.aslinc
 ```
 
-The generator preserves the input bytes, appends one terminal NUL if needed, and prints the payload SHA-256. The recorded development payload, including its terminal NUL, was:
+生成器原样保留输入，缺少结尾的 NUL 时补一个，并显示内容的 SHA-256。开发时用的内容（含结尾的 NUL）为：
 
 ```text
 4f0e93a8690fe96e5971575501d436a554b31378e04d17c001dd064de82f0b19
 ```
 
-Pass that value with `--expect-sha256` to check an exact reconstruction. A description built independently from measured parameters can have a different hash. The generator accepts multi-element XML fragments and checks their encoding and termination. Panel schema, DSI commands and panel revision still require validation before device use.
+要核对是否完全相同，用 `--expect-sha256` 传入这个值。自行量测参数写成的描述，哈希可以不同。生成器接受含多个元素的 XML 片段，只检查编码和结尾；格式、DSI 命令和屏幕版本在上机前仍要自行确认。
 
-Include `In2010PanelRom.aslinc` **inside the existing** `\_SB.GPU0` device in the firmware ACPI build. The namespace must have room for one `PXML` object and one `_ROM` method. Each successful read returns at most 4096 bytes and stops at the payload boundary. A zero-length request returns an empty buffer; a nonempty request beyond the payload returns one NUL byte, matching the development reader's EOF convention. Keep externally generated payloads and tables out of source distributions unless their license allows redistribution.
+把 `In2010PanelRom.aslinc` 包含到固件 ACPI 里**已有的** `\_SB.GPU0` 设备**内部**。这个命名空间要能放下一个 `PXML` 对象和一个 `_ROM` 方法。每次最多返回 4096 字节，到内容结尾为止。长度为 0 时返回空缓冲区；长度不为 0 但已超过结尾时返回一个 NUL，与驱动判断结尾的方式一致。除非许可允许，不要公开由外部文件生成的内容和表。
 
-## Verification and scope
+## 检查与范围
 
-Run `python3 -B tests/test_panel_rom.py` from this directory with ACPICA `iasl` and `acpiexec` on PATH. The synthetic input crosses a page boundary. The tests compare hashes before and after normalization, reject malformed input and hash mismatches, and evaluate reads at the beginning, end, past the end and across the 4 KiB limit. The three-argument method follows the Qualcomm board contract; ACPICA may warn about its difference from the generic ACPI predefined method signature.
+在本目录运行，需要 ACPICA 的 `iasl` 和 `acpiexec`：
 
-The generator provides one input to the display miniport. The development firmware also supplied GPU power and clocks, memory and interrupt resources, SMMU providers and board-specific power and engine tables. The display engine had to retain the correct UBWC configuration across initialization and reinitialization for clean scanout. Publishing the panel description alone does not reproduce these other parts of the graphics stack.
+```sh
+python3 -B tests/test_panel_rom.py
+```
+
+测试用的内容是合成的，跨过一个 4 KiB 边界。测试比较处理前后的哈希，确认格式错误和哈希不符会被拒绝，并检查开头、结尾、超出结尾和跨 4 KiB 的读取。三个参数是高通的约定，ACPICA 可能因为它与标准 `_ROM` 不同而发出警告。
+
+生成器只解决显示驱动的一项输入。固件还要提供 GPU 的供电与时钟、内存与中断资源、SMMU，以及电源和引擎表；显示引擎在初始化和重新初始化时也要保持正确的 UBWC 设置，画面才会正常。只有屏幕描述并不能重现整套显示。

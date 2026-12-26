@@ -1,6 +1,10 @@
-# IN2010 电池与充电状态
+# 电池与充电状态
 
-板级固件用 GPIO48/49 读取 BQ27541，并通过 PM8150B 的 SPMI observer 读取 USBIN 与 SMB5 状态。SSDT 提供 ACPI0003 和 PNP0C0A，Windows 使用自带的 CmBatt。已在开发机上验证电量显示与拔插通知；实际快充功率、充放电曲线和热控制需另行验证。
+板级固件用 GPIO48/49 读取 BQ27541，并通过 PM8150B 的 SPMI observer 读取 USBIN 与 SMB5 状态。SSDT 提供 ACPI0003 和 PNP0C0A，Windows 使用自带的 CmBatt。
+
+- **状态**：已在开发机上验证电量显示与拔插通知。实际快充功率、充放电曲线和热控制需另行验证。
+- **安装**：并入固件的 DXE 模块，见[构建和接入](#构建和接入)。
+- **构建**：`python3 generate_table.py`
 
 ## 构建和接入
 

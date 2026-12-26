@@ -1,8 +1,10 @@
 # op8dp：USB-C 外接显示器
 
-op8dp 看着 USB-C 接口。插上 DP 或 HDMI 转接器后，它完成供电合同、进入 DisplayPort 模式、把 USB3/DP 共用的 PHY 切到 DP，再告诉高通显卡驱动 qcdx 有一台显示器。开发机的 USB-C 转 HDMI 转接器（RTD2172）接 4K 显示器时，插上约 3 秒自动出图，3840×2160、60 Hz；拔掉后恢复 USB。
+op8dp 看着 USB-C 接口。插上 DP 或 HDMI 转接器后，它完成供电协商、进入 DisplayPort 模式、把 USB3/DP 共用的 PHY 切到 DP，再告诉高通显卡驱动 qcdx 有一台显示器。开发机的 USB-C 转 HDMI 转接器（RTD2172）接 4K 显示器时，插上约 3 秒自动出图，3840×2160、60 Hz；拔掉后恢复 USB。
 
-它从 2026-12-24 起在日用系统上运行，取代 [op8pd](../op8dpport/README.md)。两者不能同时运行。
+- **状态**：日用系统在用。本目录编出的文件与日用文件相同。
+- **安装**：传统服务，自动启动（2），`Tell=1`。需要 [op8dpport](../op8dpport/) 和 [op8pep](../../power/op8pep/)。不能与早期的 [op8pd](../../../experimental/op8pd/) 同时运行。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8dp`
 
 ## 现在的限制
 
@@ -15,7 +17,7 @@ op8dp 看着 USB-C 接口。插上 DP 或 HDMI 转接器后，它完成供电合
 ## 需要的条件
 
 1. [op8pep](../../power/op8pep/) 1.2.21.0 以上：DP 的链路与像素时钟由它按 qcdx 的要求设置。没有这一步，链路训练一定失败。
-2. [op8dpport](../op8dpport/README.md#op8dpportsys)：qcdx 使用的连接器接口，op8dp 经过它报告热插拔。
+2. [op8dpport](../op8dpport/README.md)：qcdx 使用的连接器接口，op8dp 经过它报告热插拔。
 3. 注册传统内核服务 `op8dp`，自动启动（`Start=2`），`Tell=1`。
 
 | 服务值 | 含义 |

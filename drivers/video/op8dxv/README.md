@@ -1,6 +1,10 @@
-# op8dxv.dll
+# op8dxv：视频解码的用户态层
 
-D3D11 用户态解码层，使用 WDDM 2.4 视频函数表。ARM64X DLL 同时包含 ARM64 和 ARM64EC 代码，供原生 ARM64 和模拟 x64 程序加载。只提供逐行 8 位 4:2:0 的 H.264、HEVC Main 和 VP9 profile 0，输出 NV12。不支持加密视频、解码器降采样、10 位、AV1、D3D12 视频或 32 位 x86。安装与编译见[上级说明](../README.md)。
+op8dxv.dll 把 Windows 的 D3D11 视频解码接到 [op8venus](../op8venus/)，使用 WDDM 2.4 视频函数表。这个 ARM64X DLL 同时包含 ARM64 和 ARM64EC 代码，供原生 ARM64 和模拟 x64 程序加载。只支持逐行 8 位 4:2:0 的 H.264、HEVC Main 和 VP9 profile 0，输出 NV12；不支持加密视频、解码器降采样、10 位、AV1、D3D12 视频和 32 位 x86。
+
+- **状态**：日用系统在用。本目录编出的文件还没有在手机上运行过。
+- **安装**：放在高通 D3D11 驱动旁边，并修改显示适配器的 `UserModeDriverName`，见[安装](../README.md#安装)。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" --lldx /path/to/lld-link op8dxv`，需要较新的 LLD。
 
 ## 配置
 

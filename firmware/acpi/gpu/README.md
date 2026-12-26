@@ -1,18 +1,22 @@
-# Rebuild the IN2010 Windows GPU0 ACPI table
+# GPU0 的 ACPI 表
 
-This is the GPU0 device definition used by the full-engines / panel-ROM / PCIe0 Windows desktop profile for IN2010, including its later untimed build. The historically named full-engines profile has four active engine entries in its final revision. Using the inputs below, the generated AML matches the template hash recorded by both firmware builds. The output contains material taken from the user's external inputs; keep it in a private build directory.
+生成 Windows 显卡设备 GPU0 的 SSDT：引擎、电源档位、资源和屏幕描述。
 
-## Inputs
+- **状态**：用下面的输入生成的表，与开发固件里的模板哈希相同。
+- **使用**：把生成的表并入固件。输出含有你自己提供的外部内容，请放在私人的构建目录，**不要公开**。
+- **构建**：`generate_gpu0.py`，再用 `check_gpu0.py` 检查。
 
-| Input | Version and identity |
+## 输入
+
+| 输入 | 版本与哈希 |
 | --- | --- |
-| Kona MTP reference ASL | [8250/src/DSDT_8250_MTP.dsl at 7bbefed](https://github.com/WOA-Project/acpi_oem_qcom_common/blob/7bbefedc484d5c9e3296e4b47bd145cc45c18bcd/8250/src/DSDT_8250_MTP.dsl). Raw file SHA-256 `7f1fa976438265a7f1cfac7a896f157a48ede0d0a39eb81a89ef54f9a39262af`. Preserve line endings. |
-| IN2010 panel description | Board-specific Samsung ANA6705 panel XML with the development profile's Windows EDID and physical dimensions. SHA-256 including one terminal NUL `4f0e93a8690fe96e5971575501d436a554b31378e04d17c001dd064de82f0b19`. Supply a matching file you have permission to use. A plain stock XBL panel description may require different Windows fields. |
-| Tools | Python 3.9 or newer; ACPICA iASL and acpiexec. The reproducibility check uses ACPICA release 20230628. Compiler revisions are encoded in the ACPI header and may also change the AML encoding. |
+| Kona MTP 参考 ASL | [8250/src/DSDT_8250_MTP.dsl，提交 7bbefed](https://github.com/WOA-Project/acpi_oem_qcom_common/blob/7bbefedc484d5c9e3296e4b47bd145cc45c18bcd/8250/src/DSDT_8250_MTP.dsl)。原始文件 SHA-256 `7f1fa976438265a7f1cfac7a896f157a48ede0d0a39eb81a89ef54f9a39262af`，换行符要保持原样 |
+| IN2010 屏幕描述 | 三星 ANA6705 的 XML，带有开发时的 Windows EDID 和实际尺寸。加上一个结尾 NUL 后的 SHA-256 为 `4f0e93a8690fe96e5971575501d436a554b31378e04d17c001dd064de82f0b19`。请自行准备有权使用的文件；原厂 XBL 里的描述可能缺少 Windows 需要的字段 |
+| 工具 | Python 3.9 以上，ACPICA 的 iASL 和 acpiexec。要得到相同的哈希，用 ACPICA 20230628；编译器版本会写进表头，也可能改变编码 |
 
-## Generate and evaluate locally
+## 生成与检查
 
-Run from this directory. Choose a new output directory outside the source checkout.
+在本目录运行，输出目录要是新的，并且在仓库之外：
 
 ```sh
 python3 generate_gpu0.py --dsdt /path/to/DSDT_8250_MTP.dsl \
@@ -20,29 +24,29 @@ python3 generate_gpu0.py --dsdt /path/to/DSDT_8250_MTP.dsl \
 python3 check_gpu0.py /path/to/private-build/gpu0/GpuPnp-0d10.aml
 ```
 
-The generator reads the caller's donor, retains its PMCL selectors and P007, substitutes the four active P004 states plus off, and removes the VIDEO package from ENGS while adjusting the package lengths. The 14 _CRS/RESI entries are positional pairs; the two PDC ranges follow the Windows resource-label order. The table supplies TMDT, REGR and the per-board XML through GPU0._ROM. The included Python contains the board map and original transformations. The external OEM methods and panel payload are inserted only during the private build.
+生成器读取参考 ASL，保留 PMCL 选择值和 P007，把 P004 换成四个使用中的档位加上关闭，从 `ENGS` 去掉 `VIDEO` 并调整长度。`_CRS` 与 `RESI` 的 14 项按位置一一对应，两段 PDC 按 Windows 资源标签的顺序排列。表还提供 `TMDT`、`REGR`，以及 `GPU0._ROM` 里的屏幕描述。脚本里只有板级数据和自写的转换；OEM 方法和屏幕内容在生成时才放进去。
 
-## Verified identities
+## 哈希
 
-| Artifact | Bytes | SHA-256 |
+| 文件 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| GpuPnp.aml, compiled template with the revision marker | 37,678 | `b6f1abd5c405736cc64061110b2788883601b5d2a244844dedce7840b0f92a44` |
-| GpuPnp-0d10.aml, applying the historical board revision and checksum fixup | 37,678 | `3f5f519515b506a0c2fe29065eb4d3894f7705d160c3567ba8c33378d712b19e` |
+| `GpuPnp.aml`，带版本标记的模板 | 37,678 | `b6f1abd5c405736cc64061110b2788883601b5d2a244844dedce7840b0f92a44` |
+| `GpuPnp-0d10.aml`，填入版本并重算校验和 | 37,678 | `3f5f519515b506a0c2fe29065eb4d3894f7705d160c3567ba8c33378d712b19e` |
 
-The first hash matches the original development manifest. The second is the **locally reproduced runtime form** using the firmware's recorded fixup procedure. Production firmware must qualify the board and GPU revision via its platform interfaces. Both files have a valid ACPI checksum.
+第一个哈希与开发时的记录相同。第二个是按固件的填写步骤在电脑上重现的运行时形式；正式固件要用平台接口确认手机和 GPU 的版本。两个文件的 ACPI 校验和都正确。
 
-ACPICA reports zero errors and one warning about the third argument to _ROM. The miniport's board contract includes a panel selector; the generic ACPI method specifies two arguments. This historical _ROM is retained here for byte-for-byte reconstruction with requests as used on the development system. The [independent panel generator](../../../drivers/display/qcdx/panel-rom.md) supplies explicit empty-read semantics for new integrations; substituting it changes the AML hash.
+ACPICA 没有报错，只对 `_ROM` 的第三个参数给出一条警告：驱动的约定多一个屏幕编号，标准方法只有两个参数。这里保留开发时的 `_ROM`，以便逐字节重现；新的整合可以改用[独立的屏幕描述生成器](../../../drivers/display/qcdx/panel-rom.md)，它明确处理空读取，但表的哈希会不同。
 
-The test fixture supplies SOID 0x164, SIDV 0x20001 and SIDT 0, the board selectors normally published by the platform DSDT. Ten acpiexec evaluations cover _HRV, the four active engine entries, PMCL's 15 top-level elements and 12 components, five core rows and 11 bandwidth rows, all five RPMh tuples (256/192/128/64/0, both ACD words zero), a request clamped to 4096 bytes and a past-end NUL sentinel.
+检查时提供 SOID 0x164、SIDV 0x20001 和 SIDT 0，平时由平台 DSDT 给出。十次 `acpiexec` 求值覆盖：`_HRV`、四个引擎、PMCL 的 15 个顶层元素和 12 个组件、五个核心档位和 11 个带宽档位、五组 RPMh 数值（256/192/128/64/0，两个 ACD 字都是 0）、被限制在 4096 字节的读取，以及超出结尾时的 NUL。
 
-## Integration boundary
+## 范围
 
-Firmware must publish a single GPU0 device after board identification, establish its power and clock handoff and provide the selected SMMU, PEP and microcode-loading paths. The Windows graphics stack and the platform DSDT are separate inputs. Byte equivalence here covers the GPU0 ACPI template, not a full firmware image, an installed Windows graphics driver, or a new on-device 3D regression. Video decode, HDR and brightness calibration have separate acceptance criteria.
+固件确认机型后只发布一个 GPU0 设备，准备好供电与时钟，并提供对应的 SMMU、PEP 和微码加载。Windows 的显卡驱动和平台 DSDT 是另外的输入。这里只证明 ACPI 模板逐字节相同，不代表完整固件、已安装的驱动或新的 3D 测试。视频解码、HDR 和亮度校准另有标准。
 
-## Brightness: GPU0.BLCP
+## 亮度：GPU0.BLCP
 
-[blcp.aslinc](blcp.aslinc) is an optional method for Device (GPU0). The panel XML selects DSI backlight control (BacklightType 3), and for that type the display driver asks ACPI for the brightness command through `GPU0.BLCP(level × 65535, millinits)`. Without the method it sends a one-byte DCS 51 write; the ANA6705 reads DBV as 11 bits in two bytes (high byte first), so the Windows slider goes bright, dark and bright again every few percent. BLCP returns one DCS long write `39 51 hi lo` with DBV = 16 + Arg0 × 2031 / 65535 (0x010 … 0x7FF, never 0, never HBM).
+[blcp.aslinc](blcp.aslinc) 是 GPU0 设备里的可选方法。屏幕描述选择 DSI 背光控制（BacklightType 3），这时显示驱动通过 `GPU0.BLCP(level × 65535, millinits)` 向 ACPI 要亮度命令。没有这个方法时，它发送一字节的 DCS 51；而 ANA6705 用两个字节（高位在前）读取 11 位的 DBV，所以拖动 Windows 的亮度条时，每隔几个百分点就会亮、暗、再亮。BLCP 返回一条 DCS 长写入 `39 51 hi lo`，DBV = 16 + Arg0 × 2031 / 65535，范围 0x010 到 0x7FF，不会是 0，也不会进入 HBM。
 
-To use it, add `Include ("blcp.aslinc")` after `_ROM` inside `Device (GPU0)` of the generated ASL and compile it as usual. The hash-pinned template above stays unchanged; a table with BLCP has its own hash. ACPICA 20230628 compiles it with no new warnings, and acpiexec gives `39 51 00 10` for Arg0 0, `39 51 04 07` for 0x7FFF and `39 51 07 FF` for 0xFFFF.
+使用时，在生成的 ASL 里 GPU0 设备的 `_ROM` 之后加上 `Include ("blcp.aslinc")`，再照常编译。上面固定哈希的模板不变，加入 BLCP 的表有自己的哈希。ACPICA 20230628 没有新的警告；`acpiexec` 对 Arg0 为 0、0x7FFF、0xFFFF 分别得到 `39 51 00 10`、`39 51 04 07`、`39 51 07 FF`。
 
-On the development IN2010 (2026-12-11) the driver's DSI command buffer held `39 51 04 07` at 50 % and `39 51 04 1B` at 51 %, with no one-byte `15 51` packet left, and the owner saw the slider brighten monotonically from 0 to 100.
+在开发机上，亮度 50% 时驱动的 DSI 命令缓冲区里是 `39 51 04 07`，51% 时是 `39 51 04 1B`，不再有一字节的 `15 51`；亮度条从 0 到 100 单调变亮。

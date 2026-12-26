@@ -1,6 +1,10 @@
-# op8pil
+# op8pil：GPU 与视频固件的加载
 
-op8pil 为一加 8 IN2010 提供 PIL（Peripheral Image Loader）设备接口，只处理 GPU 的 zap shader 和 Venus 视频固件。两个镜像都由 TrustZone 验证。视频解码和 HFI 会话由 [op8venus](../../video/) 管理。
+op8pil 提供 PIL（Peripheral Image Loader）设备接口，只加载 GPU 的 zap shader 和 Venus 视频固件，两者都由 TrustZone 验证。视频解码由 [op8venus](../../video/op8venus/) 负责。
+
+- **状态**：日用系统在用。本目录编出的文件在手机上试过。
+- **安装**：根设备 `ROOT\OP8PIL`，随系统启动（1）。要设置 `Pas09Region`，并准备本机的视频固件。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8pil`
 
 ## 服务与固件
 

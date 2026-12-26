@@ -24,7 +24,7 @@ not documented here.
 | GPU | Adreno 650 的 D3D11.1 离屏绘制与 64×64 像素回读通过 |
 | 音频 DSP（ADSP） | 在 EL2 下启动并与 Windows 驱动完成握手；扬声器播放零错误、零欠载 |
 | 传感器 DSP（SLPI） | 在 EL2 下启动，传感器会话建立；加速度与环境光有数据，屏幕随手机自动旋转（机主确认） |
-| 亮度 | 滑杆 0–100 单调变亮（GPU0 `BLCP`，见 [firmware/acpi/gpu](../firmware/acpi/gpu/README.md#brightness-gpu0blcp)；EL1 同样适用） |
+| 亮度 | 滑杆 0–100 单调变亮（GPU0 `BLCP`，见 [firmware/acpi/gpu](../firmware/acpi/gpu/README.md#亮度gpu0blcp)；EL1 同样适用） |
 | 设备管理器 | 与同机 EL1 系统相比没有新增问题设备 |
 | Hyper-V / VBS | 见 [hyperv.md](hyperv.md) |
 

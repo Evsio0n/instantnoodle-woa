@@ -1,8 +1,12 @@
-# op8usb
+# op8usb：USB 主机
 
-op8usb 为一加 8 IN2010 启动 USB 主机准备 SMMU 路由和 Type-C 端口。Windows 的 USB 角色切换驱动（URS）管理 DWC3 控制器，PM8150B 的 Type-C 硬件负责 VBUS 供电。op8usb 不读写 DWC3 寄存器，也不直接开关 VBUS。
+op8usb 为 USB 主机准备 SMMU 路由和 Type-C 端口。Windows 的 USB 角色切换驱动（URS）管理 DWC3 控制器，PM8150B 的 Type-C 硬件负责 VBUS 供电；op8usb 不读写 DWC3 寄存器，也不直接开关 VBUS。
 
-**EL2 下的路由**
+- **状态**：日用系统在用。本目录编出的文件在手机上试过。
+- **安装**：传统服务，手动启动（3），由计划任务 `OP8UsbStart` 运行 [usb-start.ps1](usb-start.ps1)。
+- **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8usb`
+
+## EL2 下的路由
 
 固件在 EL2 下已经为 stream 0 建了路由（[Op8Pkg](../../../firmware/Op8Pkg/README.md) 的 `QHEE_EL2_HOST_STREAMS`；开发机上 `SmmuHit` 为 108），所以日用系统的 Mode 2 只是确认这一项，不写 SMMU。两种模式都检查 `IDR0[7:0]` 报告的全部流匹配组（开发机上为 150 组），记录首个匹配项。新建路由时也检查全部组。
 
