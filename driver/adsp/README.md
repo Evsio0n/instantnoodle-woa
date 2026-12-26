@@ -1,10 +1,10 @@
 # IN2010 Windows audio DSP backend
 
-`op8adsp` boots the OnePlus 8 audio DSP and serves the [op8audio WaveRT endpoints](../windows-audio/) through `\Callback\Op8Audio`. It supports one stereo speaker stream and one mono main-microphone stream, both at 48 kHz with 16-bit PCM. There is no user-mode control interface, file recorder or USB-C audio path.
+`op8adsp` boots the OnePlus 8 audio DSP and serves the [op8audio WaveRT endpoints](../windows-audio/) through `\Callback\Op8Audio`. It supports one stereo speaker stream and one mono main-microphone stream, both at 48 kHz with 16-bit PCM, and the sound of cellular and Wi-Fi calls. There is no user-mode control interface, file recorder or USB-C audio path.
 
 ## Board and service configuration
 
-- Set `Start=3` and `Mode=3` (DWORD) under `HKLM\SYSTEM\CurrentControlSet\Services\op8adsp`. No other settings are needed. [op8qrtr](../qrtr/) loads the driver after the op8slpi handoff. Missing or different `Mode` values leave the driver loaded without starting the worker.
+- Set `Start=3` and `Mode=3` (DWORD) under `HKLM\SYSTEM\CurrentControlSet\Services\op8adsp`. Calls also need `VoiceArm`, see [Call sound](#通话的声音). [op8qrtr](../qrtr/) loads the driver after the op8slpi handoff. Missing or different `Mode` values leave the driver loaded without starting the worker.
 - Reserve the ADSP range `[0x91B00000, 0x94000000)` and SMEM range `[0x80900000, 0x80B00000)` in firmware. The loader checks for overlap with Windows RAM and requires a cold APSS–ADSP partition. Unload leaves the DSP, votes and mappings in place. Reboot before starting it again.
 - Supply the phone's own `adsp.mdt`, matching `adsp.bNN` files and `tfa98xx.cnt` in `C:\op8\adsp\`. Restrict writes to administrators. The loader checks segment bounds and calls TrustZone PAS 1 for authentication. The amplifier parser checks container size, magic, CRC and descriptor bounds. It does not verify a signature. The reference IN2010 container is 3861 bytes, SHA-256 `567c65a3cbd8fd5c824cbe1490fdb5ba3f31261681d23ff9c7031831470ee4ed`.
 - Coordinate access to RPMh TCS 2, shared memory, clocks, SE15, amplifier reset pins and codec registers. Do not run an amplifier probe alongside this driver.
@@ -22,6 +22,22 @@ On first load the parser follows [NXP's container check](https://github.com/Line
 The worker drops malformed APR replies before acknowledging commands or returning periods. Capture requests a 0.5 ms timer resolution after queuing the initial reads and releases it on teardown, including worker exit.
 
 The digital guard has no temperature or excursion feedback. Calibrated loudness and simultaneous playback and recording still need board verification.
+
+<a id="通话的声音"></a>
+## Call sound (通话的声音)
+
+[sat.c](sat.c) and [voice.c](voice.c) work with [op8mdm](../modem/README.md) through `\Callback\Op8Voice`. The modem and the DSP exchange a call's voice packets by themselves over MHI channels of the DSP's own and a shared mailbox. The driver tells both sides where these are, brings the playback path and the microphone up and opens the voice sessions in the order of Android's `q6voice.c`. The DSP mixes the call in after the guard, so a call is only played on the earpiece, or hands-free on both speakers with the earpiece profile's gain. Without that profile in the container there is no call sound. A recording by Windows stops for the length of a call.
+
+The service value `VoiceArm` (DWORD) is a safety switch, so that a fault in this part cannot stop every boot:
+
+| Value | Meaning |
+| --- | --- |
+| absent or 0 | Off |
+| 1 | On for this start only |
+| 2 or 3 | On. Counted up by one at the start, back to 2 after 30 seconds of normal work. Set 2 for daily use |
+| 4 or more | Two starts in a row did not get that far. Off until it is set again |
+
+op8mdm shows the state as `Sound` (0 down, 1 coming, 2 up, 3 failed) and `Step`, both explained at the head of voice.c. No calibration data is sent to the DSP for calls.
 
 ## Diagnostics
 
@@ -49,3 +65,5 @@ python3 driver/build.py --wdk "/path/to/Windows Kits/10" op8adsp
 ```
 
 The build selects `OP8_QRTR_EDGE=QrAdsp`. The second command produces an unsigned driver. See [NOTICE.md](NOTICE.md) for source provenance and licensing.
+
+The daily phone runs the call part from the same code; the file built from this directory, which joins it with the tidied audio part, has not been run on the phone.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_speaker.c, instantnoodle_i2c.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (instantnoodle_speaker.c, instantnoodle_i2c.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * Program the TFA9874 earpiece (0x34) and bottom speaker (0x35) over
  * polled GENI I2C on SE15. Apply register and bitfield entries from
@@ -10,6 +10,7 @@
  */
 #include "op8adsp.h"
 #include "amp.h"
+#include "sat.h"
 
 #define GCC_PHYS        0x00100000ULL
 #define TLMM_SOUTH      0x0f500000ULL
@@ -359,6 +360,47 @@ static const struct { UCHAR addr; BOOLEAN north; ULONG pin; PCSTR where; } Amps[
     { 0x34, FALSE, PIN_RESET34, "0x34 earpiece (left)" }, { 0x35, TRUE, PIN_RESET35, "0x35 bottom (right)" } };
 static BOOLEAN AmpPrepared[2], AmpStarted[2];
 
+/* Routes: the amplifier at 0x34 drives the earpiece. Android's "handset" path is that chip alone with the container's
+   profile "receiver", against both chips with "speaker" for everything else. The two profiles set the same few bit
+   fields to opposite values (the boost converter off and another gain for the earpiece); they are written with the chip
+   in powerdown, as NXP's driver changes a profile. The fields of both are remembered at the set-up; AmpStart() writes the
+   wanted ones while both chips are down, and leaves 0x35 down for the earpiece. A write that fails holds both in reset.
+   Hands-free is a call on both speakers: a call's sound does not pass the guard (the DSP mixes it in after it), so both
+   chips get the earpiece profile's fields; 0x35 only those its own "speaker" profile also sets, which put it back. */
+#define FIELDS_CHIP1    2u   /* (a slot of RouteFields: 0x35's own "speaker" profile) */
+#define PROFILE_FIELDS  8u
+#define BF_DCA          0x0040   /* the boost converter */
+#define BF_TDMSPKG      0x6163   /* the gain */
+static struct { USHORT field, value; } RouteFields[3][PROFILE_FIELDS];
+static ULONG RouteCount[3], AmpRouteNow = ROUTE_BOTH, AmpRouteWanted = ROUTE_BOTH;
+static BOOLEAN AmpLow[2];    /* the chip has the earpiece profile's fields now */
+static BOOLEAN RememberProfile(ULONG list, ULONG length, PCSTR want, ULONG route)
+{
+    ULONG off; UCHAR type;
+    RouteCount[route] = 0;
+    for (ULONG i = 0; i < length; i++) {
+        if (!Dsc(list + 12 + 4 * i, &off, &type) || type != DSC_PROFILE || off + 8 > CntSize) continue;
+        ULONG items = Cnt[off], noff; UCHAR ntype; BOOLEAN same = TRUE;
+        if (!Dsc(off + 4, &noff, &ntype)) continue;
+        for (ULONG k = 0; same; k++) {
+            if (noff + k >= CntSize || Cnt[noff + k] != (UCHAR)want[k]) same = FALSE;
+            else if (!want[k]) break;
+        }
+        if (!same) continue;
+        if (!items || off + 8 + 4 * (items - 1) > CntSize) return FALSE;
+        for (ULONG k = 0; k + 1 < items; k++) {
+            ULONG io; UCHAR it;
+            if (!Dsc(off + 8 + 4 * k, &io, &it) || it == DSC_DEFAULT) break;
+            if (it != DSC_BITFIELD || io + 4 > CntSize || RouteCount[route] == PROFILE_FIELDS) { RouteCount[route] = 0; return FALSE; }
+            RouteFields[route][RouteCount[route]].field = Le16(io + 2);
+            RouteFields[route][RouteCount[route]].value = Le16(io);
+            RouteCount[route]++;
+        }
+        return RouteCount[route] != 0;
+    }
+    return FALSE;
+}
+
 static BOOLEAN PrepareOne(ULONG i)
 {
     UCHAR a = Amps[i].addr; ULONG list = 0, length = 0, off; UCHAR type; BOOLEAN init = TRUE;
@@ -382,12 +424,33 @@ static BOOLEAN PrepareOne(ULONG i)
         if (!FieldSet(a, BF_AUDFS, audfs) || !FieldSet(a, BF_FRACTDEL, fractdel)) return FALSE;
     }
     if (!WriteContainer(a, list, length)) return FALSE;
+    AmpLow[i] = FALSE;
+    if (i == 1 && VoiceArmed && !RememberProfile(list, length, "speaker", FIELDS_CHIP1)) RouteCount[FIELDS_CHIP1] = 0;
+    if (i == 0) {
+        AmpRouteNow = ROUTE_BOTH;
+        if (VoiceArmed && (!RememberProfile(list, length, "speaker", ROUTE_BOTH) || !RememberProfile(list, length, "receiver", ROUTE_EARPIECE))) {
+            Say("amp %s: no profiles to change its route with: it stays on the speakers\n", Amps[i].where);
+            RouteCount[ROUTE_EARPIECE] = 0;
+        }
+    }
     if (!FieldGet(a, BF_PWDN, &v) || !FieldGet(a, BF_MANSTATE, &state) || v != 1 || state != 0) {
         Say("amp %s: PWDN %u state %u after the set-up\n", Amps[i].where, v, state); return FALSE;
     }
     FieldGet(a, BF_AUDFS, &audfs);
     Say("[%6lu ms] amp %s: revision %#x set up from the container, powered down, AUDFS %u\n", Ms(), Amps[i].where, rev, audfs);
     return TRUE;
+}
+/* 0x35 can be given the earpiece's boost and gain, and its own back */
+BOOLEAN HandsfreeCan(VOID)
+{
+    BOOLEAN dca = FALSE, gain = FALSE;
+    for (ULONG i = 0; i < RouteCount[ROUTE_EARPIECE]; i++)
+        for (ULONG k = 0; k < RouteCount[FIELDS_CHIP1]; k++)
+            if (RouteFields[ROUTE_EARPIECE][i].field == RouteFields[FIELDS_CHIP1][k].field) {
+                if (RouteFields[ROUTE_EARPIECE][i].field == BF_DCA) dca = TRUE;
+                if (RouteFields[ROUTE_EARPIECE][i].field == BF_TDMSPKG) gain = TRUE;
+            }
+    return dca && gain && RouteCount[ROUTE_BOTH] != 0;
 }
 BOOLEAN AmpPrepare(VOID)
 {
@@ -404,6 +467,7 @@ BOOLEAN AmpPrepare(VOID)
         AmpPrepared[i] = PrepareOne(i);
         if (!AmpPrepared[i]) { AmpHold("set-up failed"); AmpBroken = TRUE; return FALSE; }
     }
+    if (VoiceArmed) Say("amp: hands-free %s (0x35's own profile sets %lu fields)\n", HandsfreeCan() ? "can be had" : "cannot be had", RouteCount[FIELDS_CHIP1]);
     return TRUE;
 }
 static BOOLEAN Reach(UCHAR a, USHORT want, ULONG ms, USHORT *state)
@@ -414,12 +478,47 @@ static BOOLEAN Reach(UCHAR a, USHORT want, ULONG ms, USHORT *state)
         AmpSleep(2);
     }
 }
+/* the fields of one remembered profile to one chip; `only`: just those that this other profile sets too (~0: all) */
+static BOOLEAN FieldsWrite(ULONG chip, ULONG slot, ULONG only)
+{
+    for (ULONG i = 0; i < RouteCount[slot]; i++) {
+        BOOLEAN in = only == ~0u;
+        for (ULONG k = 0; !in && k < RouteCount[only]; k++) in = RouteFields[only][k].field == RouteFields[slot][i].field;
+        if (in && !FieldSet(Amps[chip].addr, RouteFields[slot][i].field, RouteFields[slot][i].value)) return FALSE;
+    }
+    return TRUE;
+}
+/* Only with both powered down. FALSE: the route is as it was (no such profile), or both are held in reset. */
+static BOOLEAN AmpRoute(ULONG route)
+{
+    BOOLEAN low0 = route != ROUTE_BOTH, low1 = route == ROUTE_HANDSFREE;
+    if (AmpBroken || !AmpPrepared[0] || !AmpPrepared[1] || AmpStarted[0] || AmpStarted[1] || route > ROUTE_HANDSFREE) return FALSE;
+    if (route == AmpRouteNow) return TRUE;
+    if (!RouteCount[ROUTE_BOTH] || !RouteCount[ROUTE_EARPIECE]) { Say("amp: no profile for the route %lu: it stays as it is\n", route); return FALSE; }
+    if (low1 && !HandsfreeCan()) { Say("amp: 0x35's profile does not set the boost and the gain: no hands-free, the route stays as it is\n"); return FALSE; }
+    if (low0 != AmpLow[0]) {
+        if (!FieldsWrite(0, low0 ? ROUTE_EARPIECE : ROUTE_BOTH, ~0u)) goto bad;
+        AmpLow[0] = low0;
+    }
+    if (low1 != AmpLow[1]) {
+        if (!(low1 ? FieldsWrite(1, ROUTE_EARPIECE, FIELDS_CHIP1) : FieldsWrite(1, FIELDS_CHIP1, ~0u))) goto bad;
+        AmpLow[1] = low1;
+    }
+    AmpRouteNow = route;
+    Say("[%6lu ms] amp: the route is now %s\n", Ms(), route == ROUTE_EARPIECE ? "the earpiece (0x34 alone, profile \"receiver\")" :
+        route == ROUTE_HANDSFREE ? "hands-free (both chips with the earpiece profile's boost and gain)" : "both speakers (profile \"speaker\")");
+    return TRUE;
+bad:
+    AmpHold("a route's field could not be written"); AmpBroken = TRUE; AmpPrepared[0] = AmpPrepared[1] = FALSE;
+    return FALSE;
+}
 BOOLEAN AmpStart(VOID)
 {
+    if (!AmpStarted[0] && !AmpStarted[1] && AmpRouteWanted != AmpRouteNow) AmpRoute(AmpRouteWanted);
     for (ULONG i = 0; i < 2; i++) {
         UCHAR a = Amps[i].addr; USHORT clks = 0, state = 0; ULONG t = 0;
         if (AmpBroken || !AmpPrepared[i]) return FALSE;
-        if (AmpStarted[i]) continue;
+        if (AmpStarted[i] || (i == 1 && AmpRouteNow == ROUTE_EARPIECE)) continue;
         if (!FieldSet(a, BF_MANSCONF, 1) || !FieldSet(a, BF_PWDN, 0)) goto bad;
         for (; t < 50 && FieldGet(a, BF_CLKS, &clks) && !clks; t++) AmpSleep(1);
         if (!clks) { Say("amp %s: no stable clocks\n", Amps[i].where); goto bad; }
@@ -459,4 +558,15 @@ VOID AmpStop(VOID)
     }
     AmpHold("after use");
     AmpPrepared[0] = AmpPrepared[1] = FALSE;
+}
+VOID AmpWant(ULONG route) { AmpRouteWanted = route; }
+VOID AmpSwitch(ULONG route)
+{
+    AmpRouteWanted = route;
+    if (AmpRouteNow == route) return;
+    AmpPowerDown(); AmpStart();
+}
+BOOLEAN AmpRouteIs(ULONG route)
+{
+    return AmpRouteNow == route && AmpStarted[0] && AmpStarted[1] == (route != ROUTE_EARPIECE);
 }

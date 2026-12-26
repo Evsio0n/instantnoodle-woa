@@ -66,6 +66,7 @@
 #define HFI_PROPERTY_PARAM_VDEC_OUTPUT_ORDER 0x1203005u   /* :160 */
 #define HFI_OUTPUT_ORDER_DECODE 0x1000002u                 /* :228 */
 #define HFI_VIDEO_CODEC_H264 0x2u                          /* :237 */
+#define HFI_VIDEO_CODEC_HEVC 0x2000u                       /* :247 */
 #define HFI_VIDEO_CODEC_VP9 0x4000u                       /* :248 */
 #define HFI_BUFFER_INPUT 0x1u                             /* :393-404 */
 #define HFI_BUFFER_OUTPUT 0x2u

@@ -1,8 +1,8 @@
 # 一加 8 的 USB-C 与 DisplayPort
 
-**外屏尚未出图。** 据[硬件记录](../../docs/hardware.md)，EL1 下的 USB-C 转 HDMI 转接器能协商 5 V / 900 mA，使用引脚分配 C 进入 DP Alt Mode，显示驱动也能收到热插拔。通过 AUX 读取 DPCD 仍无回应。
+外屏由 [op8dp](../displayport/README.md) 负责。本目录的 op8dpport 是它向显卡驱动报告热插拔的接口，日用系统一直在用；op8pd 是较早的做法，只能协商和发出热插拔，不能出图，已不再使用，留作参考。**op8pd 与 op8dp 不能同时运行。**
 
-## op8pd.sys（服务 op8pdk）
+## op8pd.sys（服务 op8pdk，已被取代）
 
 [usb-start.ps1](../usb/usb-start.ps1) 在 USB 主机初始化后启动 `op8pdk`。存在 `C:\op8\nodp` 时，脚本跳过这一步。脚本仍写入 `Mode=10`，驱动加载后直接运行这一条路径，不读取 `Mode`、`NoNotify` 或其他配置值。
 
@@ -36,7 +36,7 @@ FSA4480 与 [op8adsp](../adsp/README.md) 控制的扬声器功放共用 SE15。�
 
 ## op8dpport.sys
 
-[op8dpport.inf](op8dpport.inf) 安装 KMDF 根设备 `ROOT\OP8DPPORT`，启动类型为手动（3）。它向 qcdx 提供端口 0 的连接器接口，不操作 PD 硬件。它保留了接收状态和请求重新同步的内核回调，并在设备注册表项中写入 `Op8DpSnapshotV1`。日用的 `op8pdk` 通过 ACPI 发送热插拔，不向这些回调发布状态。
+[op8dpport.inf](op8dpport.inf) 安装 KMDF 根设备 `ROOT\OP8DPPORT`，启动类型为手动（3）。它向 qcdx 提供端口 0 的连接器接口，不操作 PD 硬件。它提供接收状态和请求重新同步的内核回调（[portbus.h](portbus.h)），op8dp 经过它们报告热插拔，并在设备注册表项中写入 `Op8DpSnapshotV1`。
 
 ## 源码
 

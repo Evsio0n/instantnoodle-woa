@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_mic.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_mic.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * Main microphone only (OxygenOS handset-mic, dmic2). Request the macro
  * and digital codec votes and both TX clocks before register access.
@@ -245,8 +245,8 @@ static BOOLEAN DmicOn(VOID)
     }
     return MPut(&MTx, 0x50c, 12, 0xff);   /* +12 dB decimator gain */
 }
-static BOOLEAN DmicUnmute(VOID) { return MBits(&MTx, 0x500, 0x10, 0x00); }
-static BOOLEAN DmicSettled(VOID)
+BOOLEAN DmicUnmute(VOID) { return MBits(&MTx, 0x500, 0x10, 0x00); }
+BOOLEAN DmicSettled(VOID)
 {
     if (!MBits(&MTx, 0x504, 0x60, HpfCut << 5) || !MBits(&MTx, 0x518, 0x03, 0x02)) return FALSE;
     KeStallExecutionProcessor(21);
@@ -301,7 +301,7 @@ static BOOLEAN MicRead(ULONG p)
 }
 
 /* Close the DSP path before releasing codec clocks and votes. */
-static VOID MicDown(VOID)
+VOID MicDown(VOID)
 {
     ULONG st = 0, h = MicHandle;
     USHORT stop[2] = { MIC_PORT, 0 };
@@ -337,7 +337,7 @@ static VOID MicDown(VOID)
     MicDevote(4); MicDevote(3);
     Say("[%6lu ms] mic: all down (%lu register writes)\n", Ms(), MicWrites);
 }
-static ULONG MicUp(ULONG *st)   /* 10 means ready for ASM_SESSION_CMD_RUN_V2 */
+ULONG MicUp(ULONG *st)   /* 10 means ready for ASM_SESSION_CMD_RUN_V2 */
 {
     MicBroken = FALSE; MicWrites = 0;
     if (!MicVote(3, "LPASS_HW_MACRO") || !MicVote(4, "LPASS_HW_DCODEC")) return 1;
@@ -363,6 +363,7 @@ static ULONG MicUp(ULONG *st)   /* 10 means ready for ASM_SESSION_CMD_RUN_V2 */
 /* ReadPos marks the end of captured data. Requeue each completed
    period after copying it, in order, to the endpoint buffer. */
 static BOOLEAN MicOn, MicUnmuted, MicSettled; static ULONG MicT0, MicNext, MicRuns;
+BOOLEAN MicForCall;
 VOID MicCapStop(VOID)
 {
     if (!MicOn) return;
@@ -425,6 +426,6 @@ ULONG MicStep(VOID)
         return 1000;
     }
     if (s && !want) RingRelease(&MicShared);
-    if (want && MicCapStart()) return 1000;
+    if (want && !MicForCall && MicCapStart()) return 1000;
     return 100000;
 }

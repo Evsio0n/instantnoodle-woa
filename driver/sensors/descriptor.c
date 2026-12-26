@@ -543,7 +543,7 @@ const UCHAR Desc[] = {
           0x0A, 0x15, 0x08,  /* Usage Selector 0x0815 */
           0x81, 0x00,  /* Input Data, Array, Absolute */
         0xC0,  /* End Collection */
-        0x0A, 0xB3, 0x04,  /* Usage Data: Proximity out of range */
+        0x0A, 0xB1, 0x04,  /* Usage Data: Human presence */
         0x15, 0x00,  /* Logical Minimum 0 */
         0x25, 0x01,  /* Logical Maximum 1 */
         0x75, 0x08,  /* Report Size 8 */

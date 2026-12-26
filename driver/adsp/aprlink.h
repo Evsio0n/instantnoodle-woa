@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /* APR commands and completions on the single LPASS worker. */
 #pragma once
 
@@ -16,3 +16,13 @@ VOID GlPump(VOID);
 BOOLEAN AprSend(UCHAR svc, USHORT port, ULONG token, ULONG opcode, const VOID *payload, ULONG plen);
 BOOLEAN AprCallEx(UCHAR svc, USHORT port, ULONG opcode, const VOID *payload, ULONG plen, ULONG want, ULONG *status);
 BOOLEAN AprCall(UCHAR svc, ULONG opcode, const VOID *payload, ULONG plen, ULONG *status);
+
+/* For a second GLINK channel on the link (sat.c). */
+BOOLEAN GlEmit(ULONG cmd, ULONG p1, ULONG p2, const VOID *body, ULONG n);
+BOOLEAN GlReuse(VOID);
+BOOLEAN GlAgreed(VOID);
+BOOLEAN GlUp(VOID);
+BOOLEAN GlBroken(VOID);
+/* For a command whose answer's port matters (voice.c): the token to send it with, then TRUE once it is answered. */
+ULONG AprBegin(VOID);
+BOOLEAN AprAnswered(ULONG token, ULONG opcode, ULONG *status, USHORT *port);

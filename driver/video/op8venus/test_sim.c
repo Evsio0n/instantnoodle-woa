@@ -85,7 +85,8 @@ static uint64_t g_refs[4096];
 static const uint8_t *g_pkt[4096];
 static uint32_t g_pktSize[4096];
 static uint32_t g_codec = HFI_VIDEO_CODEC_VP9;
-#define PICS (g_codec == HFI_VIDEO_CODEC_H264 ? 18 : 11)
+static uint32_t g_round;             /* HEVC: the size in the sequence event is rounded up to this */
+#define PICS (g_codec != HFI_VIDEO_CODEC_VP9 ? 18 : 11)
 #define SW g_ivf.width
 #define SH g_ivf.height
 static uint8_t Pixel(uint32_t frame, uint32_t x, uint32_t y) { return (uint8_t)((x * 7 + y * 13 + frame * 31) ^ (x >> 4) ^ (y * frame)); }
@@ -187,7 +188,8 @@ static void event_seq(uint32_t data1)
         HFI_PROPERTY_PARAM_VDEC_DPB_COUNTS, 8, 8, 8, 0, 11,
     };
     if (fw.sc == SC_RESIZE) props[2] = SW == 1920 ? 1280 : 1920;
-    if (g_codec == HFI_VIDEO_CODEC_H264) { props[16] = props[17] = PICS; props[34] = PICS; }
+    if (g_codec != HFI_VIDEO_CODEC_VP9) { props[16] = props[17] = PICS; props[34] = PICS; }
+    if (g_round) { props[2] = V6_ALIGN(SW, g_round); props[3] = V6_ALIGN(SH, g_round); }
     if (fw.sc == SC_INTERLACED) props[11] = 0;
     /* Firmware 00113 reports the 32 buffers advertised by NumBufs as fw_min_cnt. */
     uint32_t real[] = {
@@ -309,9 +311,10 @@ static void cmd(const uint32_t *p, uint32_t size)
         done(HFI_MSG_SESSION_RELEASE_BUFFERS, 1, 0, 0);
         break;
     case HFI_CMD_SESSION_LOAD_RESOURCES:
-        if (fw.order != (g_codec == HFI_VIDEO_CODEC_H264 ? HFI_OUTPUT_ORDER_DECODE : 0)) fwerr("output order %#x", fw.order);
+        if (fw.order != (g_codec != HFI_VIDEO_CODEC_VP9 ? HFI_OUTPUT_ORDER_DECODE : 0)) fwerr("output order %#x", fw.order);
         if (g_codec == HFI_VIDEO_CODEC_H264 && fw.intSize[7] < v6_h264_scratch1(SW, V6_ALIGN(SH, 32), 1, 4)) fwerr("scratch1 %u", fw.intSize[7]);
-        if (fw.intSize[6] < 5652480 || fw.intSize[5] < (g_codec == HFI_VIDEO_CODEC_H264 ? 278528u : 9068288u) || !fw.intAddr[7] || fw.intAddr[4] || fw.intAddr[8])
+        if (g_codec == HFI_VIDEO_CODEC_HEVC && fw.intSize[7] < v6_h265_scratch1(SW, V6_ALIGN(SH, 32), 1, 4)) fwerr("scratch1 %u", fw.intSize[7]);
+        if (fw.intSize[6] < 5652480 || fw.intSize[5] < (g_codec == HFI_VIDEO_CODEC_H264 ? 278528u : g_codec == HFI_VIDEO_CODEC_HEVC ? 250112u : 9068288u) || !fw.intAddr[7] || fw.intAddr[4] || fw.intAddr[8])
             fwerr("LOAD_RESOURCES with internal buffers %u/%u/%u", fw.intSize[6], fw.intSize[7], fw.intSize[5]);
         if (fw.out2Fmt != HFI_COLOR_FORMAT_NV12 || fw.outFmt != HFI_COLOR_FORMAT_NV12_UBWC) fwerr("formats");
         fw.loaded = 1;
@@ -560,7 +563,7 @@ static void Service(int sc)
         CHECK(!memcmp(r->FwVersion, "14:VIDEO.VPU.1.0-00113-PROD-1", 30));
         CHECK(fw.dbgMode == HFI_DEBUG_MODE_QUEUE && fw.dbgConfig == DEFAULT_FW_DEBUG && fw.power == 1);
         CHECK(fw.inW == SW && fw.inH == SH);
-        CHECK(fw.out2W == SW && fw.out2H == V6_ALIGN(SH, 32));
+        CHECK((fw.out2W == SW || (g_round && fw.out2W == V6_ALIGN(SW, g_round))) && fw.out2H == V6_ALIGN(SH, 32));     /* HEVC: the size of the event, once it is there */
         CHECK(fw.out2Size == v6_nv12_bytes(SW, V6_ALIGN(SH, 32)) && fw.outSize == v6_nv12_ubwc_bytes(SW, V6_ALIGN(SH, 32)));
         CHECK(fw.cnt[1] == 32 && fw.cnt[2] == 32 && fw.cnt[3] == 32);
         CHECK(fw.ms[2] == 1 && fw.ms[3] == 2);             /* OUTPUT disabled, OUTPUT2 enabled (+1 encoded) */
@@ -715,13 +718,17 @@ int main(int argc, char **argv)
         printf(" %s %ux%u %u frames, arena %.1f MiB\n", argv[a], SW, SH, g_ivf.frames, PlanBytes(g_codec, SW, SH) / 1048576.0);
         for (int sc = 0; sc < SRV_COUNT; ++sc) if (sc != SRV_INTERLACED) Service(sc);
     }
-    /* H.264 access units are opaque to the session. Use synthetic payloads. */
-    static const uint16_t size264[][2] = {{176, 144}, {1280, 720}, {1920, 1088}, {3840, 2160}};
-    g_codec = HFI_VIDEO_CODEC_H264;
-    for (unsigned k = 0; k < sizeof(size264) / 4; ++k) {
+    /* H.264 and HEVC access units are opaque to the session. Use synthetic payloads.
+       The last number is how far the firmware rounds the size in its event. */
+    static const struct { uint32_t codec; uint16_t w, h, round; } made[] = {
+        {HFI_VIDEO_CODEC_H264, 176, 144, 0}, {HFI_VIDEO_CODEC_H264, 1280, 720, 0}, {HFI_VIDEO_CODEC_H264, 1920, 1088, 0}, {HFI_VIDEO_CODEC_H264, 3840, 2160, 0},
+        {HFI_VIDEO_CODEC_HEVC, 176, 144, 0}, {HFI_VIDEO_CODEC_HEVC, 1280, 720, 0}, {HFI_VIDEO_CODEC_HEVC, 1920, 1080, 0}, {HFI_VIDEO_CODEC_HEVC, 1920, 1080, 16},
+        {HFI_VIDEO_CODEC_HEVC, 1000, 568, 16}, {HFI_VIDEO_CODEC_HEVC, 3840, 2160, 0}, {HFI_VIDEO_CODEC_HEVC, 4096, 2304, 0}};
+    for (unsigned k = 0; k < sizeof(made) / sizeof(made[0]); ++k) {
         static uint8_t pool[65536];
+        g_codec = made[k].codec; g_round = made[k].round;
         memset(&g_ivf, 0, sizeof(g_ivf));
-        g_ivf.width = size264[k][0]; g_ivf.height = size264[k][1]; g_ivf.frames = k == 3 ? 40 : 60;
+        g_ivf.width = made[k].w; g_ivf.height = made[k].h; g_ivf.frames = made[k].w >= 3840 ? 40 : 60;
         for (uint32_t i = 0; i < sizeof(pool); ++i) pool[i] = (uint8_t)(i * 2654435761u >> 24);
         for (uint32_t i = 0; i < g_ivf.frames; ++i) {
             g_pkt[i] = pool + i * 97; g_pktSize[i] = 50 + (i * 7919) % 40000;
@@ -730,8 +737,14 @@ int main(int argc, char **argv)
             for (uint32_t y = 0; y < SH + SH / 2; ++y) { for (uint32_t x = 0; x < SW; ++x) row[x] = Pixel(i, x, y); h = pic_hash_row(h, row, SW); }
             g_refs[i] = h;
         }
-        printf(" H.264 %ux%u %u access units, arena %.1f MiB\n", SW, SH, g_ivf.frames, PlanBytes(g_codec, SW, SH) / 1048576.0);
-        for (int sc = 0; sc <= SRV_INTERLACED; ++sc) Service(sc);
+        printf(" %s %ux%u (event rounded to %u) %u access units, arena %.1f MiB\n", g_codec == HFI_VIDEO_CODEC_H264 ? "H.264" : "HEVC", SW, SH, g_round, g_ivf.frames,
+               PlanBytes(g_codec, SW, SH) / 1048576.0);
+        for (int sc = 0; sc <= SRV_INTERLACED; ++sc) if (sc != SRV_INTERLACED || g_codec == HFI_VIDEO_CODEC_H264) Service(sc);
+    }
+    g_round = 0;
+    {
+        const uint8_t a[6] = {0, 0, 0, 1, 0x40, 1}, b[5] = {0, 0, 1, 0x26, 1}, c[5] = {0, 0, 1, 0xA6, 1}, d[5] = {0, 0, 1, 0x26, 9}, e[5] = {0, 0, 1, 0x26, 0}, f[5] = {0, 0, 1, 0x27, 1};
+        CHECK(hevc_starts_with_nal(a, 6) && hevc_starts_with_nal(b, 5) && !hevc_starts_with_nal(c, 5) && !hevc_starts_with_nal(d, 5) && !hevc_starts_with_nal(e, 5) && !hevc_starts_with_nal(f, 5) && !hevc_starts_with_nal(a, 5));
     }
     {
         const uint8_t a[5] = {0, 0, 0, 1, 0x67}, b[4] = {0, 0, 1, 0x65}, c[4] = {0, 1, 0x65, 0}, d[4] = {0, 0, 1, 0xE5}, e[3] = {0, 0, 1};

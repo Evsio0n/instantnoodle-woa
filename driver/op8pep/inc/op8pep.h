@@ -87,7 +87,9 @@ enum {
                           B = 2D << 48 | N << 32 | M << 16 | divider << 8 | source; Status = the answer.
                           Bad buffer: A = index << 56 | 0xFFFF << 32, B = in size << 32 | out size */
     OP8EV_GMU_PREPARE, /* Status = record state, A = CBCR before << 32 | after, B = RCG CFG before << 32 | after */
-    OP8EV_CPU_PPM      /* Status = evaluation of OPPM, A = its value << 32 | table check, B = mode */
+    OP8EV_CPU_PPM,     /* Status = evaluation of OPPM, A = its value << 32 | table check, B = mode */
+    OP8EV_ROT_PREPARE, /* Status = record state, A = rotator RCG CFG before << 32 | after, B = SF AXI CBCR likewise */
+    OP8EV_RPMH         /* Status = record state, A = RSC check << 32 | vote result, B = corner sent */
 };
 
 /* ---- PEP_Feature.c: registry parameters and status values ---- */
@@ -96,6 +98,9 @@ typedef struct _OP8PEP_FEATURES {
     ULONG AcceptDevices; /* 1 = own GPU0, MMU0 and MMU1; decided by Op8ApplyAcpiGate, 0 until then */
     ULONG EvaluateStnd;  /* 1 = read PEP0.STND and its methods; owning devices needs it */
     ULONG GmuPrepare;    /* 1 = may switch the GMU clock on for GPU0, 0 = only record its state */
+    ULONG RotPrepare;    /* 1 = may switch the rotator clocks on for GPU0, 0 = only record their state */
+    ULONG DpClocks;      /* 1 = sets the DisplayPort link and pixel clocks as qcdx asks, 0 = only records the requests */
+    ULONG RpmhVote;      /* 1 = hold the MMCX rail with a vote of our own */
 } OP8PEP_FEATURES;
 
 extern OP8PEP_FEATURES g_Op8Features;
@@ -339,6 +344,18 @@ VOID Op8ReadExtSource(ULONG *Out);
 #define OP8_GMU_STATUS_WORDS 16 /* Status_GmuPrepareV1 */
 VOID Op8GmuPrepare(VOID);
 VOID Op8GmuPrepareStatus(ULONG *Out);
+
+/* ---- PEP_RotPrepare.c: the display rotator's clocks ---- */
+
+#define OP8_ROT_STATUS_WORDS 16 /* Status_RotPrepareV1 */
+VOID Op8RotPrepare(VOID);
+VOID Op8RotPrepareStatus(ULONG *Out);
+
+/* ---- PEP_Rpmh.c: the vote for the display and video rail ---- */
+
+#define OP8_RPMH_STATUS_WORDS 12 /* Status_RpmhV1 */
+VOID Op8RpmhStart(VOID);
+VOID Op8RpmhStatus(ULONG *Out);
 
 /* ---- PEP_CpuPpm.c: processor performance states ---- */
 

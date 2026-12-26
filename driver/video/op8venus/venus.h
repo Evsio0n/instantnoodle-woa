@@ -86,7 +86,7 @@ typedef struct {
     ULONG outUs[OUT_MAX], outRead, outWrite;
     ULONG sentUs;                  /* Since() at the most recent submission */
     ULONG dpbSize, opbSize, inputSize;
-    ULONG codec;                   /* HFI_VIDEO_CODEC_VP9 or HFI_VIDEO_CODEC_H264 */
+    ULONG codec;                   /* HFI_VIDEO_CODEC_VP9, _H264 or _HEVC */
     ULONG width, height;           /* capture (output) size given to the firmware */
     ULONG64 watchFlushUs;           /* last CTRL_INIT trace checkpoint */
     struct SRV_REQ *req;            /* the request being served */

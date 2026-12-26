@@ -19,15 +19,15 @@
 
 ## 请求与数据流
 
-- [op8venus_ioctl.h](op8venus_ioctl.h) 定义接口。调用方以读写权限打开设备，保留字段填零。`OPEN` 接受宽 128 至 4096、高 128 至 2304 的图像。VP9 宽高须为偶数，H.264 使用 16 的倍数作为编码尺寸。返回值给出单次输入上限和启动耗时。
+- [op8venus_ioctl.h](op8venus_ioctl.h) 定义接口。调用方以读写权限打开设备，保留字段填零。`OPEN` 接受宽 128 至 4096、高 128 至 2304 的图像。VP9 宽高须为偶数，H.264 与 HEVC 的编码尺寸分别是 16 和 8 的倍数。返回值给出单次输入上限和启动耗时。
 - [op8venus.c](op8venus.c) 串行处理请求。一个文件对象拥有解码器，`DECODE` 等待本次结果。`CLOSE` 或文件清理等候线程退出。
 - [platform.c](platform.c) 检查供电与时钟，通过 qcsmmu 为队列、会话缓冲和输出画面建立映射，通过 op8pil 启停固件。若固件关停失败，驱动保留映射，拒绝再开会话。
-- [session.c](session.c) 按 [bufsize.c](bufsize.c) 计算的大小分配缓冲。H.264 每次提交一个 Annex B 访问单元，按解码顺序输出。VP9 每次一帧，隐藏帧可通过 `ShowSlot` 追加显示请求。返回线性 NV12，按 `OutPitch` 跨行，只复制每行有效字节。
+- [session.c](session.c) 按 [bufsize.c](bufsize.c) 计算的大小分配缓冲。H.264 与 HEVC 每次提交一个 Annex B 访问单元，按解码顺序输出。VP9 每次一帧，隐藏帧可通过 `ShowSlot` 追加显示请求。返回线性 NV12，按 `OutPitch` 跨行，只复制每行有效字节。
 - [hfi.c](hfi.c) 轮询消息、处理事件与超时。[hfi_pkt.c](hfi_pkt.c) 组装命令，[hfi_queue.c](hfi_queue.c) 管理三个共享环形队列。内部类型和跨文件函数见 [venus.h](venus.h)。
 
 ## 在 Apple Silicon Mac 上测试
 
-从仓库根目录运行。需要 clang 和带 libvpx 的 FFmpeg。下例生成 60 个独立封包，测试会另行生成 H.264 输入。
+从仓库根目录运行。需要 clang 和带 libvpx 的 FFmpeg。下例生成 60 个独立封包，测试会另行生成 H.264 与 HEVC 输入。
 
 ```sh
 cd driver/video/op8venus

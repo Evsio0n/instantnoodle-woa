@@ -53,6 +53,12 @@ static ULONG IntSize(ULONG codec, ULONG which, ULONG w, ULONG h)
     case IntPersist1: return v6_h264_persist1();
     default: return 0;
     }
+    if (codec == HFI_VIDEO_CODEC_HEVC) switch (which) {
+    case IntScratch: return v6_h265_scratch(w, h);
+    case IntScratch1: return v6_h265_scratch1(w, h, 1, 4);
+    case IntPersist1: return v6_h265_persist1();
+    default: return 0;
+    }
     switch (which) {
     case IntScratch: return v6_vp9_scratch(w, h);
     case IntScratch1: return v6_vp9_scratch1(w, h, 1, 4);
@@ -143,7 +149,10 @@ static ULONG ReleaseInternal(CTX *c, ULONG which)
 }
 
 /* output_buffer_count (hfi_plat_bufs_v6.c:1157-1180): how many pictures of each kind (OUTPUT and OUTPUT2) the decoder gets. */
-static ULONG Pictures(ULONG codec) { return codec == HFI_VIDEO_CODEC_H264 ? V6_H264_OUTPUT_MIN_COUNT : V6_VP9_OUTPUT_MIN_COUNT; }
+static ULONG Pictures(ULONG codec)
+{
+    return codec == HFI_VIDEO_CODEC_H264 ? V6_H264_OUTPUT_MIN_COUNT : codec == HFI_VIDEO_CODEC_HEVC ? V6_H265_OUTPUT_MIN_COUNT : V6_VP9_OUTPUT_MIN_COUNT;
+}
 
 /* Only the cached OUTPUT2 pictures go in arena P. */
 ULONG64 PlanPictures(ULONG codec, ULONG w, ULONG h)
@@ -493,12 +502,16 @@ static void Teardown(CTX *c, BOOLEAN inited, BOOLEAN loaded, BOOLEAN started)
 }
 
 /* fw_min_cnt can echo BUFS_TOLD even with 11 VP9 DPBs (vdec.c:1513-1516).
-   Check it against the advertised count and the OPB minimum against our pool. */
+   Check it against the advertised count and the OPB minimum against our pool.
+   An HEVC size is a multiple of the smallest coding block (8), so the firmware may name it rounded up. That is fine as
+   long as the buffers come out the same: 16 in width (stride 128), 32 in height. Interlace is only a hint in HEVC. */
 static BOOLEAN SequenceFits(CTX *c)
 {
     const VD4_RESULT *r = c->r;
-    return r->SeqWidth == c->codedWidth && r->SeqHeight == c->codedHeight &&
-           !r->SeqBitDepth && r->SeqParseEnd < 0xffff0000u && (c->codec == HFI_VIDEO_CODEC_VP9 || r->SeqPicStruct) &&      /* PIC_STRUCT 1 = progressive only */
+    const BOOLEAN hevc = c->codec == HFI_VIDEO_CODEC_HEVC;
+    return r->SeqWidth >= c->codedWidth && r->SeqWidth <= (hevc ? V6_ALIGN(c->codedWidth, 16) : c->codedWidth) &&
+           r->SeqHeight >= c->codedHeight && r->SeqHeight <= (hevc ? V6_ALIGN(c->codedHeight, 32) : c->codedHeight) &&
+           !r->SeqBitDepth && r->SeqParseEnd < 0xffff0000u && (c->codec != HFI_VIDEO_CODEC_H264 || r->SeqPicStruct) &&      /* PIC_STRUCT 1 = progressive only */
            r->SeqDpbFwMin <= BUFS_TOLD && r->SeqBufCountMin <= r->OpbCount;
 }
 
@@ -536,7 +549,7 @@ void Session(CTX *c)
     a[1] = 0x08020010u;                 /* 10-bit packed as by vdec_set_properties */
     e |= Prop(c, HFI_PROPERTY_PARAM_VDEC_CONCEAL_COLOR, a, 2);
     /* DXVA hands over pictures in decode order and shows them itself, so the firmware must not reorder (vdec_set_properties, vdec.c:701-708) */
-    if (c->codec == HFI_VIDEO_CODEC_H264) {
+    if (c->codec != HFI_VIDEO_CODEC_VP9) {
         a[0] = HFI_OUTPUT_ORDER_DECODE;
         e |= Prop(c, HFI_PROPERTY_PARAM_VDEC_OUTPUT_ORDER, a, 1);
     }

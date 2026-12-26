@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_sound.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_sound.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * \Callback\Op8Audio hands the worker one WaveRT buffer per direction.
  * Feed six 5 ms stereo periods through the guard. During the three-second
@@ -21,6 +21,7 @@ static PCALLBACK_OBJECT RingCbObj; static PVOID RingCbReg;
 static OP8_AUDIO_SHARED *volatile RingShared;
 static volatile LONG RingStopAsked;
 static BOOLEAN RingOn, RingFeeding, RingAmpFailed;
+static BOOLEAN RingForCall;   /* the port, the stream and the amplifiers stay up as if Windows were playing */
 static ULONG RingRuns, RingPeriods, RingIdleSince;
 static const ULONG RingPf = 240, RingQ = 6, RingHoldMs = 3000, RingGainDb = 0;
 
@@ -117,10 +118,11 @@ VOID RingStop(VOID)   /* Serve calls AmpStop after detaching the callback. */
     RingRelease(&RingShared);
     RingFeeding = FALSE;
 }
-static BOOLEAN RingStart(VOID)
+/* feeding: for the endpoint, which asked to run. Not feeding: for a call, on silence until the endpoint plays. */
+static BOOLEAN RingStart(BOOLEAN feeding)
 {
-    OP8_AUDIO_SHARED *s = RingShared; ULONG st = 0, err = 0, t0 = Ms();
-    if (!s) return FALSE;
+    OP8_AUDIO_SHARED *s = feeding ? RingShared : NULL; ULONG st = 0, err = 0, t0 = Ms();
+    if (feeding && !s) return FALSE;
     if (!PortOn && AfeOn(&st) != 4) err = 1;
     else if (!RouteAudio()) err = 2;
     else if (!AmpPrepare()) err = 3;
@@ -128,28 +130,29 @@ static BOOLEAN RingStart(VOID)
     if (err) {
         Say("[%6lu ms] ring: could not start (step %lu, DSP status %#lx)\n", Ms(), err, st);
         StreamOff(); AmpStop(); AfeOff();
-        s->Error = (LONG)err; Put(L"RingErr", err);
+        Put(L"RingErr", err);
         LogFlush();
-        RingRelease(&RingShared);
+        if (s) { s->Error = (LONG)err; RingRelease(&RingShared); }
         return FALSE;
     }
     ExSetTimerResolution(5000, TRUE);
     KeSetPriorityThread(KeGetCurrentThread(), 24);
     Returned = 0; WriteDone = 0; WriteErr = 0; Underflows = 0; RingPeriods = 0;
     GuardReset(RingGainDb);
-    RingFeeding = TRUE;
+    RingFeeding = feeding; RingIdleSince = Ms();
     for (ULONG p = 0; p < RingQ; p++) { RingFill(p); RingWrite(p); }
     RingAmpFailed = !AmpStart();
     RingOn = TRUE;   /* ASM still owns the periods and needs pumping and teardown. */
     if (RingAmpFailed) {
-        s->Error = 5; Put(L"RingErr", 5);
+        if (s) s->Error = 5;
+        Put(L"RingErr", 5);
         Say("[%6lu ms] ring: amplifier start failed (step 5), continuing DSP periods\n", Ms());
         LogFlush();
         return FALSE;
     }
     RingRuns++;
     Put(L"RingRuns", RingRuns); Put(L"RingErr", 0); Put(L"RingStartMs", Ms() - t0);
-    Say("[%6lu ms] ring: cold start in %lu ms (amplifiers on)\n", Ms(), Ms() - t0);
+    Say("[%6lu ms] ring: cold start in %lu ms (amplifiers on%s)\n", Ms(), Ms() - t0, feeding ? "" : ", for a call");
     return TRUE;
 }
 static VOID RingPump(VOID)
@@ -172,10 +175,25 @@ ULONG RingStep(VOID)
         } else if (!want && RingFeeding) {   /* the endpoint stopped: the hold begins */
             RingFeeding = FALSE; RingIdleSince = Ms();
             Put(L"RingPeriods", RingPeriods); Put(L"Underflows", Underflows);
-        } else if (!want && Ms() - RingIdleSince >= RingHoldMs) { RingCool(); return 100000; }
+        } else if (!want && !RingForCall && Ms() - RingIdleSince >= RingHoldMs) { RingCool(); return 100000; }
         RingPump();
         return 1000;
     }
-    if (want && (RingStart() || RingOn)) return 1000;
+    if (want && (RingStart(TRUE) || RingOn)) return 1000;
     return 100000;
+}
+VOID RingOrLinkPump(VOID) { if (RingOn) RingPump(); else GlPump(); }
+BOOLEAN RingCallStart(ULONG route)
+{
+    RingForCall = TRUE;
+    if (RingOn) { AmpSwitch(route); return TRUE; }
+    AmpWant(route);
+    return RingStart(FALSE);
+}
+VOID RingCallEnd(VOID)
+{
+    RingForCall = FALSE;
+    /* Nothing playing: the path cools at once rather than after its hold. */
+    if (RingOn && !RingFeeding) RingCool();
+    if (RingOn) AmpSwitch(ROUTE_BOTH); else AmpWant(ROUTE_BOTH);
 }

@@ -298,16 +298,6 @@ static NTSTATUS Op8EnableGfxAcd(UCHAR enable)
     return st;
 }
 
-static VOID AcdRef(PVOID c)
-{
-    UNREFERENCED_PARAMETER(c);
-}
-
-static VOID AcdDeref(PVOID c)
-{
-    UNREFERENCED_PARAMETER(c);
-}
-
 /* PEP0.INTR returns {2, n1, n2, n3} and then n1 + n2 + n3 entries of four integers. The message RAM is the second n2
  * entry, the doorbell the first n3 entry. */
 static NTSTATUS ReadIntr(WDFDEVICE device, ULONG *msgPhys, ULONG *msgSize, ULONG *bell)
@@ -475,8 +465,8 @@ NTSTATUS Op8QcdxAdd(WDFDEVICE device)
         RtlZeroMemory(&g.acd, sizeof(g.acd));
         g.acd.Header.Size = sizeof(g.acd);
         g.acd.Header.Version = 1;
-        g.acd.Header.InterfaceReference = AcdRef;
-        g.acd.Header.InterfaceDereference = AcdDeref;
+        g.acd.Header.InterfaceReference = WdfDeviceInterfaceReferenceNoOp;
+        g.acd.Header.InterfaceDereference = WdfDeviceInterfaceDereferenceNoOp;
         g.acd.EnableGfxAcd = Op8EnableGfxAcd;
         WDF_QUERY_INTERFACE_CONFIG_INIT(&qi, (PINTERFACE)&g.acd, &Op8AcdGuid, NULL);
         st = WdfDeviceAddQueryInterface(device, &qi);

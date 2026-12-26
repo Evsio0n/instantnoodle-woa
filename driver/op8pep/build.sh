@@ -24,8 +24,10 @@ srcs="src/Acpi_DeviceData.c src/Acpi_GpuStates.c src/Acpi_Object.c src/Acpi_Smmu
       src/PEP_DisplaySchema.c src/PEP_Driver.c src/PEP_ExtSource.c src/PEP_Feature.c
       src/PEP_GccReport.c src/PEP_GmuPrepare.c src/PEP_IdleWork.c src/PEP_Links.c
       src/PEP_Main.c src/PEP_Monitor.c src/PEP_Owner.c src/PEP_Perf.c
-      src/PEP_QcdxPrivate.c src/PEP_ResourceInterface.c src/PEP_SleepStats.c src/PEP_Thermal.c
-      src/PEP_Utilities.c src/PEP_Wd.c ../common/op8wd.c"
+      src/PEP_QcdxPrivate.c src/PEP_ResourceInterface.c src/PEP_DpClock.c src/PEP_RotPrepare.c src/PEP_Rpmh.c
+      src/PEP_SleepStats.c src/PEP_Thermal.c src/PEP_Utilities.c src/PEP_Wd.c
+      src/Rpmh_CmdDb.c src/Rpmh_Rsc.c src/Rpmh_Vote.c
+      ../common/op8wd.c"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 objs=
@@ -45,7 +47,7 @@ done
 echo "compiled:$(for o in $objs; do printf ' %s' "$(basename "$o")"; done)"
 [ "${1:-}" = "--check" ] && exit 0
 
-# Version resource (1.2.15.0).
+# Version resource (1.2.21.0).
 "$LLVM_RC" /fo "$tmp/version.res" package/version.rc
 "$LLVM_CVTRES" /machine:arm64 /timestamp:0 /out:"$tmp/version.obj" "$tmp/version.res"
 objs="$objs $tmp/version.obj"

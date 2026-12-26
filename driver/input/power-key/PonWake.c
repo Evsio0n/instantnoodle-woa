@@ -1,20 +1,25 @@
 /* SPDX-License-Identifier: MIT */
-/* No button injection. ACPI\OPN0B09 supplies the PM8150 PON channel and
-   release interrupt. Report activity after more than a second of display-off
-   time. Write PnP status to the device key and counters to Parameters.
+/* The power key wakes the screen; the volume keys (volhid.c, volbus.c) are a HID device of their own.
+   ACPI\OPN0B09 supplies the PM8150 PON channel and the interrupt all three keys share. The same key press also reaches Windows as an ACPI
+   button event, some 50 ms after the release: that event wakes a dark screen and turns off a lit one. So nothing is reported here until the
+   event has had its time, and only if the screen is still dark then: reported at once, the event that
+   follows turns the screen off again. The screen must have been dark for more than a second. Write PnP status to the device key and counters to Parameters.
    No driver-specific settings. */
 #include <ntddk.h>
 #include <wdf.h>
+#include "volhid.h"
 
 typedef struct {
     volatile ULONG *channel;
-    volatile LONG releases,darkReleases,displayOn,displayOff,wakeTriggers,display;
+    volatile LONG releases,darkReleases,displayOn,displayOff,wakeTriggers,display,wakesSent;
     volatile LONG64 offSince;
     PVOID displaySubscription;
     WDFWORKITEM persist;
+    WDFTIMER wake;
     NTSTATUS sxStatus;
     BOOLEAN gateOwned;
     BOOLEAN leafOwned;
+    VOLUME volume;
 } PON_WAKE;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(PON_WAKE, WakeContext);
 
@@ -23,6 +28,7 @@ enum { CLEAR_POWER_LATCH = 0x14, ENABLE_POWER = 0x15, DISABLE_POWER = 0x16 };
 #define CHANNEL_ADDRESS 0x0c6d0000UL
 #define CHANNEL_BYTES 0x10cUL
 #define POWER_KEY 1UL
+#define BUTTON_EVENT_MS 250
 
 static const GUID ConsoleDisplayState={0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
 
@@ -36,9 +42,16 @@ static VOID SaveCounters(WDFDEVICE device){
     DECLARE_CONST_UNICODE_STRING(off,L"DisplayOffEvents");
     DECLARE_CONST_UNICODE_STRING(wake,L"WakeTriggers");
     DECLARE_CONST_UNICODE_STRING(policy,L"SxWakeStatus");
+    DECLARE_CONST_UNICODE_STRING(sent,L"WakesSent");
+    DECLARE_CONST_UNICODE_STRING(volumeStatus,L"VolumeStatus");
+    DECLARE_CONST_UNICODE_STRING(volumePresses,L"VolumePresses");
+    DECLARE_CONST_UNICODE_STRING(volumeFaults,L"VolumeFaults");
     WdfRegistryAssignULong(key,&keys,(ULONG)c->releases);WdfRegistryAssignULong(key,&dark,(ULONG)c->darkReleases);
     WdfRegistryAssignULong(key,&on,(ULONG)c->displayOn);WdfRegistryAssignULong(key,&off,(ULONG)c->displayOff);
     WdfRegistryAssignULong(key,&wake,(ULONG)c->wakeTriggers);WdfRegistryAssignULong(key,&policy,(ULONG)c->sxStatus);
+    WdfRegistryAssignULong(key,&sent,(ULONG)c->wakesSent);
+    WdfRegistryAssignULong(key,&volumeStatus,(ULONG)c->volume.status);WdfRegistryAssignULong(key,&volumePresses,(ULONG)c->volume.presses);
+    WdfRegistryAssignULong(key,&volumeFaults,c->volume.bus.faults);
     WdfRegistryClose(key);
 }
 
@@ -74,9 +87,10 @@ static VOID ReleaseNotifications(WDFOBJECT object){
     PON_WAKE *c=WakeContext((WDFDEVICE)object);
     if(c->displaySubscription)PoUnregisterPowerSettingCallback(c->displaySubscription);
     if(c->persist)WdfWorkItemFlush(c->persist);
+    VolumeDelete(&c->volume);
 }
 
-static BOOLEAN PowerBitCommand(PON_WAKE *context, ULONG operation) {
+static BOOLEAN PowerBitOnce(PON_WAKE *context, ULONG operation) {
     // Each operation is a one-bit W1C/W1S command on PM8150 PON. No public I/O interface.
     WRITE_REGISTER_ULONG(context->channel + WDATA, POWER_KEY);
     WRITE_REGISTER_ULONG(context->channel, operation << 4);
@@ -86,6 +100,12 @@ static BOOLEAN PowerBitCommand(PON_WAKE *context, ULONG operation) {
         if (value & 1) return TRUE;
         KeStallExecutionProcessor(1);
     }
+    return FALSE;
+}
+
+static BOOLEAN PowerBitCommand(PON_WAKE *context, ULONG operation) {
+    // About 1 in 200 transfers is dropped on this phone. Doing one of these twice changes nothing.
+    for (ULONG attempt=0; attempt<8; attempt++) if (PowerBitOnce(context,operation)) return TRUE;
     return FALSE;
 }
 
@@ -111,6 +131,7 @@ static NTSTATUS EnablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
     UNREFERENCED_PARAMETER(interrupt);
     PON_WAKE *context=WakeContext(device);
     if (!context->channel) return STATUS_DEVICE_NOT_READY;
+    VolumeArm(&context->volume);
     if (context->gateOwned && context->leafOwned) return STATUS_SUCCESS;
     if ((READ_REGISTER_ULONG(context->channel+ACC_ENABLE) & 1) ||
         READ_REGISTER_ULONG(context->channel+IRQ_STATUS)) return STATUS_DEVICE_BUSY;
@@ -125,15 +146,28 @@ static NTSTATUS EnablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
 
 static EVT_WDF_INTERRUPT_DISABLE DisablePowerInterrupt;
 static NTSTATUS DisablePowerInterrupt(WDFINTERRUPT interrupt,WDFDEVICE device) {
-    UNREFERENCED_PARAMETER(interrupt);return CloseRoute(WakeContext(device));
+    UNREFERENCED_PARAMETER(interrupt);
+    VolumeDisarm(&WakeContext(device)->volume);
+    return CloseRoute(WakeContext(device));
+}
+
+// The button event has had its time: one activity pulse if it did not wake the screen.
+static EVT_WDF_TIMER WakeIfDark;
+static VOID WakeIfDark(WDFTIMER timer) {
+    PON_WAKE *context=WakeContext((WDFDEVICE)WdfTimerGetParentObject(timer));
+    if (InterlockedCompareExchange(&context->display,0,0)!=0) return;
+    InterlockedIncrement(&context->wakesSent);PoSetSystemState(ES_USER_PRESENT|ES_DISPLAY_REQUIRED);
+    WdfWorkItemEnqueue(context->persist);
 }
 
 static EVT_WDF_INTERRUPT_ISR KeyInterrupt;
 static BOOLEAN KeyInterrupt(WDFINTERRUPT interrupt,ULONG messageId) {
     UNREFERENCED_PARAMETER(messageId);
     PON_WAKE *context=WakeContext(WdfInterruptGetDevice(interrupt));
+    BOOLEAN volume=VolumeInterrupt(&context->volume);
+    if (volume) WdfWorkItemEnqueue(context->persist);
     if (!context->channel || !context->gateOwned ||
-        !(READ_REGISTER_ULONG(context->channel+IRQ_STATUS) & POWER_KEY)) return FALSE;
+        !(READ_REGISTER_ULONG(context->channel+IRQ_STATUS) & POWER_KEY)) return volume;
     if (!PowerBitCommand(context,CLEAR_POWER_LATCH)) {
         // Contain a stuck power-key source in the channel we exclusively acquired.
         CloseRoute(context);return TRUE;
@@ -143,8 +177,7 @@ static BOOLEAN KeyInterrupt(WDFINTERRUPT interrupt,ULONG messageId) {
     LONG64 off=InterlockedCompareExchange64(&context->offSince,0,0);
     if(InterlockedCompareExchange(&context->display,0,0)==0 && off>0 &&
        (LONG64)KeQueryInterruptTime()-off>10000000){
-        // Send one activity pulse for this release.
-        InterlockedIncrement(&context->darkReleases);PoSetSystemState(ES_USER_PRESENT|ES_DISPLAY_REQUIRED);
+        InterlockedIncrement(&context->darkReleases);WdfTimerStart(context->wake,WDF_REL_TIMEOUT_IN_MS(BUTTON_EVENT_MS));
     }
     WdfWorkItemEnqueue(context->persist);
     return TRUE;
@@ -190,7 +223,7 @@ static NTSTATUS MapPon(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated
     PnpStatus(device,3,status,translatedIrq->Flags);
     if (!NT_SUCCESS(status)) {
         MmUnmapIoSpace((PVOID)context->channel,CHANNEL_BYTES);context->channel=NULL;
-    }
+    } else VolumeMap(&context->volume);
     return status;
 
 }
@@ -198,9 +231,24 @@ static NTSTATUS MapPon(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated
 static EVT_WDF_DEVICE_RELEASE_HARDWARE UnmapPon;
 static NTSTATUS UnmapPon(WDFDEVICE device,WDFCMRESLIST resources) {
     UNREFERENCED_PARAMETER(resources);
-    PON_WAKE *context=WakeContext(device);NTSTATUS result=CloseRoute(context);
+    PON_WAKE *context=WakeContext(device);
+    WdfTimerStop(context->wake,TRUE); /* the interrupt that starts it is off by now */
+    VolumeUnmap(&context->volume);
+    NTSTATUS result=CloseRoute(context);
     if (context->channel) {MmUnmapIoSpace((PVOID)context->channel,CHANNEL_BYTES);context->channel=NULL;}
     return result;
+}
+
+static EVT_WDF_DEVICE_SELF_MANAGED_IO_INIT StartVolume;
+static NTSTATUS StartVolume(WDFDEVICE device) {
+    PON_WAKE *context=WakeContext(device);
+    VolumeStart(&context->volume);WdfWorkItemEnqueue(context->persist);
+    return STATUS_SUCCESS;
+}
+static EVT_WDF_DEVICE_SELF_MANAGED_IO_SUSPEND SuspendVolume;
+static NTSTATUS SuspendVolume(WDFDEVICE device) {
+    VolumeSuspend(&WakeContext(device)->volume);
+    return STATUS_SUCCESS;
 }
 
 static EVT_WDF_DRIVER_DEVICE_ADD AddPon;
@@ -208,6 +256,7 @@ static NTSTATUS AddPon(WDFDRIVER driver,PWDFDEVICE_INIT init) {
     UNREFERENCED_PARAMETER(driver);
     WDF_PNPPOWER_EVENT_CALLBACKS cb;WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&cb);
     cb.EvtDevicePrepareHardware=MapPon;cb.EvtDeviceReleaseHardware=UnmapPon;
+    cb.EvtDeviceSelfManagedIoInit=StartVolume;cb.EvtDeviceSelfManagedIoSuspend=SuspendVolume;
     WdfDeviceInitSetPnpPowerEventCallbacks(init,&cb);
     WDF_POWER_POLICY_EVENT_CALLBACKS pp;WDF_POWER_POLICY_EVENT_CALLBACKS_INIT(&pp);
     pp.EvtDeviceWakeFromS0Triggered=FromS0;pp.EvtDeviceWakeFromSxTriggered=FromSx;
@@ -216,9 +265,13 @@ static NTSTATUS AddPon(WDFDRIVER driver,PWDFDEVICE_INIT init) {
     WDFDEVICE device;NTSTATUS status=WdfDeviceCreate(&init,&attrs,&device);
     if (!NT_SUCCESS(status)) return status;
     PON_WAKE *context=WakeContext(device);context->display=-1;
+    VolumeCreate(&context->volume,device);
     WDF_WORKITEM_CONFIG wi;WDF_WORKITEM_CONFIG_INIT(&wi,PersistCounters);
     WDF_OBJECT_ATTRIBUTES workAttrs;WDF_OBJECT_ATTRIBUTES_INIT(&workAttrs);workAttrs.ParentObject=device;
     status=WdfWorkItemCreate(&wi,&workAttrs,&context->persist);if(!NT_SUCCESS(status))return status;
+    WDF_TIMER_CONFIG tc;WDF_TIMER_CONFIG_INIT(&tc,WakeIfDark);tc.AutomaticSerialization=FALSE;tc.UseHighResolutionTimer=TRUE;
+    WDF_OBJECT_ATTRIBUTES timerAttrs;WDF_OBJECT_ATTRIBUTES_INIT(&timerAttrs);timerAttrs.ParentObject=device;timerAttrs.ExecutionLevel=WdfExecutionLevelDispatch;
+    status=WdfTimerCreate(&tc,&timerAttrs,&context->wake);if(!NT_SUCCESS(status))return status;
     status=PoRegisterPowerSettingCallback(WdfDeviceWdmGetDeviceObject(device),&ConsoleDisplayState,DisplayNotice,context,&context->displaySubscription);
     if(!NT_SUCCESS(status))return status;
     WDF_DEVICE_POWER_POLICY_IDLE_SETTINGS idle;WDF_DEVICE_POWER_POLICY_IDLE_SETTINGS_INIT(&idle,IdleCanWakeFromS0);

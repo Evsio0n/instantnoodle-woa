@@ -9,12 +9,14 @@
    for a visible frame or a refreshed slot (0..7) to show a hidden frame.
    H.264 takes one progressive 8-bit 4:2:0 Annex B access unit in decode order.
    Include SPS/PPS at startup, use coded dimensions and set ShowSlot to OP8V_NO_SLOT.
+   HEVC takes the same with VPS, SPS and PPS: Main profile, 8-bit 4:2:0, coded dimensions in multiples of 8.
    STATUS_DATA_ERROR returns a damaged picture. STATUS_NO_DATA_DETECTED returns
    no picture. Neither result alone ends the session. CLOSE waits for teardown. */
 #include <stdint.h>
 #define OP8V_VERSION 1u
 #define OP8V_CODEC_VP9 0x30395056u          /* 'VP90' */
 #define OP8V_CODEC_H264 0x34363248u         /* 'H264' */
+#define OP8V_CODEC_HEVC 0x43564548u         /* 'HEVC' */
 #define OP8V_NO_SLOT 0xFFFFFFFFu
 #define OP8V_CTL(n, m) ((0x22u << 16) | (3u << 14) | ((0x900u + (n)) << 2) | (m))      /* FILE_DEVICE_UNKNOWN, read + write access */
 #define IOCTL_OP8V_OPEN   OP8V_CTL(0, 0)    /* METHOD_BUFFERED */

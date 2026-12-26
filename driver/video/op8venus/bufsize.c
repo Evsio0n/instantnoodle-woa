@@ -158,3 +158,48 @@ uint32_t v6_h264_scratch1(uint32_t w, uint32_t h, int split, uint32_t pipes)    
 }
 
 uint32_t v6_h264_persist1(void) { return V6_ALIGN(512u * (256u + 32u) + 32u * 4096u, V6_HFI_DMA_ALIGNMENT); }   /* :1015-1019 */
+
+/* HEVC */
+uint32_t v6_h265_scratch(uint32_t w, uint32_t h)                          /* h265d_scratch_size, size_h265d_hw_bin_buffer */
+{
+    uint32_t product = V6_ALIGN(w, 16) * V6_ALIGN(h, 16);
+    uint32_t yuv = (v6_max(product, V6_BIN_BUFFER_THRESHOLD) * 3u) >> 1;
+    return 2u * V6_ALIGN(yuv * 2u, V6_HFI_DMA_ALIGNMENT);                               /* HDR ratio 2, RES ratio 2 */
+}
+
+static inline uint32_t v6_h265_comv(uint32_t w, uint32_t h, uint32_t count)             /* hfi_iris2_h265d_comv_size */
+{
+    return V6_ALIGN((((w + 15u) >> 4) * ((h + 15u) >> 4)) << 8, 512) * count + 512u;
+}
+
+static inline uint32_t v6_h265_non_comv(uint32_t w, uint32_t h, uint32_t pipes)         /* hfi_iris2_h265d_non_comv_size */
+{
+    uint32_t a = V6_HFI_DMA_ALIGNMENT, mw = (w + 15u) >> 4, lw = V6_ALIGN(w, 64) / 16u, lh = V6_ALIGN(h, 64) / 16u;
+    uint32_t cmds = lw * lh * 32u;                                                      /* NUM_HW_PIC_BUF 32 */
+    if (cmds > 3601u) cmds = 3601u;                                                     /* H265D_MAX_SLICE + 1 */
+    uint32_t vpp = V6_ALIGN(2u * V6_ALIGN(cmds, 4) * 256u, a);                          /* size_h265d_vpp_cmd_buf */
+    if (vpp > 1u << 20) vpp = 1u << 20;                                                 /* VPP_CMD_MAX_SIZE */
+    uint32_t size = V6_ALIGN(2u * cmds * 64u, a) + vpp +                                /* size_h265d_bse_cmd_buf */
+                    V6_ALIGN(32u * 20u * 22u * 4u, a) +
+                    V6_ALIGN(2u * 2u * lw * lh, a) +
+                    V6_ALIGN(32u * 2048u, a) +                                          /* NUM_HW_PIC_BUF * SIZE_H265D_HW_PIC_T */
+                    V6_ALIGN(640u * (V6_ALIGN(w, 64) + 8u) * 2u, a) +                   /* LB_FE_TOP_DATA */
+                    V6_ALIGN(64u * lw, a) + V6_ALIGN(64u * lh, a) * pipes +             /* LB_FE_TOP_CTRL, LB_FE_LEFT_CTRL */
+                    V6_ALIGN((h + 63u) / 8u * 16u, a) * pipes +                         /* LB_SE_LEFT_CTRL: the largest of its three */
+                    V6_ALIGN(128u * mw, a) + V6_ALIGN(64u * 2u * 3u * mw, a) +          /* LB_SE_TOP_CTRL, LB_PE_TOP_DATA */
+                    V6_ALIGN(((w + 63u) >> 6) * 128u, a) +                              /* LB_VSP_TOP */
+                    V6_ALIGN(((h + 63u) >> 6) * 128u, a) * pipes +                      /* LB_VSP_LEFT */
+                    V6_ALIGN(V6_ALIGN(h, 16) * 32u, a) * 4u +                           /* LB_RECON_DMA_METADATA_WR */
+                    V6_ALIGN(((w + 63u) >> 6) * ((h + 63u) >> 6) * 128u, a);            /* QP */
+    return V6_ALIGN(size, a);
+}
+
+uint32_t v6_h265_scratch1(uint32_t w, uint32_t h, int split, uint32_t pipes)      /* h265d_scratch1_size */
+{
+    return v6_h265_comv(w, h, 32u) + v6_h265_non_comv(w, h, pipes) + (split ? v6_size_vpss_lb(w, h, pipes) : 0u) + V6_HDR10_HIST_EXTRADATA_SIZE;     /* VB2_MAX_FRAME 32 */
+}
+
+uint32_t v6_h265_persist1(void)                                           /* h265d_persist1_size: slice lists, tile table, SEI data */
+{
+    return V6_ALIGN(1024u * 100u + (128u * 32u + 1u) * 4u + 32u * 4096u, V6_HFI_DMA_ALIGNMENT);
+}

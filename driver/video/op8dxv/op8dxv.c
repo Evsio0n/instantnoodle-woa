@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* D3D11 video decoding for WDDM 2.4. Only H.264 and VP9 profile 0, NV12 output.
+/* D3D11 video decoding for WDDM 2.4. Only H.264, HEVC Main and VP9 profile 0, NV12 output.
    OpenAdapter10_2 wraps Qualcomm's CreateDevice. If the process can open Op8Venus,
    HSub installs the video callbacks. Rendering and video processing stay with Qualcomm.
    BeginFrame selects the texture. Submit gathers slices. EndFrame queues one DECODE
@@ -15,6 +15,7 @@
 #include "vp9_head.h"
 #include "../op8venus/op8venus_ioctl.h"
 #include "h264_head.h"
+#include "hevc_head.h"
 #include "defer.h"
 #include "fit.h"
 
@@ -48,15 +49,16 @@ SAME(VT,pfnVideoProcessorBlt,VBlt);SAME(VT,pfnCreateVideoProcessorInputView,VCre
  SAME(t,pfnCommandListExecute,DCmdList);SAME(t,pfnCreateShaderResourceView,DCreateSrv);SAME(t,pfnDestroyShaderResourceView,DDestroySrv);SAME(t,pfnDiscard,DDiscard);SAME(t,pfnClearView,DClearView)
 DSAME(D3D11_1DDI_DEVICEFUNCS);DSAME(D3DWDDM2_0DDI_DEVICEFUNCS);DSAME(D3DWDDM2_6DDI_DEVICEFUNCS);
 
-static const GUID H264={0x1b81be68,0xa0c7,0x11d3,{0xb9,0x84,0x00,0xc0,0x4f,0x2e,0x73,0xc5}},Vp9={0x463707f8,0xa1d0,0x4585,{0x87,0x6d,0x83,0xaa,0x6d,0x60,0xb8,0x9e}},NoEncrypt={0x1b81bed0,0xa0c7,0x11d3,{0xb9,0x84,0x00,0xc0,0x4f,0x2e,0x73,0xc5}};
-enum { CNone,CH264,CVp9 };static const char *const Name[]={"none","h264","vp9"};                      /* also the order of the profile list */
+static const GUID H264={0x1b81be68,0xa0c7,0x11d3,{0xb9,0x84,0x00,0xc0,0x4f,0x2e,0x73,0xc5}},Vp9={0x463707f8,0xa1d0,0x4585,{0x87,0x6d,0x83,0xaa,0x6d,0x60,0xb8,0x9e}},NoEncrypt={0x1b81bed0,0xa0c7,0x11d3,{0xb9,0x84,0x00,0xc0,0x4f,0x2e,0x73,0xc5}},
+ Hevc={0x5b11d51b,0x2f4c,0x4452,{0xbc,0xc3,0x09,0xf2,0xa1,0x16,0x0c,0xc0}};
+enum { CNone,CH264,CVp9,CHevc };static const char *const Name[]={"none","h264","vp9","hevc"};         /* also the order of the profile list */
 enum { WNow,WFull,WSample,WCopy,WBlt,WFlush,WQuery,WPresent,WList,WCount };                          /* reason for collecting a picture */
 typedef struct TEX { struct TEX *Next;void *Res;UINT W,H,Slices,Mips;BOOL Shared,Now; } TEX;           /* NV12 decoder textures, from CreateResource. Now = cannot be collected later */
 typedef struct VIEW { struct VIEW *Next;D3D10DDI_HRESOURCE Res;UINT Sub,W,H;BOOL Shared,Now; } VIEW;   /* lives in the runtime's private storage */
 typedef struct READ { struct READ *Next;void *View,*Res; } READ;                                       /* shader and video processor views of those textures */
 typedef struct LATE { struct LATE *Next;void *Tex;UINT Sub,Pitch;SIZE_T Size;BYTE *Pix;BOOL Shared; } LATE;   /* pictures whose decoder is gone */
 typedef struct DEC { struct DEC *Next;HANDLE Dev;UINT Codec,W,H,MaxFrame,StartUs,BufBytes;BOOL Open;volatile LONG Failed,Busy;BYTE *Raw;UINT RawCap,Bytes;D3D10DDI_HRESOURCE Res;UINT Sub,TexW,TexH;BOOL Target,Shared,Now;
- DXVA_Slice_H264_Short *Slices;UINT SliceCount;H264_STATE Head;DXVA_PicParams_H264 Pp;DXVA_Qmatrix_H264 Qm;BOOL HavePp,HaveQm,Fresh,PrevRef;                /* PrevRef: after the last picture the program still had references */
+ DXVA_Slice_H264_Short *Slices;UINT SliceCount;H264_STATE Head;DXVA_PicParams_H264 Pp;DXVA_Qmatrix_H264 Qm;HEVC_STATE Head5;DXVA_PicParams_HEVC Pp5;DXVA_Qmatrix_HEVC Qm5;BOOL HavePp,HaveQm,Fresh,PrevRef;                /* PrevRef: after the last picture the program still had references */
  QUEUE Q;UINT Frames,Hidden,Reopens,Done,Damaged,Missing,InARow,WaitN[WCount];LONG64 SumUs,MaxUs,UpSumUs,UpMaxUs,WaitUs[WCount]; } DEC;
 typedef struct DEV { struct DEV *Next;void *Drv;PFND3D10DDI_RETRIEVESUBOBJECT Sub;void **Table;void *Dev[DKeep];void *Vid[sizeof(VT)/8];void *Dx[24];BOOL Offer;TEX *Tex;VIEW *Views;READ *Reads;LATE *Lates;DEC *Decs;
  void *Bound[6][128];UINT Flushes;BOOL Broken;SRWLOCK Lock; } DEV;
@@ -73,7 +75,7 @@ static LONG64 Now(void){LARGE_INTEGER a;QueryPerformanceCounter(&a);return a.Qua
 static HANDLE VenusHandle(void){return CreateFileW(L"\\\\.\\Op8Venus",GENERIC_READ|GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);}
 static BOOL VenusThere(void){HANDLE h=VenusHandle();if(h==INVALID_HANDLE_VALUE)return FALSE;CloseHandle(h);return TRUE;}
 static void VenusClose(DEC *c){DWORD n;if(c->Dev){if(c->Open&&!DeviceIoControl(c->Dev,IOCTL_OP8V_CLOSE,NULL,0,NULL,0,&n,NULL))Say("venus close error %lu",GetLastError());CloseHandle(c->Dev);}c->Dev=NULL;c->Open=FALSE;}
-static HRESULT VenusOpen(DEC *c,UINT w,UINT h){OP8V_OPEN q={OP8V_VERSION,c->Codec==CH264?OP8V_CODEC_H264:OP8V_CODEC_VP9,w,h,{0}};OP8V_OPENED a;DWORD n=0,e;HANDLE d=VenusHandle();
+static HRESULT VenusOpen(DEC *c,UINT w,UINT h){OP8V_OPEN q={OP8V_VERSION,c->Codec==CH264?OP8V_CODEC_H264:c->Codec==CHevc?OP8V_CODEC_HEVC:OP8V_CODEC_VP9,w,h,{0}};OP8V_OPENED a;DWORD n=0,e;HANDLE d=VenusHandle();
  if(d==INVALID_HANDLE_VALUE){Say("venus device error %lu",GetLastError());return E_FAIL;}
  if(!DeviceIoControl(d,IOCTL_OP8V_OPEN,&q,sizeof q,&a,sizeof a,&n,NULL)||n!=sizeof a){e=GetLastError();CloseHandle(d);Say("venus open %ux%u error %lu",w,h,e);return E_FAIL;}
  c->Dev=d;c->W=w;c->H=h;c->MaxFrame=a.MaxFrameBytes;c->StartUs=a.StartUs;c->Open=TRUE;return S_OK;}
@@ -107,22 +109,22 @@ static BOOL IsBound(DEV *d,void *tex){UINT s,i;for(s=0;s<6;++s)for(i=0;i<128;++i
 
 /* --- our decoder --- */
 static DEC *Ours(DEV *d,D3D11_1DDI_HDECODE x){DEC *c;AcquireSRWLockShared(&d->Lock);c=d->Decs;while(c&&c!=x.pDrvPrivate)c=c->Next;ReleaseSRWLockShared(&d->Lock);return c;}
-static UINT Which(const GUID *g){return IsEqualGUID(g,&H264)?CH264:IsEqualGUID(g,&Vp9)?CVp9:CNone;}
+static UINT Which(const GUID *g){return IsEqualGUID(g,&H264)?CH264:IsEqualGUID(g,&Vp9)?CVp9:IsEqualGUID(g,&Hevc)?CHevc:CNone;}
 static BOOL DescOk(const D3D11_1DDI_VIDEO_DECODER_DESC *p){return p->OutputFormat==DXGI_FORMAT_NV12&&p->SampleWidth>=128&&p->SampleWidth<=4096&&p->SampleHeight>=128&&p->SampleHeight<=2304&&!((p->SampleWidth|p->SampleHeight)&1)&&Which(&p->Guid);}
-static VOID APIENTRY HProfileCount(D3D10DDI_HDEVICE h,UINT *n){(void)h;*n=2;}
-static VOID APIENTRY HProfile(D3D10DDI_HDEVICE h,UINT i,GUID *g){static const GUID none;(void)h;*g=i==0?H264:i==1?Vp9:none;}
+static VOID APIENTRY HProfileCount(D3D10DDI_HDEVICE h,UINT *n){(void)h;*n=3;}
+static VOID APIENTRY HProfile(D3D10DDI_HDEVICE h,UINT i,GUID *g){static const GUID none;(void)h;*g=i==0?H264:i==1?Vp9:i==2?Hevc:none;}
 static VOID APIENTRY HFormat(D3D10DDI_HDEVICE h,CONST GUID *g,DXGI_FORMAT f,BOOL *ok){(void)h;*ok=Which(g)&&f==DXGI_FORMAT_NV12;}
 static VOID APIENTRY HConfigCount(D3D10DDI_HDEVICE h,CONST D3D11_1DDI_VIDEO_DECODER_DESC *p,UINT *n){(void)h;*n=DescOk(p)?1:0;}
-static UINT RawMode(UINT codec){return codec==CH264?2:1;}                                            /* H.264: 2 = short slices; VP9 has only 1 */
+static UINT RawMode(UINT codec){return codec==CH264?2:1;}                                            /* H.264: 2 = short slices; VP9 has only 1; HEVC: 1 = short slices */
 static VOID APIENTRY HConfig(D3D10DDI_HDEVICE h,CONST D3D11_1DDI_VIDEO_DECODER_DESC *p,UINT i,D3D11_1DDI_VIDEO_DECODER_CONFIG *c){(void)h;(void)i;
  memset(c,0,sizeof *c);c->guidConfigBitstreamEncryption=c->guidConfigMBcontrolEncryption=c->guidConfigResidDiffEncryption=NoEncrypt;
  c->ConfigBitstreamRaw=RawMode(Which(&p->Guid));c->ConfigMinRenderTargetBuffCount=10;c->ConfigDecoderSpecific=0x4000;}   /* whole frames, short slices; 0x4000 = separate textures, as the real driver says */
 static UINT StreamBytes(const D3D11_1DDI_VIDEO_DECODER_DESC *p){return max(p->SampleWidth*p->SampleHeight*3/2,0x10000u);}
 #define SLICES 8192
-static const struct{D3D11_1DDI_VIDEO_DECODER_BUFFER_TYPE Type;UINT Size[3];}Bufs[]={   /* the program writes these; sizes by codec, 0 in the last = from the picture size */
- {D3D11_1DDI_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS,{0,sizeof(DXVA_PicParams_H264),sizeof(DXVA_PicParams_VP9)}},{D3D11_1DDI_VIDEO_DECODER_BUFFER_SLICE_CONTROL,{0,SLICES*sizeof(DXVA_Slice_H264_Short),64*sizeof(DXVA_Slice_VPx_Short)}},
- {D3D11_1DDI_VIDEO_DECODER_BUFFER_BITSTREAM,{0,0,0}},{D3D11_1DDI_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX,{0,sizeof(DXVA_Qmatrix_H264),0}}};
-static VOID APIENTRY HBufTypeCount(D3D10DDI_HDEVICE h,CONST D3D11_1DDI_VIDEO_DECODER_DESC *p,UINT *n){(void)h;*n=Which(&p->Guid)==CH264?4:Which(&p->Guid)?3:0;}
+static const struct{D3D11_1DDI_VIDEO_DECODER_BUFFER_TYPE Type;UINT Size[4];}Bufs[]={   /* the program writes these; sizes by codec, 0 in the last = from the picture size */
+ {D3D11_1DDI_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS,{0,sizeof(DXVA_PicParams_H264),sizeof(DXVA_PicParams_VP9),sizeof(DXVA_PicParams_HEVC)}},{D3D11_1DDI_VIDEO_DECODER_BUFFER_SLICE_CONTROL,{0,SLICES*sizeof(DXVA_Slice_H264_Short),64*sizeof(DXVA_Slice_VPx_Short),SLICES*sizeof(DXVA_Slice_HEVC_Short)}},
+ {D3D11_1DDI_VIDEO_DECODER_BUFFER_BITSTREAM,{0,0,0,0}},{D3D11_1DDI_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX,{0,sizeof(DXVA_Qmatrix_H264),0,sizeof(DXVA_Qmatrix_HEVC)}}};
+static VOID APIENTRY HBufTypeCount(D3D10DDI_HDEVICE h,CONST D3D11_1DDI_VIDEO_DECODER_DESC *p,UINT *n){(void)h;UINT k=Which(&p->Guid);*n=k==CVp9?3:k?4:0;}
 static VOID APIENTRY HBufInfo(D3D10DDI_HDEVICE h,CONST D3D11_1DDI_VIDEO_DECODER_DESC *p,UINT i,D3D11_1DDI_VIDEO_DECODER_BUFFER_INFO *b){UINT k=Which(&p->Guid);(void)h;
  memset(b,0,sizeof *b);if(!k||i>=ARRAYSIZE(Bufs))return;b->Type=Bufs[i].Type;b->Usage=D3D10_DDI_USAGE_STAGING;b->Size=Bufs[i].Size[k]?Bufs[i].Size[k]:StreamBytes(p);}
 static SIZE_T APIENTRY HDecSize(D3D10DDI_HDEVICE h,CONST D3D11_1DDIARG_CREATEVIDEODECODER *p){(void)h;(void)p;return sizeof(DEC);}
@@ -136,8 +138,9 @@ static void DecFree(DEC *c){UINT i;q_stop(&c->Q);VenusClose(c);Free(c->Raw);Free
 static HRESULT APIENTRY HCreateDec(D3D10DDI_HDEVICE h,CONST D3D11_1DDIARG_CREATEVIDEODECODER *p,D3D11_1DDI_HDECODE x,D3D11_1DDI_HRTDECODE r){DEV *d=Find(h.pDrvPrivate);DEC *c=x.pDrvPrivate;UINT k=Which(&p->Desc.Guid),w=p->Desc.SampleWidth,v=p->Desc.SampleHeight;(void)r;
  if(!DescOk(&p->Desc)||p->Config.ConfigBitstreamRaw!=RawMode(k)||!IsEqualGUID(&p->Config.guidConfigBitstreamEncryption,&NoEncrypt))return E_INVALIDARG;
  if(k==CH264){w=(w+15)&~15u;v=(v+15)&~15u;}                                                            /* Venus gets the coded size: whole macroblocks */
+ if(k==CHevc){w=(w+7)&~7u;v=(v+7)&~7u;}                                                                /* or smallest coding blocks; the first picture tells if they are larger */
  memset(c,0,sizeof *c);c->Codec=k;c->BufBytes=StreamBytes(&p->Desc);q_init(&c->Q,WantAsync,Decode,c);
- if(k==CH264&&!(c->Slices=Alloc(SLICES*sizeof *c->Slices))){DecFree(c);return E_OUTOFMEMORY;}
+ if(k!=CVp9&&!(c->Slices=Alloc(SLICES*sizeof *c->Slices))){DecFree(c);return E_OUTOFMEMORY;}
  if(!Start(c,w,v)){Say("%s decoder %ux%u refused",Name[k],w,v);DecFree(c);return E_FAIL;}
  Say("%s decoder %ux%u async %d",Name[k],p->Desc.SampleWidth,p->Desc.SampleHeight,c->Q.Threaded);
  AcquireSRWLockExclusive(&d->Lock);c->Next=d->Decs;d->Decs=c;ReleaseSRWLockExclusive(&d->Lock);return S_OK;}
@@ -197,17 +200,19 @@ static const BYTE *MapBuffer(DEV *d,D3D10DDI_HDEVICE h,D3D10DDI_HRESOURCE r){D3D
 static void UnmapBuffer(DEV *d,D3D10DDI_HDEVICE h,D3D10DDI_HRESOURCE r){R(d,DStageUnmap,PFND3D10DDI_RESOURCEUNMAP)(h,r,0);}
 typedef struct PART { D3D10DDI_HRESOURCE R;UINT O,N;BOOL Have; } PART;
 static BOOL Fetch(DEV *d,D3D10DDI_HDEVICE h,const PART *a,void *to,UINT n,UINT cap){const BYTE *p;if(a->N<n||a->O>cap||n>cap-a->O)return FALSE;p=MapBuffer(d,h,a->R);if(!p)return FALSE;memcpy(to,p+a->O,n);UnmapBuffer(d,h,a->R);return TRUE;}
-_Static_assert(sizeof(DXVA_Slice_VPx_Short)==10&&sizeof(DXVA_Slice_H264_Short)==10&&sizeof(DXVA_PicParams_H264)==1040&&sizeof(DXVA_Qmatrix_H264)==224,"dxva");   /* both slice records: offset, bytes, chopping */
-static HRESULT Gather(DEV *d,D3D10DDI_HDEVICE h,DEC *c,const PART *a,const PART *b){DXVA_Slice_H264_Short few[64],*s=few;const UINT z=sizeof *s,k=a->N/z,most=c->Codec==CH264?SLICES:64;const BYTE *p;UINT i;HRESULT hr=S_OK;
+_Static_assert(sizeof(DXVA_Slice_VPx_Short)==10&&sizeof(DXVA_Slice_H264_Short)==10&&sizeof(DXVA_PicParams_H264)==1040&&sizeof(DXVA_Qmatrix_H264)==224,"dxva");   /* all slice records: offset, bytes, chopping */
+_Static_assert(sizeof(DXVA_Slice_HEVC_Short)==10&&sizeof(DXVA_PicParams_HEVC)==232&&sizeof(DXVA_Qmatrix_HEVC)==1000,"dxva hevc");
+static HRESULT Gather(DEV *d,D3D10DDI_HDEVICE h,DEC *c,const PART *a,const PART *b){DXVA_Slice_H264_Short few[64],*s=few;const UINT z=sizeof *s,k=a->N/z,most=c->Codec!=CVp9?SLICES:64;const BYTE *p;UINT i;HRESULT hr=S_OK;
  if(!k||a->N%z||k>most-c->SliceCount||b->O>c->BufBytes||b->N>c->BufBytes-b->O)return E_INVALIDARG;
- if(c->Codec==CH264)s=c->Slices+c->SliceCount;                     /* kept for the rebuilt access unit, with their place in Raw */
+ if(c->Codec!=CVp9)s=c->Slices+c->SliceCount;                     /* kept for the rebuilt access unit, with their place in Raw */
  if(!Fetch(d,h,a,s,a->N,most*z))return E_INVALIDARG;p=MapBuffer(d,h,b->R);if(!p)return E_FAIL;
  for(i=0;i<k&&SUCCEEDED(hr);++i){UINT at=s[i].BSNALunitDataLocation,n=s[i].SliceBytesInBuffer;
   if(at>b->N||n>b->N-at||n>c->RawCap-c->Bytes){Say("%s slice %u at %u bytes %u: buffer %u, frame so far %u, limit %u",Name[c->Codec],i,at,n,b->N,c->Bytes,c->RawCap);hr=E_INVALIDARG;}
   else{memcpy(c->Raw+c->Bytes,p+b->O+at,n);s[i].BSNALunitDataLocation=c->Bytes;c->Bytes+=n;}}
- UnmapBuffer(d,h,b->R);if(c->Codec==CH264)c->SliceCount+=k;return hr;}
+ UnmapBuffer(d,h,b->R);if(c->Codec!=CVp9)c->SliceCount+=k;return hr;}
 static HRESULT Submit(DEV *d,D3D10DDI_HDEVICE h,DEC *c,const PART *a){HRESULT hr=S_OK;                 /* a: in the order of Bufs[] */
  if(c->Codec==CH264){if(a[0].Have&&!(c->HavePp=Fetch(d,h,&a[0],&c->Pp,sizeof c->Pp,sizeof c->Pp)))hr=E_INVALIDARG;if(a[3].Have&&!(c->HaveQm=Fetch(d,h,&a[3],&c->Qm,sizeof c->Qm,sizeof c->Qm)))hr=E_INVALIDARG;}
+ if(c->Codec==CHevc){if(a[0].Have&&!(c->HavePp=Fetch(d,h,&a[0],&c->Pp5,sizeof c->Pp5,sizeof c->Pp5)))hr=E_INVALIDARG;if(a[3].Have&&!(c->HaveQm=Fetch(d,h,&a[3],&c->Qm5,sizeof c->Qm5,sizeof c->Qm5)))hr=E_INVALIDARG;}
  if(SUCCEEDED(hr)&&(a[1].Have||a[2].Have))hr=a[1].Have&&a[2].Have?Gather(d,h,c,&a[1],&a[2]):E_INVALIDARG;
  if(FAILED(hr)){Say("%s submit refused 0x%lx",Name[c->Codec],hr);c->Failed=TRUE;}return hr;}
 #define SUBMIT(name,T) static HRESULT APIENTRY name(D3D10DDI_HDEVICE h,D3D11_1DDI_HDECODE x,UINT n,CONST T *b){DEV *d=Find(h.pDrvPrivate);DEC *c=Ours(d,x);PART a[4]={{{0}}};UINT i,k;\
@@ -236,6 +241,10 @@ static BOOL Frame(DEV *d,D3D10DDI_HDEVICE h,DEC *c){const char *N=Name[c->Codec]
  if(c->Codec==CVp9){VP9_HEAD f;if(!vp9_head(c->Raw,n,&f))BAD("vp9 frame %u: bad header, %u bytes",c->Frames,n);
   if(f.Key&&(f.Width!=c->W||f.Height!=c->H)&&((f.Width|f.Height)&1||!Start(c,f.Width,f.Height)))BAD("vp9 frame %u: no session for %ux%u",c->Frames,f.Width,f.Height);
   hidden=!f.Show;if(hidden&&(slot=vp9_slot(&f))==OP8V_NO_SLOT){Say("vp9 frame %u: hidden and kept nowhere, skipped",c->Frames);++c->Frames;return TRUE;}}   /* no refreshed reference slot to display */
+ else if(c->Codec==CHevc){const DXVA_PicParams_HEVC *a=&c->Pp5;const UINT s=a->log2_min_luma_coding_block_size_minus3+3u,w=s<=6?(UINT)a->PicWidthInMinCbsY<<s:0,v=s<=6?(UINT)a->PicHeightInMinCbsY<<s:0;
+  if(!c->HavePp||!c->SliceCount)BAD("hevc frame %u: parameters %d slices %u",c->Frames,c->HavePp,c->SliceCount);slack=63;
+  /* no new session after a jump, unlike H.264: every picture names its references, so Venus drops the others by itself */
+  if((w!=c->W||v!=c->H)&&!Start(c,w,v))BAD("hevc frame %u: no session for %ux%u",c->Frames,w,v);}
  else{const DXVA_PicParams_H264 *a=&c->Pp;const UINT w=(a->wFrameWidthInMbsMinus1+1u)*16,v=(a->wFrameHeightInMbsMinus1+1u)*16;BOOL idr;
   if(!c->HavePp||!c->SliceCount||c->Slices[0].SliceBytesInBuffer<5)BAD("h264 frame %u: parameters %d slices %u",c->Frames,c->HavePp,c->SliceCount);
   idr=(c->Raw[c->Slices[0].BSNALunitDataLocation+3]&31)==5;slack=15;
@@ -247,6 +256,9 @@ static BOOL Frame(DEV *d,D3D10DDI_HDEVICE h,DEC *c){const char *N=Name[c->Codec]
  pitch=max(c->TexW,c->W);if(!Grow(&p->Req,&p->ReqCap,sizeof *q+c->MaxFrame,FALSE)||!Grow(&p->Pix,&p->PixCap,(SIZE_T)pitch*max(c->TexH,c->H)*3/2,TRUE))BAD("%s frame %u: no memory",N,c->Frames);
  q=(OP8V_DECODE*)p->Req;data=p->Req+sizeof *q;
  if(c->Codec==CVp9)memcpy(data,c->Raw,n);
+ else if(c->Codec==CHevc){uint32_t out=0;int other=0,e=hevc_unit(&c->Head5,&c->Pp5,c->HaveQm?&c->Qm5:NULL,c->Raw,n,c->Slices,c->SliceCount,c->Fresh,data,c->MaxFrame,&out,&other);
+  if(!e&&other)e=Start(c,c->W,c->H)?hevc_unit(&c->Head5,&c->Pp5,c->HaveQm?&c->Qm5:NULL,c->Raw,n,c->Slices,c->SliceCount,1,data,c->MaxFrame,&out,&other):H264_E_START;
+  if(e)BAD("hevc frame %u: cannot be decoded, reason %d",c->Frames,e);n=out;}
  else{uint32_t out=0;int other=0,e=h264_unit(&c->Head,&c->Pp,c->HaveQm?&c->Qm:NULL,c->Raw,n,c->Slices,c->SliceCount,c->Fresh,data,c->MaxFrame,&out,&other);
   if(!e&&other)e=Start(c,c->W,c->H)?h264_unit(&c->Head,&c->Pp,c->HaveQm?&c->Qm:NULL,c->Raw,n,c->Slices,c->SliceCount,1,data,c->MaxFrame,&out,&other):H264_E_START;
   if(e)BAD("h264 frame %u: cannot be decoded, reason %d",c->Frames,e);n=out;c->PrevRef=c->Pp.RefPicFlag||c->Pp.UsedForReferenceFlags;}
@@ -325,7 +337,7 @@ static HRESULT APIENTRY HSub(D3D10DDI_HDEVICE h,UINT32 id,SIZE_T inSize,void *in
  if(id==D3DWDDM2_4DDI_VIDEO_FUNCTIONS&&in&&inSize>=sizeof(D3DWDDM2_4DDI_VIDEO_INPUT)){t=(void**)((D3DWDDM2_4DDI_VIDEO_INPUT*)in)->pWDDM2_4VideoDeviceFuncs;
   if(d->Offer&&t[VProfileCount]==(void*)HProfileCount)for(i=0;i<nh;++i)t[H[i].i]=d->Vid[H[i].i];   /* a table we hooked before: the driver sees its own entries */
   hr=d->Sub(h,id,inSize,in,outSize,out);if(FAILED(hr))return hr;
-  d->Offer=d->Offer||(t[VSubmit]&&t[VCreateDec]&&t[VProfileCount]);Say("video table: h264 vp9 %s",d->Offer?"offered":"not offered");
+  d->Offer=d->Offer||(t[VSubmit]&&t[VCreateDec]&&t[VProfileCount]);Say("video table: h264 vp9 hevc %s",d->Offer?"offered":"not offered");
   if(d->Offer){for(i=0;i<ARRAYSIZE(d->Vid);++i)d->Vid[i]=t[i];for(i=0;i<nh;++i)if(t[H[i].i])t[H[i].i]=H[i].f;}
   return hr;}
  return d->Sub(h,id,inSize,in,outSize,out);}

@@ -47,6 +47,9 @@ PROFILES = {
     "vhf":     (NO_SP + K133, "1.33", ["/driver", "/entry:FxDriverEntry"] + SECTIONS + ZERO_TIME, ["wdfdriverentry", "wdfldr", "vhfkm", "libcntpr", "ntoskrnl", "hal", "bufferoverflowfastfailk"]),
     "kmdf":    (SP + K115, "1.15", KMDF + REPRO, ["bufferoverflowfastfailk", "wdfdriverentry", "wdfldr", "hal", "ntoskrnl"]),
     "kmdf2":   (SP + K115, "1.15", KMDF + SECTIONS + ["/merge:.impcall=.rdata"] + REPRO, ALL),
+    "kmdfhid": (SP + K115, "1.15", ["/driver", "/entry:FxDriverEntry", "/version:1.0"] + SECTIONS + ["/opt:ref"] + REPRO, ["bufferoverflowfastfailk", "hal", "libcntpr", "ntoskrnl", "vhfkm", "wdfdriverentry", "wdfldr"]),
+    "mbb":     (SP + K115 + ["-mno-incremental-linker-compatible", "-DNT_PROCESSOR_GROUPS=1"], "1.15", KMDF + SECTIONS + ["/merge:.impcall=.rdata"] + REPRO, ["bufferoverflowfastfailk", "hal", "ntoskrnl", "wdfdriverentry", "wdfldr"]),
+    "port":    (NO_SP, None, LEGACY + SECTIONS[:4] + ["/opt:ref"] + REPRO, ["hal", "ntoskrnl"]),
 }
 
 # ---- the drivers: sources, profile, extra switches, SHA-256 of the recorded build (normalised, see normal();
@@ -54,10 +57,10 @@ PROFILES = {
 DRIVERS = {
     "op8adsp": (["adsp/op8adsp.c", "adsp/adsp.c", "adsp/smem.c", "adsp/aprlink.c",
                  "adsp/qrtr/channel.c", "adsp/qrtr/windows.c", "adsp/afe.c", "adsp/stream.c",
-                 "adsp/amp.c", "adsp/guard.c", "adsp/ring.c", "adsp/mic.c",
+                 "adsp/amp.c", "adsp/guard.c", "adsp/ring.c", "adsp/mic.c", "adsp/sat.c", "adsp/voice.c",
                  "common/op8route.c", "common/op8wd.c", "qrtr/client.c", "qrtr/hk_qrtr_wire.c"],
         "dsp", ["-DOP8_QRTR_EDGE=QrAdsp"],
-        "0aef4af9b14d31397d8a259248083eaae1ba7e1ee1d33fd88d9dea5ca6d2ed4e"),
+        None),
     "op8slpi": (["slpi/op8slpi.c", "slpi/boot.c", "slpi/el2.c", "slpi/route.c",
         "slpi/glink.c", "slpi/service.c", "slpi/see-motion.c",
         "slpi/xnu/slpi_smem_ro.c", "slpi/xnu/slpi_oem130.c", "slpi/xnu/slpi_glink_core.c",
@@ -84,20 +87,28 @@ DRIVERS = {
     "op8venus": (["video/op8venus/op8venus.c", "video/op8venus/platform.c", "video/op8venus/session.c",
                   "video/op8venus/bufsize.c", "video/op8venus/hfi.c", "video/op8venus/hfi_pkt.c",
                   "video/op8venus/hfi_queue.c"], "venus", [],
-        "4bbad4b6029aff9fe12f5b4aca4f66abca9880f079f362e0d7c0e43266609a2f"),
-    "op8dxv": (["video/op8dxv/op8dxv.c", "video/op8dxv/h264_head.c", "video/op8dxv/vp9_head.c",
+        None),
+    "op8dxv": (["video/op8dxv/op8dxv.c", "video/op8dxv/h264_head.c", "video/op8dxv/hevc_head.c", "video/op8dxv/vp9_head.c",
                 "video/op8dxv/defer.c", "video/op8dxv/fit.c"], "", [],
-        "04d35b9198402e2ec1a9065c58105178021b8337e527caf23d4bf2456c99c0e0"),
+        None),
     "op8sens": (["sensors/op8sens.c", "sensors/descriptor.c"], "vhf", [],
-        "cead42c69e261929297a042193dc92a54032d66ce4449bca8cb96adbbbfeacd7"),
+        None),
     "op8audio": (["windows-audio/op8audio.cpp"], "portcls", [],
         "56e7cc2049699729787f73711d574f41af8dc2026fc4ca37e9b9275c20575e25"),
     "Op8Bt": (["bluetooth/Op8Bt.c", "bluetooth/Handshake.c"], "kmdf2", [],
         "4857a4b5b001e90a5f0d2df20663c309c079eefaeae97cdabf759887ebc9fdc2"),
     "Sy771": (["input/touch/Sy771.c", "input/touch/report.c"], "kmdf2", [],
         "39d5131e0f9849baf3d1d9bbf268a8f61786231cac5ac3e81588fd47ccbbebaa"),
-    "PonWake": (["input/power-key/PonWake.c"], "kmdf2", [],
-        "7b4ccfd4c6c2aeb4a497ad3664d8202e6cf951d57bf53f2c9766e9c9905d7dd1"),
+    "PonWake": (["input/power-key/PonWake.c", "input/power-key/volbus.c", "input/power-key/volhid.c"], "kmdfhid", [],
+        "ec3bd68bd2b744e8431490569f77fa6f2b3263785898d8a00dceb30e1e2cfb69"),
+    "op8dp": (["displayport/dp_aux.c", "displayport/dp_panel.c", "displayport/dp_phy.c", "displayport/fsa.c",
+               "displayport/keeper.c", "displayport/op8dp.c", "displayport/pd.c", "displayport/pmic.c"], "port", [],
+        "6fa9809bb0a0e59513bb6054fee2bf40f680c400cd8bbe4186c2a949dc2cae2c"),
+    "op8mdm": (["modem/kmdf/op8net.c", "modem/kmdf/op8mbb.c"]                # first, in this order: MbbCx builds on NetAdapterCx
+        + [f"modem/src/{n}.c" for n in """mdm_cell mdm_cycle mdm_data mdm_dcm mdm_diag mdm_fat mdm_heat mdm_link mdm_loc mdm_mbim mdm_qrtr
+           mdm_run mdm_sahara mdm_sat mdm_sim mdm_tftp mdm_util mhi_host""".split()]
+        + [f"modem/kmdf/{n}.c" for n in ("op8gnss", "op8mdm", "op8other", "op8wlan")], "mbb", ["-Imodem/inc", "-Icommon"],
+        None),
     "op8charge": (["charger/op8charge.c"], "kmdf", [],
         "b065c872b5ce1d67841e1bc84d05b880be382773a2afdd0540929eddb777d5b2"),
     "op8dpport": (["typec/op8dpnative.c", "typec/portbus.c", "typec/op8dpport.c"], "kmdf2", [],
@@ -156,11 +167,17 @@ def build_driver(name, o, tmp):
     cflags, kmdf, lflags, libs = PROFILES[profile]
     inc = o.wdk / "Include" / VERSION
     dirs = [inc / "km", inc / "shared", inc / "km/crt"] + ([o.wdk / "Include/wdf/kmdf" / kmdf] if kmdf else [])
+    if profile == "mbb":
+        dirs += [inc / "km/netcx/kmdf/adapter/2.1", inc / "shared/netcx/shared/1.0", inc / "km/mbbcx/1.0"]
     include = [x for d in dirs for x in ("-isystem", d)]
+    extra = [f"-I{ROOT / x[2:]}" if x.startswith("-I") else x for x in extra]
     objects = []
     for s in sources:
         obj = tmp / (Path(s).stem + ".obj")
-        run(o.clang, "--target=aarch64-pc-windows-msvc", *CLANG, *cflags, *extra, *include, "-c", ROOT / s, "-o", obj)
+        # WDF puts __FILE__ into the driver: only the file's name, not where it was compiled
+        headers = [] if s.startswith("modem/src/") else include         # the modem's portable part knows no Windows header
+        run(o.clang, "--target=aarch64-pc-windows-msvc", *CLANG, *cflags, *extra, *headers, f"-fmacro-prefix-map={(ROOT / s).parent}/=",
+            "-c", ROOT / s, "-o", obj)
         objects.append(obj)
     if o.check:
         return None

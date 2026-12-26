@@ -7,13 +7,15 @@
  *
  * qcpep stores the setting and applies it when the clock is enabled through the PEP. Nothing on this board enables a
  * display clock that way, so storing it is all that ever happens. op8pep gives the same answers: success for a known
- * clock with frequency 0 or one its plan covers, 0xC0000001 otherwise. It never writes a clock register. For
- * comparison it also reads what the hardware is set to.
+ * clock with frequency 0 or one its plan covers, 0xC0000001 otherwise. For comparison it also reads what the hardware
+ * is set to. It writes only the DisplayPort link and pixel clocks (PEP_DpClock.c, unless DpClocks is 0) and answers
+ * 0xC0000001 when they could not be set.
  *
  * Clock names, register offsets and frequency plans are those of the SM8250 display clock controller as qcpep lists
  * them. Plan rows that qcpep uses only on some chip versions are marked and not used.
  */
 #include "op8pep.h"
+#include "Op8DpClock.h"
 
 static const GUID Op8GuidSelectExtSource = {
     0xc9a3994a, 0xe72c, 0x4e73, { 0x8c, 0x8f, 0x41, 0x22, 0x5d, 0xcd, 0xc1, 0x54 }
@@ -26,7 +28,7 @@ static const GUID Op8GuidSelectExtSource = {
 #define OP8_EXT_LOG_FIRST 8 /* logged requests per domain before only changes are logged */
 
 #ifndef OP8_EXT_MAP
-#define OP8_EXT_MAP(pa, len)   MmMapIoSpaceEx((pa), (len), PAGE_READONLY | PAGE_NOCACHE)
+#define OP8_EXT_MAP(pa, len)   MmMapIoSpaceEx((pa), (len), PAGE_READWRITE | PAGE_NOCACHE)
 #define OP8_EXT_UNMAP(va, len) MmUnmapIoSpace((va), (len))
 #define OP8_EXT_READ(va)       READ_REGISTER_ULONG((volatile ULONG *)(va))
 #endif
@@ -74,6 +76,8 @@ typedef struct _OP8_EXT_DOMAIN {
     USHORT Rcg; /* CMD_RCGR offset in the page; CFG +4, M +8, N +0xC, D +0x10 */
     UCHAR Mnd;  /* M/N/D width, 0 = no counter */
     UCHAR Pad;
+    USHORT Branch; /* the clock's own branch, for the clocks set here; 0 = kept on by the firmware */
+    USHORT Set;    /* 1 = set as asked, 0 = only recorded */
 } OP8_EXT_DOMAIN;
 
 enum {
@@ -111,10 +115,10 @@ static const OP8_EXT_DOMAIN Op8ExtDomain[OP8_EXT_DOMAINS] = {
     [ExtPclk1] = { Op8PlanPclk, 0x0b0, 8, 0 },
     [ExtEsc0] = { Op8PlanXo, 0x148, 0, 0 },
     [ExtEsc1] = { Op8PlanXo, 0x160, 0, 0 },
-    [ExtDpLink] = { Op8PlanDpLink, 0x178, 0, 0 },
+    [ExtDpLink] = { Op8PlanDpLink, 0x178, 0, 0, 0, 1 },
     [ExtDpLink1] = { Op8PlanDpLink, 0x20c, 0, 0 },
-    [ExtDpPixel] = { Op8PlanDpPixel, 0x1ac, 16, 0 },
-    [ExtDpPixel1] = { Op8PlanDpPixel, 0x1c4, 16, 0 },
+    [ExtDpPixel] = { Op8PlanDpPixel, 0x1ac, 16, 0, 0x04c, 1 },
+    [ExtDpPixel1] = { Op8PlanDpPixel, 0x1c4, 16, 0, 0x050, 1 },
     [ExtDpPixel2] = { Op8PlanDpPixel, 0x1f4, 16, 0 },
     [ExtDpAux] = { Op8PlanXo, 0x1dc, 0, 0 },
     [ExtDpAux1] = { Op8PlanXo, 0x240, 0, 0 },
@@ -184,6 +188,8 @@ static const OP8_EXT_CLOCK Op8ExtClock[] = {
 #define OP8_EXT_DUAL       0x10u /* register snapshot taken and request asks for the M/N counter (M != 0 && M < N) */
 #define OP8_EXT_NO_COUNTER 0x20u /* ... on a domain without one */
 #define OP8_EXT_GATED      0x40u /* a gated plan row was passed over */
+#define OP8_EXT_SET        0x80u /* the clock was set as asked */
+#define OP8_EXT_NOT_SET    0x100u /* ... or could not be */
 
 typedef struct _OP8_EXT_RECORD {
     ULONG Requests, Hz, Source, Divider, M, N, TwoD, Corner, Answer, Clock, Cmd, Cfg, RegM, RegN, RegD, Flags;
@@ -311,9 +317,21 @@ VOID Op8ExtSource(OP8_OWNED *o, PPEP_POWER_CONTROL_REQUEST p)
         domain = Op8ExtClock[clock].Domain;
         if (!v[0] || Op8ExtCorner(Op8ExtDomain[domain].Plan, v[0], &corner, &flags))
             answer = STATUS_SUCCESS;
+        const OP8_EXT_DOMAIN *d = &Op8ExtDomain[domain];
         PVOID page = Op8ExtPage();
+        if (d->Set && v[0] && answer == STATUS_SUCCESS && g_Op8Features.DpClocks) {
+            const OP8_DP_CLOCK ask = { v[1], v[2], v[3], v[4] };
+            BOOLEAN set = FALSE;
+            if (page) {
+                KeAcquireSpinLock(&g_Op8Ext.Lock, &irql); /* one at a time */
+                set = Op8DpClockSet(page, d->Rcg, d->Branch, &ask);
+                KeReleaseSpinLock(&g_Op8Ext.Lock, irql);
+            }
+            flags |= set ? OP8_EXT_SET : OP8_EXT_NOT_SET;
+            if (!set)
+                answer = OP8_EXT_FAIL;
+        }
         if (page) {
-            const OP8_EXT_DOMAIN *d = &Op8ExtDomain[domain];
             PUCHAR r = (PUCHAR)page + d->Rcg;
             cmd = OP8_EXT_READ(r);
             cfg = OP8_EXT_READ(r + 4);

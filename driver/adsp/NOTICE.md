@@ -13,6 +13,7 @@ The following modules and their matching headers are distributed under the [Appl
 | amp.c | instantnoodle_speaker.c and instantnoodle_i2c.c. Windows polled control of the TFA9874 pair using the original speaker container. |
 | mic.c | hk_mic.c. Windows SoundWire, TX and DMIC setup, WaveRT capture and teardown. |
 | ring.c | Windows callback and endpoint glue with hk_sound.c period-buffer handling, warm hold and hardware start and stop. |
+| sat.c, voice.c | instantnoodle_cell.c and hk_mic.c. The DSP's own MHI channels to the modem and the voice sessions of a call. |
 | guard.c | hk_guard.c. Fixed-point high-pass filter, power envelopes, peak limiter and fade for the Windows PCM stream. |
 
 The [endpoint shared header](../windows-audio/op8audio_shared.h), [shared QRTR code](../qrtr/NOTICE.md) and [board helpers](../common/) carry their own notices. The WDK, OEM signed DSP image, speaker container and device calibration are supplied separately. No Android firmware, factory calibration dump, signing material, recorded speech or WDK header is included here.

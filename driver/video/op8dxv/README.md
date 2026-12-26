@@ -1,10 +1,10 @@
 # op8dxv.dll
 
-D3D11 用户态解码层，使用 WDDM 2.4 视频函数表。ARM64X DLL 同时包含 ARM64 和 ARM64EC 代码，供原生 ARM64 和模拟 x64 程序加载。只提供逐行 8 位 4:2:0 H.264 和 VP9 profile 0，输出 NV12。不支持加密视频、解码器降采样、HEVC、AV1、D3D12 视频或 32 位 x86。安装与编译见[上级说明](../README.md)。
+D3D11 用户态解码层，使用 WDDM 2.4 视频函数表。ARM64X DLL 同时包含 ARM64 和 ARM64EC 代码，供原生 ARM64 和模拟 x64 程序加载。只提供逐行 8 位 4:2:0 的 H.264、HEVC Main 和 VP9 profile 0，输出 NV12。不支持加密视频、解码器降采样、10 位、AV1、D3D12 视频或 32 位 x86。安装与编译见[上级说明](../README.md)。
 
 ## 配置
 
-解码能力查询和解码器创建使用相同的尺寸限制。NV12 图像的宽度为 128 至 4096，高度为 128 至 2304，宽高都须为偶数。H.264 创建会话时再将编码尺寸向上对齐到 16 的倍数。
+解码能力查询和解码器创建使用相同的尺寸限制。NV12 图像的宽度为 128 至 4096，高度为 128 至 2304，宽高都须为偶数。H.264 与 HEVC 创建会话时再将编码尺寸分别向上对齐到 16 和 8 的倍数。
 
 默认与高通驱动放在同一目录，无需设置注册表。可选值位于 `HKLM\SOFTWARE\OP8\Dxv`，在进程首次调用 `OpenAdapter10_2` 时读取。此 DLL 也会被高权限进程加载，该键和驱动目录应只允许管理员写入。
 
@@ -17,7 +17,7 @@ D3D11 用户态解码层，使用 WDDM 2.4 视频函数表。ARM64X DLL 同时�
 ## 一帧的处理
 
 1. [op8dxv.c](op8dxv.c) 包装适配器的 `CreateDevice`。设备接口符合要求且进程能打开 [op8venus](../op8venus/) 时，拦截视频函数表请求。渲染和视频处理仍由高通驱动执行。
-2. `BeginFrame` 选择目标纹理，`SubmitDecoderBuffers` 根据短切片描述收集数据。[h264_head.c](h264_head.c) 从 DXVA 参数重建 SPS 和 PPS，拒绝 POC 类型 1、切片组和隔行图像。[vp9_head.c](vp9_head.c) 读取关键帧尺寸和隐藏帧的参考槽。
+2. `BeginFrame` 选择目标纹理，`SubmitDecoderBuffers` 根据短切片描述收集数据。[h264_head.c](h264_head.c) 从 DXVA 参数重建 SPS 和 PPS，拒绝 POC 类型 1、切片组和隔行图像。[hevc_head.c](hevc_head.c) 同样重建 HEVC 的 VPS、SPS 和 PPS，两者共用 [nal_bits.h](nal_bits.h) 写入位流。[vp9_head.c](vp9_head.c) 读取关键帧尺寸和隐藏帧的参考槽。
 3. `EndFrame` 通过 [defer.c](defer.c) 提交解码请求。[fit.c](fit.c) 按纹理尺寸裁剪或复制边缘像素，然后用高通驱动的 `UpdateSubresource` 上传。异步模式会在读取纹理或同步共享纹理时收取待上传的画面。
 4. 损坏画面仍可上传，缺失画面跳过上传。连续 120 次损坏或缺失会使解码器失败。`EndFrame` 无返回值，失败状态在下一次 `BeginFrame` 返回 `E_FAIL`。
 

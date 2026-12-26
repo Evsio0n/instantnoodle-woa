@@ -232,9 +232,11 @@ BOOLEAN Op8AcceptDeviceNotification(ULONG Notification, PVOID Data)
             InterlockedIncrement(&g_Op8Dpm.PrepareAccepted);
         Op8Log(OP8EV_DPM_PREPARE, STATUS_SUCCESS, p->DeviceId ? p->DeviceId->Length : 0, (ULONG64)(i + 1));
 
-        /* PoFx starts the GPU driver after this returns, so its clock must be running now. */
-        if (i == 0)
+        /* PoFx starts the GPU driver after this returns, so its clocks must be running now. */
+        if (i == 0) {
             Op8GmuPrepare();
+            Op8RotPrepare();
+        }
         return TRUE;
     }
     case PEP_DPM_ABANDON_DEVICE: {

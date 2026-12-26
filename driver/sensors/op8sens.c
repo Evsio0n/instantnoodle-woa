@@ -26,7 +26,8 @@ typedef struct { UCHAR id, state, event; SHORT x, y, z; UCHAR shake; } ACCEL_INP
 /* the light sensor reports lux only (no colour fields in the descriptor) */
 typedef struct { UCHAR id, state, event; USHORT lux; } ALS_INPUT;                                                  /* 5 */
 typedef struct { UCHAR id, state, event; SHORT x, y, z; } GYRO_INPUT;                                             /* 9 */
-typedef struct { UCHAR id, state, event; UCHAR out; SHORT range; } PROX_INPUT;                                     /* 6 */
+/* The flag is Human Presence (0x04B1). Windows takes "detected" from that usage. It does not read Out Of Range (0x04B3). */
+typedef struct { UCHAR id, state, event; UCHAR present; SHORT range; } PROX_INPUT;                                 /* 6 */
 #pragma pack(pop)
 C_ASSERT(sizeof(FEATURE) == 15); C_ASSERT(sizeof(ACCEL_INPUT) == 10); C_ASSERT(sizeof(ALS_INPUT) == 5);
 C_ASSERT(sizeof(GYRO_INPUT) == 9); C_ASSERT(sizeof(PROX_INPUT) == 6);
@@ -85,6 +86,8 @@ static VOID EvtSetFeature(PVOID cctx, VHFOPERATIONHANDLE op, PVOID octx, PHID_XF
         if (f.reporting < 1 || f.reporting > 6 || f.power < 1 || f.power > 6) st = STATUS_INVALID_PARAMETER;
         else {
             s->f.reporting = f.reporting; s->f.power = f.power; s->f.interval = f.interval; s->f.sens = f.sens;
+            /* Windows waits for a report after it starts a sensor. Proximity reports only changes, so repeat the latest sample. */
+            if (s->haveData) s->dirty = TRUE;
         }
     } else st = STATUS_INVALID_PARAMETER;
     KeReleaseSpinLock(&c->lock, irql);
@@ -124,8 +127,8 @@ static VOID OnSample(PVOID ctx, PVOID a1, PVOID a2)
         s->in.gyro.z = Clip16((LONGLONG)m->v[2] * 5730 / 1000); break;
     case OP8_ALS: s = &c->s[RID_ALS];       /* lux x100 -> deci-lux */
         { LONGLONG l = m->v[0] / 10; s->in.als.lux = (USHORT)(l < 0 ? 0 : l > 65535 ? 65535 : l); } break;
-    case OP8_PROX: s = &c->s[RID_PROX];     /* near -> in range, 10 mm; far -> out of range, 100 mm */
-        s->in.prox.out = m->v[0] ? 0 : 1; s->in.prox.range = m->v[0] ? 10 : 100; s->dirty = TRUE; s->lastSent = 0; break;
+    case OP8_PROX: s = &c->s[RID_PROX];     /* near -> present, 10 mm; far -> not present, 100 mm */
+        s->in.prox.present = m->v[0] ? 1 : 0; s->in.prox.range = m->v[0] ? 10 : 100; s->dirty = TRUE; s->lastSent = 0; break;
     default: break;
     }
     if (s) { s->in.raw[1] = SEL_STATE_READY; s->haveData = TRUE; s->dirty = TRUE; s->samples++; }
@@ -207,7 +210,7 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
         t->f = (FEATURE){ id, SEL_CONN_INTEGRATED, SEL_REPORT_ALL_EVENTS, SEL_POWER_D0, SEL_STATE_READY, 100, 1, mx[id], mn[id] };
         t->inLen = len[id]; t->in.raw[0] = id; t->in.raw[1] = SEL_STATE_INITIALIZING; t->in.raw[2] = SEL_EVENT_STATE_CHANGED;
     }
-    c->s[RID_PROX].in.prox.out = 1; c->s[RID_PROX].in.prox.range = 100;
+    c->s[RID_PROX].in.prox.present = 0; c->s[RID_PROX].in.prox.range = 100;
     UNICODE_STRING cbn; RtlInitUnicodeString(&cbn, OP8_SAMPLE_CALLBACK);
     OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, &cbn, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);   /* the name must outlive the handle ExCreateCallback closes */
     NTSTATUS cs = ExCreateCallback(&c->cb, &oa, TRUE, TRUE);

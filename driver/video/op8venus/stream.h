@@ -19,3 +19,11 @@ static inline int h264_starts_with_nal(const uint8_t *f, uint32_t bytes)
     while (z < bytes && z < 4 && !f[z]) ++z;
     return z >= 2 && z + 1 < bytes && f[z] == 1 && !(f[z + 1] & 0x80);
 }
+
+/* HEVC: the same with a two-byte NAL header: base layer (nuh_layer_id 0), nuh_temporal_id_plus1 not 0. */
+static inline int hevc_starts_with_nal(const uint8_t *f, uint32_t bytes)
+{
+    uint32_t z = 0;
+    while (z < bytes && z < 4 && !f[z]) ++z;
+    return z >= 2 && z + 2 < bytes && f[z] == 1 && !(f[z + 1] & 0x81) && !(f[z + 2] & 0xF8) && (f[z + 2] & 7);
+}

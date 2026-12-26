@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c, hk_sound.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * One polled GLINK reader handles apr_audio_svc and IPCRTR. SMEM item
  * 478 holds the descriptor, 479 our TX FIFO and 480 the ADSP's TX FIFO.
@@ -15,6 +15,8 @@
 #include "amp.h"
 #include "ring.h"
 #include "mic.h"
+#include "sat.h"
+#include "voice.h"
 #include "qrtr/windows.h"
 #include <string.h>
 
@@ -51,7 +53,7 @@ static ULONG ItemAny(USHORT want, ULONG *bytes)   /* uncached or cached entry of
 static ULONG RingUsed(ULONG size, ULONG h, ULONG t) { return h >= t ? h - t : size - t + h; }
 static BOOLEAN RingOk(ULONG size, ULONG h, ULONG t) { return size >= 1024 && size <= 65536 && !(size & 7) && h < size && t < size && !((h | t) & 7); }
 
-static BOOLEAN GlEmit(ULONG cmd, ULONG p1, ULONG p2, const VOID *body, ULONG n)
+BOOLEAN GlEmit(ULONG cmd, ULONG p1, ULONG p2, const VOID *body, ULONG n)
 {
     UCHAR b[8 + 16 + 1024];
     ULONG bytes = (8 + n + 7) & ~7u;
@@ -127,6 +129,7 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
     if (c==2 && G.theirOpen && p1==G.rcid && (p2&0xffff)==7 && n>=15 &&
         !memcmp(b+8,"IPCRTR",7)) { ++Qr.invalid; return; }
     if (aq_frame(&Qr,b,n,Ms())) return;
+    if (SatFrame(b, n)) return;
     /* Other logical channels can close or send a late completion while APR
        is still active. They never own APR receive buffers. */
     if ((c==9 || c==12) && (!G.theirOpen || p1!=G.rcid)) return;
@@ -223,6 +226,7 @@ static LONG GlFrameLength(ULONG tail, ULONG avail)
 VOID GlPump(VOID)
 {
     aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms());
+    SatTick();
     for (ULONG k = 0; k < 64 && !G.broken; k++) {
         ULONG rt = S32(LinkDesc + 8), rh = S32(LinkDesc + 12);
         if (!RingOk(LinkRxSize, rh, rt)) { Say("glink: RX ring indices broken (h %lu t %lu)\n", rh, rt); G.broken = TRUE; return; }
@@ -234,7 +238,7 @@ VOID GlPump(VOID)
         SW(LinkDesc + 8, (rt + (ULONG)n) % LinkRxSize);
         __asm__ volatile("dsb sy" ::: "memory");
         GlFrame(Frame, (ULONG)n);
-        if (!G.broken) aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms());
+        if (!G.broken) { aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms()); SatTick(); }
     }
 }
 static BOOLEAN LinkMake(USHORT id, ULONG bytes)
@@ -259,6 +263,7 @@ static BOOLEAN LinkMake(USHORT id, ULONG bytes)
 #define APR_BASIC_RSP_RESULT              0x000110E8u
 static ULONG AprToken = 1, AprAnswers, FwkGot;
 static ULONG LastOp, LastStatus, LastToken, Answered;
+static USHORT LastPort;   /* the port an answer came from: a voice session's handle */
 static ULONG AprTxLogged;
 BOOLEAN AprSend(UCHAR svc, USHORT port, ULONG token, ULONG opcode, const VOID *payload, ULONG plen)
 {
@@ -328,6 +333,7 @@ static VOID AprRx(const UCHAR *p, ULONG n)
     }
     Put(L"AprResponses", AprAnswers);
     for (ULONG i = 0; i < 4; i++) LastWords[i] = i * 4 + 4 <= pl ? w[i] : 0;
+    LastPort = (USHORT)(p[6] | p[7] << 8);
     LastToken = token; LastOp = opcode == APR_BASIC_RSP_RESULT ? w[0] : opcode;
     LastStatus = opcode == APR_BASIC_RSP_RESULT ? w[1] : 0; Answered = 1;
     if (Stage < 25) StageIs(25);
@@ -345,6 +351,7 @@ VOID AprLink(VOID)
     ULONG b = 0;
     RtlZeroMemory(&G, sizeof(G)); G.features = 1; AdspReady = ~0u;
     aq_init(&Qr,QrEmit,NULL);
+    SatInit();
     Put(L"QrtrCloseGeneration",0);   /* Clear the service value on each link start. */
     QrPublish(TRUE);
     if (!LinkMake(478, 32) || !LinkMake(479, 16384)) { Fail(20); return; }
@@ -398,6 +405,18 @@ VOID AprLink(VOID)
     LogFlush();
 }
 
+BOOLEAN GlReuse(VOID) { return (G.features & 1) != 0; }
+BOOLEAN GlAgreed(VOID) { return G.agreed; }
+BOOLEAN GlUp(VOID) { return G.up; }
+BOOLEAN GlBroken(VOID) { return G.broken; }
+ULONG AprBegin(VOID) { Answered = 0; return AprToken++; }
+BOOLEAN AprAnswered(ULONG token, ULONG opcode, ULONG *status, USHORT *port)
+{
+    if (!Answered || LastToken != token || LastOp != opcode) return FALSE;
+    *status = LastStatus; *port = LastPort;
+    return TRUE;
+}
+
 /* One command and its answer. With want 0: the basic result, TRUE for status 0.
    With want set: TRUE only when opcode `want' answers (words in LastWords). */
 BOOLEAN AprCallEx(UCHAR svc, USHORT port, ULONG opcode, const VOID *payload, ULONG plen, ULONG want, ULONG *status)
@@ -442,9 +461,11 @@ VOID Serve(VOID)
         if (Theirs && EntryValue(Theirs, "slave-kernel") != ~0u && (EntryValue(Theirs, "slave-kernel") & 1)) {
             Say("[%6lu ms] ADSP FATAL while serving\n", Ms()); CrashReason(); Fail(0x3f); break;
         }
+        VoiceStep();
         if (Ms() >= beat) { Put(L"ServeMs", Ms()); beat = Ms() + 10000; }
         Sleep(nap);
     }
+    VoiceEnd();
     RingStop(); MicCapStop(); RingDetach();
     AmpStop(); StreamOff();
     AfeOff();

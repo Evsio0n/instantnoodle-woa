@@ -17,9 +17,11 @@ msbuild Sy771.vcxproj /p:Configuration=Release /p:Platform=ARM64
 
 `Sy771.inf` installs the parent. `Op8Vhf.inf` is an optional binding for the VHF child when the inbox binding is unavailable. Windows supplies vhf and mshidkmdf. Compile `Sy771.asl` with iASL for firmware integration.
 
-## Power-key wake
+## Power key and volume keys
 
-[PonWake.c](power-key/PonWake.c) expects `ACPI\OPN0B09` with the PM8150 PON channel at `0x0c6d0000` and raw interrupt 513. The matching SSDT is outside this directory. The driver handles releases at passive level. When the display has been off for more than one second, a release signals user activity and requests the display. It does not send a keyboard event.
+[PonWake.c](power-key/PonWake.c) expects `ACPI\OPN0B09` with the PM8150 PON channel at `0x0c6d0000` and raw interrupt 513. The matching SSDT is outside this directory. The driver handles releases at passive level. The same press also reaches Windows as an ACPI button event some 50 ms after the release, and that event turns a lit screen off. So the driver waits 250 ms after a release; if the display is still dark then, and had been dark for more than one second, it signals user activity and requests the display.
+
+The volume keys are GPIO 6 and 7 of the PM8150 and share the SPMI arbiter's one interrupt with the power key, which is why Windows' own button driver cannot serve them. [volbus.c](power-key/volbus.c) reads the pins, and [volhid.c](power-key/volhid.c) reports them through a virtual HID consumer control (Volume Up, Volume Down). Windows repeats a held key.
 
 The device key holds `PonWakePhase`, `PonWakeStatus` and `PonWakeIrqFlags`. The service `Parameters` key holds release, display and wake counts and `SxWakeStatus`. Failure to set Sx wake policy does not fail device addition.
 
@@ -27,7 +29,7 @@ Build from the repository root with `python3 driver/build.py --wdk "$WDK" PonWak
 
 ## Optional Windows button service
 
-[BoardKeys.c](buttons/BoardKeys.c) implements the `OP8BoardKeys` user-mode service. It is outside `build.py` and is absent from the daily phone. It polls WMI, debounces key states and sends volume transitions through the GPIO button interface. It writes `C:\Program Files\OP8Board\buttons.state` for an optional `--desktop` process that uses `SendInput` when the native interface is unavailable. Create the directory with administrator-only write access and configure the service separately. The AML handles power-button release notifications.
+[BoardKeys.c](buttons/BoardKeys.c) implements the `OP8BoardKeys` user-mode service. It is outside `build.py`. PonWake replaces its volume part: do not run the `--desktop` process together with PonWake, or every press counts twice. The daily phone still runs the service, because its WMI query also raises the ACPI power-button event. It polls WMI, debounces key states and sends volume transitions through the GPIO button interface. It writes `C:\Program Files\OP8Board\buttons.state` for an optional `--desktop` process that uses `SendInput` when the native interface is unavailable. Create the directory with administrator-only write access and configure the service separately. The AML handles power-button release notifications.
 
 BoardKeys.asl publishes the PNP0C0C power button and a board WMI query. The three source windows are PMIC Arbiter **observer** windows resolved by the firmware for the power button and the two volume inputs. Observer addresses must be resolved against the running firmware on the target board. The example include uses an enable mask of zero for offline compilation.
 

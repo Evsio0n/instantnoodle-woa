@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c). Modified 2026-12-02 to 2026-12-24; see NOTICE.md and LICENSE-APSL-2.0.txt. */
 /*
  * Legacy IN2010 audio service. Only Mode 3 starts the worker. It attaches
  * to op8qrtr before booting the DSP and detaches when Boot returns.
@@ -8,6 +8,7 @@
  */
 #include "op8adsp.h"
 #include "adsp.h"
+#include "sat.h"
 #include "qrtr/windows.h"
 #include "../qrtr/client.h"
 #include <ntstrsafe.h>
@@ -147,7 +148,7 @@ static VOID Run(PVOID ctx)
         Put(L"QrtrConnectStatus",(ULONG)status); Fail(0x71); LogFlush(); PsTerminateSystemThread(status); return;
     }
     Put(L"QrtrConnectStatus",0);
-    Boot(); QrEnd();
+    Boot(); SatDetach(); QrEnd();
     QrDisconnect();
     LogFlush(); PsTerminateSystemThread(STATUS_SUCCESS);
 }

@@ -15,11 +15,13 @@ op8pep 是一加 8 IN2010（SM8250 / Kona）的 Windows Power Engine Plug-in。�
 | CPU 性能状态（Windows PPM） | 有。op8pep 回答 Windows，频率寄存器由 [op8gov](../governor/) 写 |
 | 把温度上限告诉 Windows | 有。上限由 op8gov 决定 |
 | AOSS 睡眠计数 | 只读，用来查看待机时有没有真的睡着 |
-| 显示组件的时钟与带宽请求 | 只检查和记录，不执行 |
+| 外接显示器（DisplayPort）的链路与像素时钟 | 有。qcdx 要求切换时由 op8pep 设置（`DpClocks`，默认打开） |
+| 显示组件的其他时钟与带宽请求 | 只检查和记录，不执行 |
 | GPU 的低温电压限制（LTVR） | 只有接口，还没有数据来源，所以查询一律回报失败 |
 | CPU 闲置状态（LPI） | 没有。由 Windows 按 ACPI 的 `_LPI` 处理 |
 | RSC 与 SoC 深度睡眠（S0ix） | 没有。实测待机 8 分钟，三个睡眠计数都是 0 |
-| 电压投票（RPMh 的 CX、MX、MMCX） | 没有。视频核心因此停在 240 MHz |
+| 显示旋转器的两个时钟 | 有。固件没开时由 op8pep 打开 |
+| 电压投票（RPMh） | 部分。能把 MMCX（显示与视频）保持在 128 级（显示 300 MHz 需要的级别），默认关闭（`RpmhVote`，日用系统设为 1），还没有随显示或视频的需要升降；CX、MX 没有 |
 | 显示（MDSS）、PCIe、USB 的电源管理 | 没有 |
 
 ## 源码
@@ -34,7 +36,11 @@ op8pep 是一加 8 IN2010（SM8250 / Kona）的 Windows Power Engine Plug-in。�
 | [`src/PEP_Perf.c`](src/PEP_Perf.c) | 组件性能状态的注册、请求与查询 |
 | [`src/PEP_DisplayRequest.c`](src/PEP_DisplayRequest.c)、[`PEP_DisplaySchema.c`](src/PEP_DisplaySchema.c) | 显示组件的请求记录与对照表 |
 | [`src/PEP_CpuPpm.c`](src/PEP_CpuPpm.c) | CPU 性能状态 |
-| [`src/PEP_GmuPrepare.c`](src/PEP_GmuPrepare.c) | GMU 时钟 |
+| [`src/PEP_GmuPrepare.c`](src/PEP_GmuPrepare.c)、[`PEP_RotPrepare.c`](src/PEP_RotPrepare.c) | GPU 启动前要打开的时钟：GMU、显示旋转器 |
+| [`src/PEP_DpClock.c`](src/PEP_DpClock.c) | 外接显示器的链路与像素时钟 |
+| [`src/PEP_Rpmh.c`](src/PEP_Rpmh.c) | MMCX 的电压投票 |
+| [`src/Rpmh_CmdDb.c`](src/Rpmh_CmdDb.c)、[`Rpmh_Rsc.c`](src/Rpmh_Rsc.c)、[`Rpmh_Vote.c`](src/Rpmh_Vote.c) | RPMh 底层：查资源地址、发送命令、合并各用户的投票 |
+| [`tests/`](tests/) | 在电脑上运行的测试：RPMh 底层、旋转器时钟、DP 时钟 |
 | [`src/PEP_Bcm.c`](src/PEP_Bcm.c) | GPU 带宽命令 |
 | [`src/PEP_QcdxPrivate.c`](src/PEP_QcdxPrivate.c)、[`PEP_ExtSource.c`](src/PEP_ExtSource.c) | 显卡驱动 qcdx 使用的私有接口：ACD、LTVR、显示时钟请求 |
 | [`src/PEP_ResourceInterface.c`](src/PEP_ResourceInterface.c)、[`Acpi_SmmuResources.c`](src/Acpi_SmmuResources.c) | qcsmmu 使用的资源接口 |
@@ -60,12 +66,11 @@ WDK=/path/to/Windows\ Kits/10 sh driver/op8pep/build.sh --check  # 只编译
 
 ## 与手机上版本的关系
 
-- **1.2.15.0**：2026-12-15 至 12-17 的日用版本，由整理之前的源码构建（提交 `72d5b3c`，可以逐字节重建，SHA-256 `f7eb6512…`）。
-- **本目录**：1.2.15.0 的整理版。删掉从不执行的代码，把嵌入的 `.inc` 改成普通源文件，重写注释，功能没有增减。之后又修正了共用的看门狗代码（[common/op8wd.c](../common/op8wd.c)）：取不到跨驱动的同步事件时不启动看门狗，以前会照常启动。**整理版还没有在手机上运行过。**
-- **1.2.16.0**：2026-12-17 的日用版本，多打开显示旋转器需要的两个时钟。
-- **1.2.18.0**：2026-12-18 起的日用版本，再加上对 MMCX 电源轨的 RPMh 投票。1.2.16.0 和 1.2.18.0 增加的源码还没有收录。
+- **手机上的日用版本是 1.2.21.0**（2026-12-24 起），由整理之前的源码构建。
+- **本目录**是整理版：以 1.2.15.0 为底（提交 `72d5b3c` 可以逐字节重建那一版），删掉从不执行的代码，把嵌入的 `.inc` 改成普通源文件，重写注释；再加上之后日用版本增加的三项功能：显示旋转器的两个时钟（1.2.16.0）、MMCX 电源轨的 RPMh 投票（1.2.18.0）、外接显示器的时钟（1.2.21.0）。共用的看门狗代码（[common/op8wd.c](../common/op8wd.c)）也修正过：取不到跨驱动的同步事件时不启动看门狗。
+- **整理版还没有在手机上运行过。** 新增的三项在电脑上通过了 [`tests/`](tests/) 的检查。
 
-整理版与 1.2.15.0 不再逐字节相同，所以改用编译器的中间代码逐个函数比对。保留下来的 295 个函数里，274 个完全相同，其余 21 个的差异都来自删掉的调用、字段和改名。改动最大的温度报告另外用 2000 万组随机输入比对，新旧结果一致。
+整理时，1.2.15.0 的部分不再逐字节相同，所以改用编译器的中间代码逐个函数比对。保留下来的 295 个函数里，274 个完全相同，其余 21 个的差异都来自删掉的调用、字段和改名。改动最大的温度报告另外用 2000 万组随机输入比对，新旧结果一致。
 
 ## 安装与回退
 

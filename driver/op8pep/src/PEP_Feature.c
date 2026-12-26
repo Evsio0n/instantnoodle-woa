@@ -1,17 +1,21 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Registry. Parameters under HKLM\SYSTEM\CurrentControlSet\Services\op8pep\Parameters, all DWORD, default 1:
+ * Registry. Parameters under HKLM\SYSTEM\CurrentControlSet\Services\op8pep\Parameters, all DWORD, default 1 unless
+ * noted:
  *
  *   OwnDevices    0 = do not act as the PEP; the device then fails to start
  *   EvaluateStnd  0 = do not read PEP0.STND; same effect, because the check of its contents is required
  *   GmuPrepare    0 = record the GMU clock, never switch it on
+ *   RotPrepare    0 = record the rotator clocks, never switch them on
+ *   DpClocks      0 = record the DisplayPort clock requests, never set the clocks
+ *   RpmhVote      1 = hold the MMCX rail with a vote of our own (PEP_Rpmh.c); default 0
  *   WdJoin        0 = leave the watchdog alone (PEP_Wd.c)
  *
  * The driver writes Status_* values to the same key. They are records to read, not settings.
  */
 #include "op8pep.h"
 
-OP8PEP_FEATURES g_Op8Features = { 0, 1, 1 };
+OP8PEP_FEATURES g_Op8Features = { 0, 1, 1, 1, 0 };
 static ULONG g_Op8AcceptRegistry = 1;
 
 static ULONG ReadDword(WDFKEY Key, PCWSTR Name, ULONG Default)
@@ -32,6 +36,9 @@ VOID Op8ReadFeatures(WDFDRIVER Driver)
     g_Op8AcceptRegistry = ReadDword(key, L"OwnDevices", 1);
     g_Op8Features.EvaluateStnd = ReadDword(key, L"EvaluateStnd", 1);
     g_Op8Features.GmuPrepare = ReadDword(key, L"GmuPrepare", 1);
+    g_Op8Features.RotPrepare = ReadDword(key, L"RotPrepare", 1);
+    g_Op8Features.DpClocks = ReadDword(key, L"DpClocks", 1);
+    g_Op8Features.RpmhVote = ReadDword(key, L"RpmhVote", 0);
     WdfRegistryClose(key);
 
     g_Op8Features.AcceptDevices = 0;
@@ -161,6 +168,14 @@ VOID Op8SaveStatus(WDFDRIVER Driver)
     ULONG gmuPrepare[OP8_GMU_STATUS_WORDS];
     Op8GmuPrepareStatus(gmuPrepare);
     PutBinary(key, L"Status_GmuPrepareV1", gmuPrepare, sizeof(gmuPrepare));
+
+    ULONG rotPrepare[OP8_ROT_STATUS_WORDS];
+    Op8RotPrepareStatus(rotPrepare);
+    PutBinary(key, L"Status_RotPrepareV1", rotPrepare, sizeof(rotPrepare));
+
+    ULONG rpmh[OP8_RPMH_STATUS_WORDS];
+    Op8RpmhStatus(rpmh);
+    PutBinary(key, L"Status_RpmhV1", rpmh, sizeof(rpmh));
 
     ULONG cpuPpm[OP8_CPU_STATUS_WORDS];
     Op8CpuPpmStatus(cpuPpm);

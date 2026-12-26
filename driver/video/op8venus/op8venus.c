@@ -154,15 +154,15 @@ static NTSTATUS Open(PFILE_OBJECT file, const OP8V_OPEN *in, OP8V_OPENED *out)
     OBJECT_ATTRIBUTES attrs;
     HANDLE thread;
     NTSTATUS status;
-    const BOOLEAN h264 = in->Codec == OP8V_CODEC_H264;
-    if (in->Version != OP8V_VERSION || (in->Codec != OP8V_CODEC_VP9 && !h264)) return STATUS_NOT_SUPPORTED;
+    const BOOLEAN h264 = in->Codec == OP8V_CODEC_H264, hevc = in->Codec == OP8V_CODEC_HEVC;
+    if (in->Version != OP8V_VERSION || (in->Codec != OP8V_CODEC_VP9 && !h264 && !hevc)) return STATUS_NOT_SUPPORTED;
     if (in->Reserved[0] | in->Reserved[1] | in->Reserved[2] | in->Reserved[3]) return STATUS_INVALID_PARAMETER;
     if (in->Width < 128 || in->Width > 4096 || in->Height < 128 || in->Height > 2304 ||
-        ((in->Width | in->Height) & (h264 ? 15 : 1)))           /* H.264: the coded size, whole macroblocks */
+        ((in->Width | in->Height) & (h264 ? 15 : hevc ? 7 : 1)))        /* the coded size: whole macroblocks, or smallest coding blocks for HEVC */
         return STATUS_NOT_SUPPORTED;                            /* v6 VP9 minimum, 4K buffers */
     if (S.Leaked) return STATUS_DEVICE_NOT_READY;
     if (S.Thread) return S.Owner == file ? STATUS_INVALID_DEVICE_STATE : STATUS_DEVICE_BUSY;
-    S.Codec = h264 ? HFI_VIDEO_CODEC_H264 : HFI_VIDEO_CODEC_VP9;
+    S.Codec = h264 ? HFI_VIDEO_CODEC_H264 : hevc ? HFI_VIDEO_CODEC_HEVC : HFI_VIDEO_CODEC_VP9;
     S.Width = in->Width;
     S.Height = in->Height;
     S.Opened = FALSE;
@@ -205,6 +205,8 @@ static NTSTATUS Decode(PFILE_OBJECT file, const OP8V_DECODE *in, ULONG inBytes, 
     if (in->FrameBytes > S.InputMax) return STATUS_INVALID_BUFFER_SIZE;
     if (S.Codec == HFI_VIDEO_CODEC_H264) {
         if (in->ShowSlot != OP8V_NO_SLOT || !h264_starts_with_nal(frame, in->FrameBytes)) return STATUS_INVALID_PARAMETER;
+    } else if (S.Codec == HFI_VIDEO_CODEC_HEVC) {
+        if (in->ShowSlot != OP8V_NO_SLOT || !hevc_starts_with_nal(frame, in->FrameBytes)) return STATUS_INVALID_PARAMETER;
     } else {
         if (in->ShowSlot != OP8V_NO_SLOT && in->ShowSlot > 7) return STATUS_INVALID_PARAMETER;
         if (vp9_is_superframe(frame, in->FrameBytes)) return STATUS_INVALID_PARAMETER;
