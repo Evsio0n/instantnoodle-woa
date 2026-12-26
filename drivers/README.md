@@ -101,25 +101,7 @@ sh tools/test.sh                                                    # 电脑上�
 
 自行准备的文件（都不在仓库里，也不要提交）：`C:\op8\adsp\`、`C:\op8\slpi\` 下本机的 DSP 固件与配置，`System32\drivers\op8venus\venus-in2010.mbn`（本机的视频固件）。op8mdm 直接只读读取手机自己的 `modem_a` 与 `mdm1m9kefs1`–`3` 分区。
 
-## 目录与命名
-
-```
-drivers/<类别>/<驱动>/
-  README.md、*.inf     说明与安装文件
-  src/                 Windows 部分
-  src/core/            不依赖 Windows 的部分：协议、解析、计算
-  tests/               在电脑上运行的测试
-drivers/common/        两支以上驱动共用的代码和接口
-experimental/          不在日用系统上的驱动
-```
-
-- **目录名就是驱动名**，全部小写。
-- **文件名**用小写加下划线。目录已经说明的前缀不再重复：`op8pep/src/cpu/cpu_ppm.c`。
-- 每个 `x.c` 配一个 `x.h`，只放别的文件要用的声明。只有 `x.c` 自己用的常量和类型放在 `x_internal.h`，纯寄存器表放在 `x_regs.h`；没有别的文件用到它时，两者合并为 `x.h`。
-- **函数名**说明它做什么：`src/` 用 `ReadReg`、`SaveValue` 这样的写法，`src/core/` 用小写加下划线（`dp_edid_read`）。
-- **include**：同一目录直接写文件名，同一驱动从 `src/` 写起（`"core/run.h"`），共用的写 `"common/route.h"`。
-- 排版由 [`.clang-format`](../.clang-format) 决定，改完运行 `clang-format -i 文件`。`.clang-format-ignore` 里的数据表不重排。固件部分用 EDK2 的命名和 [`firmware/.clang-format`](../firmware/.clang-format)。
-- 注释写原因、硬件的要求和来源，不写修改历史。
+目录结构、命名和代码规则见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
 ## 阅读注释
 
