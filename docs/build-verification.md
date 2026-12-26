@@ -35,3 +35,20 @@
 | Op8Pkg 的视频路由 | 开、关两种设置都能编译并连结；没有用公开目录重新制作启动镜像 |
 
 没有检查的部分：各目录的 Visual Studio 工程没有用新源码重新编译。
+
+# 2026-12-26：补齐日用系统
+
+记录日期为 2026-12-26。工具同上；数据机的固件驱动用 clang 18.1.3 与 iasl 20230628。
+
+| 项目 | 结果 |
+| --- | --- |
+| PonWake（含音量键）、op8dp | 与手机上的文件相同 |
+| op8slpi、op8qrtr、op8pil、op8dpp、op8usb、op8wd、op8gov、op8audio、Op8Bt、Sy771、op8charge、op8dpport、Op8PepPass、Op8SmmuTrace | 与 `build.py` 记录的版本相同 |
+| Op8ModemDxe（`op8modem.ffs`） | 与开发机日用镜像里的文件逐字节相同 |
+| op8mdm | 加上三份不公开的清单后与手机上的文件相同；公开的版本可以编译，**没有在手机上运行** |
+| op8adsp、op8sens、op8venus、op8dxv、op8pep | 新功能补进了整理版，可以编译，**这样编出的文件没有在手机上运行** |
+| op8mdm 的 12 个主机测试 | 全部通过；其中 3 个需要手机自己的 `modem_a` 副本 |
+| op8venus 的会话模拟；op8dxv、op8dp、op8pep、PonWake 的主机测试 | 全部通过 |
+| Op8El2Dxe 的 USB 与数据机路由 | 开、关两种设置都能编译；没有用公开目录重新制作启动镜像 |
+| Wi-Fi 连接（Op8WifiLink）搭配公开的 SSDT | 可以编译，没有在手机上运行 |
+| [apps](../apps/README.md) | 程序源码与日用版相同；编译与安装脚本改了文件夹位置，改后没有运行过 |
