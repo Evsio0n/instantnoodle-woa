@@ -8,10 +8,26 @@
  *                    device interfaces that let qcsmmu and qcdx find the PEP
  *
  * When the GPU definitions, the interfaces or the registration are not as expected, PrepareHardware returns an error
- * and the device shows a problem code; nothing bugchecks. Optional parts (processors, GMU clock, watchdog, reports)
- * only switch themselves off. A registered PEP cannot be unregistered, so the driver has no unload routine.
+ * and the device shows a problem code; nothing bugchecks. Optional parts (processors, GMU and rotator clocks, rail
+ * vote, watchdog, reports) only switch themselves off. A registered PEP cannot be unregistered, so the driver has no
+ * unload routine.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Driver.h"
+#include "PEP_Links.h"
+#include "PEP_Monitor.h"
+#include "PEP_Wd.h"
+#include "Acpi_Object.h"
+#include "Acpi_DeviceData.h"
+#include "PEP_Main.h"
+#include "PEP_IdleWork.h"
+#include "PEP_Rpmh.h"
+#include "PEP_CpuPpm.h"
+#include "PEP_ResourceInterface.h"
+#include "PEP_Bcm.h"
+#include "PEP_Thermal.h"
 #include "Op8QcdxPrivate.h"
 #include <initguid.h>
 #include <devpkey.h>
@@ -141,6 +157,8 @@ static NTSTATUS Op8EvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw, WDFCMR
         }
         Op8Log(OP8EV_SMMC_PUBLISH, publish, 0, 0);
     }
+    if (NT_SUCCESS(st))
+        Op8RpmhStart();
     /* State before the SMMUs start. */
     Op8ProbeSmmu();
     Op8SaveStatus(g_Driver);

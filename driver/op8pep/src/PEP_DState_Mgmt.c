@@ -11,6 +11,18 @@
  * crash dump registration higher still, so they use interlocked operations and spin locks only.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Main.h"
+#include "PEP_DState_Mgmt.h"
+#include "PEP_Owner.h"
+#include "PEP_IdleWork.h"
+#include "PEP_Perf.h"
+#include "PEP_DisplayRequest.h"
+#include "PEP_ExtSource.h"
+#include "PEP_GmuPrepare.h"
+#include "PEP_RotPrepare.h"
+#include "PEP_CpuPpm.h"
 
 OP8_DPM_STATS g_Op8Dpm;
 
@@ -232,9 +244,11 @@ BOOLEAN Op8AcceptDeviceNotification(ULONG Notification, PVOID Data)
             InterlockedIncrement(&g_Op8Dpm.PrepareAccepted);
         Op8Log(OP8EV_DPM_PREPARE, STATUS_SUCCESS, p->DeviceId ? p->DeviceId->Length : 0, (ULONG64)(i + 1));
 
-        /* PoFx starts the GPU driver after this returns, so its clock must be running now. */
-        if (i == 0)
+        /* PoFx starts the GPU driver after this returns, so its clocks must be running now. */
+        if (i == 0) {
             Op8GmuPrepare();
+            Op8RotPrepare();
+        }
         return TRUE;
     }
     case PEP_DPM_ABANDON_DEVICE: {

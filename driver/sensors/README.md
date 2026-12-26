@@ -9,9 +9,11 @@ The 1309-byte [VHF descriptor](descriptor.c) uses HID sensor page `0x20`. Report
 | 1 | Acceleration in hundredths of g with axes negated |
 | 2 | Illuminance in tenths of lux, with AutoBrightnessPreferred (`0x04E2`) set in the feature report |
 | 3 | Angular velocity in hundredths of a degree per second |
-| 4 | Near or far, represented by nominal distances of 10 or 100 mm |
+| 4 | Near or far: Human Presence (`0x04B1`), from which Windows takes "detected", and nominal distances of 10 or 100 mm |
 
 Magnetometer samples have no HID report. A 20 ms timer checks for pending samples. Reporting defaults to 100 ms per sensor. Proximity samples reset the last-send timestamp. `GET_INPUT_REPORT` returns a copy of the latest stored report with its event byte set to `SEL_EVENT_POLL_RESPONSE`. `SET_FEATURE` updates local reporting, power, interval and sensitivity fields. Only reporting and interval affect submission. No feature changes are sent to the producer.
+
+Reporting and power each use one-based selector positions 1–6. If either is outside this range, `SET_FEATURE` returns `STATUS_INVALID_PARAMETER` and leaves all settings unchanged.
 
 The service key records setup status, `DescBytes`, `Notified`, `LastSubmit` and per-report counts and settings (`S1`–`S4`, `T1`–`T4`, `R1`–`R4`). Check `Callback` if the device enumerates without samples.
 

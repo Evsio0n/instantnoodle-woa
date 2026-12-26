@@ -1,0 +1,8 @@
+<!-- Changed from WOA-Project/woadialer Dialer/UI/Controls/DigitButton.xaml (MIT). -->
+<!-- (on a low window the keys get smaller, and what is on them with them) -->
+<Viewbox StretchDirection="DownOnly" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel>
+    <TextBlock x:Name="tb_Digit" FontSize="26" HorizontalAlignment="Center" FontFamily="{StaticResource DisplayFont}" Foreground="{DynamicResource TextPrimary}"/>
+    <TextBlock x:Name="tb_Chars" FontSize="11" HorizontalAlignment="Center" FontFamily="{StaticResource TextFont}" Foreground="{DynamicResource TextSecondary}"/>
+  </StackPanel>
+</Viewbox>

@@ -5,43 +5,18 @@
 #include <ntddk.h>
 #include <wdf.h>
 #include <acpiioct.h>
-
-enum { OwnerEnter=1, OwnerPoll=2, OwnerExit=3 };
-typedef struct {
-    ULONG Signature, Version, Size, Operation;
-    ULONG Online, Claimed, Holds, Entries, Samples, Exits;
-    ULONG StopBefore, StopAfter, StopWrites, UsbOnline, ChargeState;
-    ULONG VbusMv, BatteryMv, GaugeCurrentWord, TemperatureDeciK;
-    ULONG InputLimitCode, ChargeEnable, OperationError;
-} OWNER_REPORT;
-C_ASSERT(sizeof(OWNER_REPORT)==88);
-
-typedef struct {
-    ULONG Version;
-    NTSTATUS Evaluation;
-    ULONG PowerState;
-    ULONG Reserved;
-    ULONGLONG InterruptTime;
-    OWNER_REPORT Firmware;
-} OWNER_EVENT;
-
-typedef struct {
-    WDFTIMER Timer;
-    WDFWAITLOCK Lock;
-    WDFKEY Log;
-    BOOLEAN Online;
-    BOOLEAN Polling;
-} OWNER_CONTEXT;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(OWNER_CONTEXT, OwnerContext)
+#include "op8charge.h"
 
 static NTSTATUS Evaluate(WDFDEVICE Device, ULONG Operation, OWNER_REPORT *Report)
 {
     ACPI_EVAL_INPUT_BUFFER_SIMPLE_INTEGER_V1 input = {0};
+
     union {
         ULONG Alignment;
-        UCHAR Bytes[FIELD_OFFSET(ACPI_EVAL_OUTPUT_BUFFER_V1, Argument) +
-                    FIELD_OFFSET(ACPI_METHOD_ARGUMENT_V1, Data) + sizeof(OWNER_REPORT)];
+        UCHAR Bytes[FIELD_OFFSET(ACPI_EVAL_OUTPUT_BUFFER_V1, Argument) + FIELD_OFFSET(ACPI_METHOD_ARGUMENT_V1, Data) +
+                    sizeof(OWNER_REPORT)];
     } output = {0};
+
     WDF_MEMORY_DESCRIPTOR inMemory, outMemory;
     WDF_REQUEST_SEND_OPTIONS options;
     ULONG_PTR returned = 0;
@@ -51,21 +26,26 @@ static NTSTATUS Evaluate(WDFDEVICE Device, ULONG Operation, OWNER_REPORT *Report
     input.IntegerArgument = Operation;
     WDF_MEMORY_DESCRIPTOR_INIT_BUFFER(&inMemory, &input, sizeof(input));
     WDF_MEMORY_DESCRIPTOR_INIT_BUFFER(&outMemory, output.Bytes, sizeof(output.Bytes));
-    WDF_REQUEST_SEND_OPTIONS_INIT(&options, WDF_REQUEST_SEND_OPTION_TIMEOUT |
-                                            WDF_REQUEST_SEND_OPTION_IGNORE_TARGET_STATE);
+    WDF_REQUEST_SEND_OPTIONS_INIT(&options,
+                                  WDF_REQUEST_SEND_OPTION_TIMEOUT | WDF_REQUEST_SEND_OPTION_IGNORE_TARGET_STATE);
     WDF_REQUEST_SEND_OPTIONS_SET_TIMEOUT(&options, WDF_REL_TIMEOUT_IN_SEC(2));
-    NTSTATUS status = WdfIoTargetSendIoctlSynchronously(WdfDeviceGetIoTarget(Device), NULL,
-        IOCTL_ACPI_EVAL_METHOD, &inMemory, &outMemory, &options, &returned);
-    if (!NT_SUCCESS(status)) return status;
+    NTSTATUS status = WdfIoTargetSendIoctlSynchronously(WdfDeviceGetIoTarget(Device), NULL, IOCTL_ACPI_EVAL_METHOD,
+                                                        &inMemory, &outMemory, &options, &returned);
+    if (!NT_SUCCESS(status))
+        return status;
     PACPI_EVAL_OUTPUT_BUFFER_V1 result = (PACPI_EVAL_OUTPUT_BUFFER_V1)output.Bytes;
     if (returned != sizeof(output.Bytes) || result->Signature != ACPI_EVAL_OUTPUT_BUFFER_SIGNATURE_V1 ||
         result->Length != returned || result->Count != 1 || result->Argument[0].Type != ACPI_METHOD_ARGUMENT_BUFFER ||
-        result->Argument[0].DataLength != sizeof(*Report)) return STATUS_DATA_ERROR;
+        result->Argument[0].DataLength != sizeof(*Report))
+        return STATUS_DATA_ERROR;
 
-    RtlCopyMemory(Report, output.Bytes + FIELD_OFFSET(ACPI_EVAL_OUTPUT_BUFFER_V1, Argument) +
-                          FIELD_OFFSET(ACPI_METHOD_ARGUMENT_V1, Data), sizeof(*Report));
+    RtlCopyMemory(Report,
+                  output.Bytes + FIELD_OFFSET(ACPI_EVAL_OUTPUT_BUFFER_V1, Argument) +
+                      FIELD_OFFSET(ACPI_METHOD_ARGUMENT_V1, Data),
+                  sizeof(*Report));
     if (Report->Signature != 0x5043384Fu || Report->Version != 1 || Report->Size != sizeof(*Report) ||
-        Report->Operation != Operation) return STATUS_REVISION_MISMATCH;
+        Report->Operation != Operation)
+        return STATUS_REVISION_MISMATCH;
     if (Report->OperationError || Report->Online != (ULONG)(Operation != OwnerExit))
         return STATUS_DEVICE_HARDWARE_ERROR;
     return STATUS_SUCCESS;
@@ -83,6 +63,7 @@ static NTSTATUS Record(WDFDEVICE Device, ULONG Operation, WDF_POWER_DEVICE_STATE
 }
 
 static EVT_WDF_TIMER ChargeTick;
+
 static VOID ChargeTick(WDFTIMER Timer)
 {
     WDFDEVICE device = (WDFDEVICE)WdfTimerGetParentObject(Timer);
@@ -105,6 +86,7 @@ static VOID ChargeTick(WDFTIMER Timer)
 }
 
 static EVT_WDF_DEVICE_D0_ENTRY ChargeEnter;
+
 static NTSTATUS ChargeEnter(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previous)
 {
     OWNER_CONTEXT *ctx = OwnerContext(Device);
@@ -126,6 +108,7 @@ static NTSTATUS ChargeEnter(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Previous)
 }
 
 static EVT_WDF_DEVICE_D0_EXIT ChargeExit;
+
 static NTSTATUS ChargeExit(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
 {
     OWNER_CONTEXT *ctx = OwnerContext(Device);
@@ -143,6 +126,7 @@ static NTSTATUS ChargeExit(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
 }
 
 static EVT_WDF_DRIVER_DEVICE_ADD ChargeAdd;
+
 static NTSTATUS ChargeAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
 {
     UNREFERENCED_PARAMETER(Driver);
@@ -157,21 +141,24 @@ static NTSTATUS ChargeAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
     attr.SynchronizationScope = WdfSynchronizationScopeNone;
     WDFDEVICE device;
     NTSTATUS status = WdfDeviceCreate(&Init, &attr, &device);
-    if (!NT_SUCCESS(status)) return status;
+    if (!NT_SUCCESS(status))
+        return status;
     OWNER_CONTEXT *ctx = OwnerContext(device);
     WDF_OBJECT_ATTRIBUTES_INIT(&attr);
     attr.ParentObject = device;
     status = WdfWaitLockCreate(&attr, &ctx->Lock);
-    if (!NT_SUCCESS(status)) return status;
+    if (!NT_SUCCESS(status))
+        return status;
     WDFKEY hardware;
-    status = WdfDeviceOpenRegistryKey(device, PLUGPLAY_REGKEY_DEVICE, KEY_CREATE_SUB_KEY,
-                                      WDF_NO_OBJECT_ATTRIBUTES, &hardware);
-    if (!NT_SUCCESS(status)) return status;
+    status = WdfDeviceOpenRegistryKey(device, PLUGPLAY_REGKEY_DEVICE, KEY_CREATE_SUB_KEY, WDF_NO_OBJECT_ATTRIBUTES,
+                                      &hardware);
+    if (!NT_SUCCESS(status))
+        return status;
     DECLARE_CONST_UNICODE_STRING(keyName, L"ChargeRuntime");
-    status = WdfRegistryCreateKey(hardware, &keyName, KEY_SET_VALUE, REG_OPTION_VOLATILE,
-                                  NULL, &attr, &ctx->Log);
+    status = WdfRegistryCreateKey(hardware, &keyName, KEY_SET_VALUE, REG_OPTION_VOLATILE, NULL, &attr, &ctx->Log);
     WdfRegistryClose(hardware);
-    if (!NT_SUCCESS(status)) return status;
+    if (!NT_SUCCESS(status))
+        return status;
 
     WDF_TIMER_CONFIG timer;
     WDF_TIMER_CONFIG_INIT(&timer, ChargeTick);
@@ -181,6 +168,7 @@ static NTSTATUS ChargeAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
 }
 
 DRIVER_INITIALIZE DriverEntry;
+
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 {
     WDF_DRIVER_CONFIG config;

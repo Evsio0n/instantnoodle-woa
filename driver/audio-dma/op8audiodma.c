@@ -3,22 +3,10 @@
 // No hardware registers, DMA mappings or command queues are owned here.
 #include <ntddk.h>
 #include <wdf.h>
+#include "op8audiodma.h"
 
 static const GUID AudioRequesterInterface = {
-    0xc46acff2, 0x484e, 0x4b5c, {0xb9,0x0e,0x41,0x1d,0x7f,0xf8,0x13,0x05}
-};
-
-typedef struct {
-    volatile LONG Online;
-    volatile LONG Removed;
-    volatile LONG Open;
-} REQUESTER;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(REQUESTER, GetRequester)
-
-typedef struct {
-    BOOLEAN HoldsLease;
-} REQUESTER_FILE;
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(REQUESTER_FILE, GetRequesterFile)
+    0xc46acff2, 0x484e, 0x4b5c, {0xb9, 0x0e, 0x41, 0x1d, 0x7f, 0xf8, 0x13, 0x05}};
 
 DRIVER_INITIALIZE DriverEntry;
 EVT_WDF_DRIVER_DEVICE_ADD AddDevice;
@@ -38,17 +26,20 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT Driver, PUNICODE_STRING Registry)
 NTSTATUS AddDevice(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
 {
     UNREFERENCED_PARAMETER(Driver);
-    WCHAR enumerator[8] = { 0 };
+    WCHAR enumerator[8] = {0};
     ULONG size = 0;
-    NTSTATUS status = WdfFdoInitQueryProperty(Init, DevicePropertyEnumeratorName,
-                            sizeof(enumerator), enumerator, &size);
-    if (!NT_SUCCESS(status)) return status;
+    NTSTATUS status =
+        WdfFdoInitQueryProperty(Init, DevicePropertyEnumeratorName, sizeof(enumerator), enumerator, &size);
+    if (!NT_SUCCESS(status))
+        return status;
     if (size < sizeof(WCHAR) || size > sizeof(enumerator) || size % sizeof(WCHAR) ||
-        enumerator[size / sizeof(WCHAR) - 1] != 0) return STATUS_DEVICE_CONFIGURATION_ERROR;
+        enumerator[size / sizeof(WCHAR) - 1] != 0)
+        return STATUS_DEVICE_CONFIGURATION_ERROR;
     UNICODE_STRING actual;
     DECLARE_CONST_UNICODE_STRING(acpi, L"ACPI");
     RtlInitUnicodeString(&actual, enumerator);
-    if (!RtlEqualUnicodeString(&actual, &acpi, TRUE)) return STATUS_NOT_SUPPORTED;
+    if (!RtlEqualUnicodeString(&actual, &acpi, TRUE))
+        return STATUS_NOT_SUPPORTED;
 
     WDF_PNPPOWER_EVENT_CALLBACKS power;
     WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&power);
@@ -72,7 +63,8 @@ NTSTATUS AddDevice(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attributes, REQUESTER);
     WDFDEVICE device;
     status = WdfDeviceCreate(&Init, &attributes, &device);
-    if (!NT_SUCCESS(status)) return status;
+    if (!NT_SUCCESS(status))
+        return status;
     WDF_DEVICE_PNP_CAPABILITIES capabilities;
     WDF_DEVICE_PNP_CAPABILITIES_INIT(&capabilities);
     capabilities.Removable = WdfFalse;
@@ -95,10 +87,7 @@ NTSTATUS LeaveD0(WDFDEVICE Device, WDF_POWER_DEVICE_STATE Target)
     return STATUS_SUCCESS;
 }
 
-VOID SurpriseRemoval(WDFDEVICE Device)
-{
-    InterlockedExchange(&GetRequester(Device)->Removed, 1);
-}
+VOID SurpriseRemoval(WDFDEVICE Device) { InterlockedExchange(&GetRequester(Device)->Removed, 1); }
 
 VOID OpenRequester(WDFDEVICE Device, WDFREQUEST Request, WDFFILEOBJECT File)
 {

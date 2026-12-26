@@ -13,7 +13,7 @@ VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d);
 
 /* Called under PilLock at PASSIVE_LEVEL on load, successful auth and successful shutdown. */
 VOID VenusEl2Window(const UCHAR *img, ULONG bytes, ULONG64 base);
-VOID VenusEl2Start(VOID);
+NTSTATUS VenusEl2Start(VOID);
 VOID VenusEl2Halt(VOID);
 
 #endif /* OP8PIL_VENUS_EL2_H */

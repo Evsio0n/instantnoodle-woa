@@ -6,6 +6,12 @@
  * one. Both records are diagnostic.
  */
 #include "op8pep.h"
+#include "PEP_Feature.h"
+#include "Acpi_DeviceData.h"
+#include "PEP_Main.h"
+#include "PEP_Owner.h"
+#include "PEP_ResourceInterface.h"
+#include "PEP_Thermal.h"
 
 static KSPIN_LOCK g_ThermalLock;
 static Op8Thermal g_Thermal;

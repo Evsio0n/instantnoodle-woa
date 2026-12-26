@@ -15,53 +15,9 @@
 #include <wdf.h>
 #include <acpiioct.h>
 #include "Op8QcdxPrivate.h"
-
-#define QCDX_TAG 'xQ8O'
+#include "PEP_QcdxPrivate_internal.h"
 
 static const GUID Op8AcdGuid = { 0xff4f9890, 0x6da8, 0x4beb, { 0xa5, 0x15, 0xfc, 0xa7, 0x45, 0x28, 0x6f, 0x3d } };
-
-typedef NTSTATUS (*OP8_ENABLE_GFX_ACD)(UCHAR Enable);
-typedef struct {
-    INTERFACE Header;
-    OP8_ENABLE_GFX_ACD EnableGfxAcd;
-} OP8_ACD_INTERFACE;
-
-C_ASSERT(sizeof(OP8_ACD_INTERFACE) == 40 && FIELD_OFFSET(OP8_ACD_INTERFACE, EnableGfxAcd) == 32);
-
-typedef struct {
-    ULONG Type; /* 1 */
-    UCHAR Restricted;
-    UCHAR Reserved[3];
-} OP8_LTVR_RECORD;
-
-C_ASSERT(sizeof(OP8_LTVR_RECORD) == 8);
-
-/* msm_qmp.c struct mbox_desc, byte offsets. */
-enum {
-    D_MAGIC = 0x00,
-    D_VERSION = 0x04,
-    U_LINK = 0x0C,
-    U_LINK_ACK = 0x10,
-    U_CH = 0x14,
-    U_CH_ACK = 0x18,
-    U_SIZE = 0x1C,
-    U_OFF = 0x20,
-    M_LINK = 0x24,
-    M_LINK_ACK = 0x28,
-    M_CH = 0x2C,
-    M_CH_ACK = 0x30,
-    M_SIZE = 0x34,
-    M_OFF = 0x38,
-    D_END = 0x40
-};
-#define QMP_MAGIC   0x4d41494cu /* "MAIL" */
-#define QMP_UP      0x0000FFFFu
-#define QMP_DOWN    0xFFFF0000u
-#define QMP_OPEN_MS 5000 /* msm_qmp QMP_TOUT_MS */
-#define QMP_TX_MS   1000 /* msm_qmp QMP_TX_TOUT_MS */
-#define QMP_BELL    1u
-
-enum { QmpClosed, QmpNegotiating, QmpLinked, QmpConnecting, QmpConnected, QmpFailed };
 
 static struct {
     FAST_MUTEX lock;
@@ -77,46 +33,46 @@ static struct {
     OP8_QCDX_STATUS st;
 } g;
 
-static ULONG Rd(ULONG off)
+static ULONG ReadMsgRam(ULONG off)
 {
     return READ_REGISTER_ULONG((volatile ULONG *)(g.msg + off));
 }
 
-static VOID Wr(ULONG off, ULONG v)
+static VOID WriteMsgRam(ULONG off, ULONG v)
 {
     WRITE_REGISTER_ULONG((volatile ULONG *)(g.msg + off), v);
 }
 
-static VOID Kick(VOID)
+static VOID RingBell(VOID)
 {
     KeMemoryBarrier();
     WRITE_REGISTER_ULONG((volatile ULONG *)g.bell, QMP_BELL);
 }
 
-static VOID Pause(VOID)
+static VOID SleepOneMs(VOID)
 {
     LARGE_INTEGER t;
     t.QuadPart = -10000;
     KeDelayExecutionThread(KernelMode, FALSE, &t);
 }
 
-static VOID Snap(VOID)
+static VOID SnapshotState(VOID)
 {
     g.st.qmpState = g.state;
     if (!g.msg)
         return;
-    g.st.ucoreLink = Rd(U_LINK);
-    g.st.ucoreCh = Rd(U_CH);
-    g.st.ucoreChAck = Rd(U_CH_ACK);
-    g.st.mcoreLink = Rd(M_LINK);
-    g.st.mcoreLinkAck = Rd(M_LINK_ACK);
-    g.st.mcoreCh = Rd(M_CH);
-    g.st.mcoreChAck = Rd(M_CH_ACK);
+    g.st.ucoreLink = ReadMsgRam(U_LINK);
+    g.st.ucoreCh = ReadMsgRam(U_CH);
+    g.st.ucoreChAck = ReadMsgRam(U_CH_ACK);
+    g.st.mcoreLink = ReadMsgRam(M_LINK);
+    g.st.mcoreLinkAck = ReadMsgRam(M_LINK_ACK);
+    g.st.mcoreCh = ReadMsgRam(M_CH);
+    g.st.mcoreChAck = ReadMsgRam(M_CH_ACK);
     g.st.txOffset = g.txOff;
     g.st.txSize = g.txSize;
 }
 
-static VOID Save(VOID)
+static VOID SaveStatus(VOID)
 {
     WDFKEY key;
     OP8_QCDX_STATUS copy;
@@ -141,29 +97,29 @@ static BOOLEAN BoxOk(ULONG off, ULONG size)
  * Nothing in op8pep consumes AOP messages; drop them so AOP is not blocked. */
 static BOOLEAN ServiceRemote(VOID)
 {
-    ULONG uch = Rd(U_CH);
-    if (uch != Rd(U_CH_ACK)) {
-        Wr(U_CH_ACK, uch);
-        Kick();
+    ULONG uch = ReadMsgRam(U_CH);
+    if (uch != ReadMsgRam(U_CH_ACK)) {
+        WriteMsgRam(U_CH_ACK, uch);
+        RingBell();
     }
     if (uch != QMP_UP)
         return FALSE;
-    if (g.rxSize && Rd(g.rxOff)) {
-        Wr(g.rxOff, 0);
+    if (g.rxSize && ReadMsgRam(g.rxOff)) {
+        WriteMsgRam(g.rxOff, 0);
         g.st.rxDropped++;
-        Kick();
+        RingBell();
     }
     return TRUE;
 }
 
 static NTSTATUS QmpOpen(VOID)
 {
-    if (Rd(D_MAGIC) != QMP_MAGIC || Rd(D_VERSION) != 1)
+    if (ReadMsgRam(D_MAGIC) != QMP_MAGIC || ReadMsgRam(D_VERSION) != 1)
         return STATUS_DEVICE_CONFIGURATION_ERROR;
-    g.txOff = Rd(M_OFF);
-    g.txSize = Rd(M_SIZE);
-    g.rxOff = Rd(U_OFF);
-    g.rxSize = Rd(U_SIZE);
+    g.txOff = ReadMsgRam(M_OFF);
+    g.txSize = ReadMsgRam(M_SIZE);
+    g.rxOff = ReadMsgRam(U_OFF);
+    g.rxSize = ReadMsgRam(U_SIZE);
     if (!BoxOk(g.txOff, g.txSize))
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     if (!BoxOk(g.rxOff, g.rxSize))
@@ -171,11 +127,11 @@ static NTSTATUS QmpOpen(VOID)
 
     /* Already open this boot (UEFI): adopt without renegotiating, once the
      * previous owner's message has been taken. */
-    if (Rd(M_LINK) == QMP_UP && Rd(M_LINK_ACK) == QMP_UP && Rd(M_CH) == QMP_UP && Rd(M_CH_ACK) == QMP_UP &&
-        Rd(U_CH) == QMP_UP && Rd(U_CH_ACK) == QMP_UP) {
-        for (ULONG i = 0; i < QMP_TX_MS && Rd(g.txOff); i++)
-            Pause();
-        if (Rd(g.txOff))
+    if (ReadMsgRam(M_LINK) == QMP_UP && ReadMsgRam(M_LINK_ACK) == QMP_UP && ReadMsgRam(M_CH) == QMP_UP &&
+        ReadMsgRam(M_CH_ACK) == QMP_UP && ReadMsgRam(U_CH) == QMP_UP && ReadMsgRam(U_CH_ACK) == QMP_UP) {
+        for (ULONG i = 0; i < QMP_TX_MS && ReadMsgRam(g.txOff); i++)
+            SleepOneMs();
+        if (ReadMsgRam(g.txOff))
             return STATUS_DEVICE_BUSY;
         g.state = QmpConnected;
         g.st.flags |= Op8QcdxAdopted;
@@ -183,38 +139,39 @@ static NTSTATUS QmpOpen(VOID)
     }
 
     /* msm_qmp LINK_DISCONNECTED: ack the remote link, publish ours. */
-    Wr(U_LINK_ACK, Rd(U_LINK));
-    Wr(M_LINK, QMP_UP);
-    Wr(M_LINK_ACK, QMP_DOWN);
-    Wr(M_CH, QMP_DOWN);
-    Wr(M_CH_ACK, QMP_DOWN);
-    Wr(M_SIZE, g.txSize);
-    Wr(M_OFF, g.txOff);
+    WriteMsgRam(U_LINK_ACK, ReadMsgRam(U_LINK));
+    WriteMsgRam(M_LINK, QMP_UP);
+    WriteMsgRam(M_LINK_ACK, QMP_DOWN);
+    WriteMsgRam(M_CH, QMP_DOWN);
+    WriteMsgRam(M_CH_ACK, QMP_DOWN);
+    WriteMsgRam(M_SIZE, g.txSize);
+    WriteMsgRam(M_OFF, g.txOff);
     g.state = QmpNegotiating;
-    Kick();
+    RingBell();
     ULONG i;
     for (i = 0; i < QMP_OPEN_MS; i++) {
-        if (Rd(M_LINK_ACK) == QMP_UP && Rd(M_LINK) == QMP_UP)
+        if (ReadMsgRam(M_LINK_ACK) == QMP_UP && ReadMsgRam(M_LINK) == QMP_UP)
             break;
-        Pause();
+        SleepOneMs();
     }
     if (i == QMP_OPEN_MS)
         return STATUS_IO_TIMEOUT;
     g.state = QmpLinked;
 
     /* qmp_startup: open our channel, ack the remote channel. */
-    Wr(M_CH, QMP_UP);
+    WriteMsgRam(M_CH, QMP_UP);
     g.state = QmpConnecting;
-    Kick();
+    RingBell();
     for (i = 0; i < QMP_OPEN_MS; i++) {
-        ULONG uch = Rd(U_CH);
-        if (uch != Rd(U_CH_ACK)) {
-            Wr(U_CH_ACK, uch);
-            Kick();
+        ULONG uch = ReadMsgRam(U_CH);
+        if (uch != ReadMsgRam(U_CH_ACK)) {
+            WriteMsgRam(U_CH_ACK, uch);
+            RingBell();
         }
-        if (Rd(M_CH_ACK) == QMP_UP && Rd(M_CH) == QMP_UP && uch == QMP_UP && Rd(U_CH_ACK) == QMP_UP)
+        if (ReadMsgRam(M_CH_ACK) == QMP_UP && ReadMsgRam(M_CH) == QMP_UP && uch == QMP_UP &&
+            ReadMsgRam(U_CH_ACK) == QMP_UP)
             break;
-        Pause();
+        SleepOneMs();
     }
     if (i == QMP_OPEN_MS)
         return STATUS_IO_TIMEOUT;
@@ -232,29 +189,29 @@ static NTSTATUS QmpSend(const char *text)
     if (size > sizeof(words) || size + 4 > g.txSize)
         return STATUS_INVALID_BUFFER_SIZE;
     RtlCopyMemory(words, text, len);
-    for (i = 0; i < QMP_TX_MS && Rd(g.txOff); i++) {
+    for (i = 0; i < QMP_TX_MS && ReadMsgRam(g.txOff); i++) {
         if (!ServiceRemote())
             return STATUS_CONNECTION_DISCONNECTED;
-        Pause();
+        SleepOneMs();
     }
-    if (Rd(g.txOff))
+    if (ReadMsgRam(g.txOff))
         return STATUS_DEVICE_BUSY;
     /* Message RAM takes 32-bit accesses only. Data first, then length. */
     for (i = 0; i < size / 4; i++)
-        Wr(g.txOff + 4 + 4 * i, words[i]);
-    Wr(g.txOff, size);
-    (void)Rd(g.txOff);
-    Kick();
+        WriteMsgRam(g.txOff + 4 + 4 * i, words[i]);
+    WriteMsgRam(g.txOff, size);
+    (void)ReadMsgRam(g.txOff);
+    RingBell();
     for (i = 0; i < QMP_TX_MS; i++) {
         if (!ServiceRemote()) {
-            Wr(g.txOff, 0);
+            WriteMsgRam(g.txOff, 0);
             return STATUS_CONNECTION_DISCONNECTED;
         }
-        if (!Rd(g.txOff))
+        if (!ReadMsgRam(g.txOff))
             return STATUS_SUCCESS;
-        Pause();
+        SleepOneMs();
     }
-    Wr(g.txOff, 0); /* msm_qmp qmp_notify_timeout */
+    WriteMsgRam(g.txOff, 0); /* msm_qmp qmp_notify_timeout */
     return STATUS_IO_TIMEOUT;
 }
 
@@ -292,20 +249,10 @@ static NTSTATUS Op8EnableGfxAcd(UCHAR enable)
             g.state = QmpLinked;
     }
     g.st.acdStatus = st;
-    Snap();
+    SnapshotState();
     ExReleaseFastMutex(&g.lock);
-    Save();
+    SaveStatus();
     return st;
-}
-
-static VOID AcdRef(PVOID c)
-{
-    UNREFERENCED_PARAMETER(c);
-}
-
-static VOID AcdDeref(PVOID c)
-{
-    UNREFERENCED_PARAMETER(c);
 }
 
 /* PEP0.INTR returns {2, n1, n2, n3} and then n1 + n2 + n3 entries of four integers. The message RAM is the second n2
@@ -405,7 +352,7 @@ static VOID LtvrIoctl(WDFQUEUE q, WDFREQUEST r, size_t outLen, size_t inLen, ULO
         InterlockedIncrement((volatile LONG *)&g.st.ltvrRejected);
     g.st.ltvrLast = st;
     WdfRequestCompleteWithInformation(r, st, info);
-    Save();
+    SaveStatus();
 }
 
 NTSTATUS Op8QcdxNameDevice(PWDFDEVICE_INIT Init)
@@ -461,11 +408,11 @@ NTSTATUS Op8QcdxAdd(WDFDEVICE device)
         g.bell = MmMapIoSpaceEx(p, sizeof(ULONG), PAGE_READWRITE | PAGE_NOCACHE);
         if (g.msg && g.bell) {
             g.st.flags |= Op8QcdxMapped;
-            g.st.magic = Rd(D_MAGIC);
-            g.st.qmpVersion = Rd(D_VERSION);
+            g.st.magic = ReadMsgRam(D_MAGIC);
+            g.st.qmpVersion = ReadMsgRam(D_VERSION);
             if (g.st.magic == QMP_MAGIC && g.st.qmpVersion == 1)
                 g.st.flags |= Op8QcdxMagicOk;
-            Snap();
+            SnapshotState();
         } else {
             st = STATUS_INSUFFICIENT_RESOURCES;
         }
@@ -475,8 +422,8 @@ NTSTATUS Op8QcdxAdd(WDFDEVICE device)
         RtlZeroMemory(&g.acd, sizeof(g.acd));
         g.acd.Header.Size = sizeof(g.acd);
         g.acd.Header.Version = 1;
-        g.acd.Header.InterfaceReference = AcdRef;
-        g.acd.Header.InterfaceDereference = AcdDeref;
+        g.acd.Header.InterfaceReference = WdfDeviceInterfaceReferenceNoOp;
+        g.acd.Header.InterfaceDereference = WdfDeviceInterfaceDereferenceNoOp;
         g.acd.EnableGfxAcd = Op8EnableGfxAcd;
         WDF_QUERY_INTERFACE_CONFIG_INIT(&qi, (PINTERFACE)&g.acd, &Op8AcdGuid, NULL);
         st = WdfDeviceAddQueryInterface(device, &qi);
@@ -497,7 +444,7 @@ NTSTATUS Op8QcdxAdd(WDFDEVICE device)
             g.bell = NULL;
         }
     }
-    Save();
+    SaveStatus();
     return st;
 }
 

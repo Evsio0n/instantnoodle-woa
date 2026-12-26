@@ -167,6 +167,9 @@ Op8El2EbsLast (
  #if QHEE_EL2_VENUS_FW
   QheeEl2VenusRoute ();                     // video firmware stream on its translating bank (VenusRoute.inc)
  #endif
+ #if QHEE_EL2_HOST_STREAMS
+  QheeEl2HostRoutes ();                     // USB-C controller and PCIe2 (modem), after every other route (HostRoutes.inc)
+ #endif
   QheeEl2UsbProbe (1);                      // el2k11: no-op unless QHEE_EL2_USB_PROBE; USB state after the EBS handlers
   QheeEl2DbgUart ();                        // el2k9: no-op unless QHEE_EL2_DBG_UART; after the watchdog is armed
   QheeEl2PsciProbe ();                      // el2k10: no-op unless QHEE_EL2_PSCI_PROBE; after the watchdog is armed

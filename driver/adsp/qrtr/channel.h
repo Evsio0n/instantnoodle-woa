@@ -1,24 +1,35 @@
 /* SPDX-License-Identifier: APSL-2.0
- * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md and LICENSE-APSL-2.0.txt. */
+ * Windows IN2010 port, derived from instantnoodle-xnu (hk_adsp.c). Modified 2026-12-02 to 2026-12-18; see NOTICE.md
+ * and LICENSE-APSL-2.0.txt. */
 /* Directional GLINK channel and intent state for IPCRTR. */
 #pragma once
 
 #include "../../qrtr/client.h"
 
-#define AQ_RX_COUNT 6u
-#define AQ_MAX_FRAME 8192u
+#define AQ_RX_COUNT   6u
+#define AQ_MAX_FRAME  8192u
 #define AQ_PEER_COUNT 32u
-#define AQ_OUT_COUNT 16u
+#define AQ_OUT_COUNT  16u
 
 typedef bool (*aq_emit_fn)(void *, uint16_t, uint16_t, uint32_t, const void *, unsigned);
+
 enum aq_rx_phase { AQ_UNUSED, AQ_OFFER, AQ_FREE, AQ_FILLING, AQ_COMPLETE, AQ_DONE };
+
 struct aq_rx {
     enum aq_rx_phase phase;
     unsigned fill, left;
     uint8_t data[AQ_MAX_FRAME];
 };
-struct aq_peer { uint32_t id, size; bool available, present; };
-struct aq_packet { uint32_t type, from_port, to_node, to_port, arg0, arg1; };
+
+struct aq_peer {
+    uint32_t id, size;
+    bool available, present;
+};
+
+struct aq_packet {
+    uint32_t type, from_port, to_node, to_port, arg0, arg1;
+};
+
 struct aq_channel {
     aq_emit_fn emit;
     void *owner;
@@ -35,7 +46,7 @@ struct aq_channel {
     unsigned head, count;
 };
 
-void aq_init(struct aq_channel *q,aq_emit_fn emit,void *owner);
+void aq_init(struct aq_channel *q, aq_emit_fn emit, void *owner);
 void aq_close(struct aq_channel *q);
-void aq_tick(struct aq_channel *q,bool negotiated,bool reuse,uint32_t now);
-bool aq_frame(struct aq_channel *q,const uint8_t *b,unsigned n,uint32_t now);
+void aq_tick(struct aq_channel *q, bool negotiated, bool reuse, uint32_t now);
+bool aq_frame(struct aq_channel *q, const uint8_t *b, unsigned n, uint32_t now);

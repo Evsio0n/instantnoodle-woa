@@ -16,7 +16,9 @@ The build produces an unsigned ARM64 WDM driver. The board package must supply a
 
 [op8audio.cpp](op8audio.cpp) and [op8adsp](../adsp/) share [op8audio_shared.h](op8audio_shared.h) and `\Callback\Op8Audio`. The adapter opens the callback during device startup and can retry on RUN. One shared block per direction carries the WaveRT buffer and byte position. The backend handles the DSP, amplifiers and microphone.
 
-RUN publishes a mapped buffer and requests playback or capture. A successful state change only confirms the local transition. It does not confirm that a backend is listening. STOP clears the run request, notifies the backend and then waits up to 100 times for 10 ms while `Streaming` remains set. Buffer release can proceed even after a timeout, so a stalled backend could still access a released ring.
+RUN publishes a mapped buffer and requests playback or capture. A successful state change only confirms the local transition. The backend sets `Streaming` in the RUN callback to claim the ring before the worker starts. If amplifier start fails, the DSP continues advancing the render position and the backend reports shared `Error=5` and `RingErr=5`.
+
+STOP clears the run request, notifies the backend and then waits up to 100 times for 10 ms while `Streaming` remains set. A state change that times out returns `STATUS_IO_TIMEOUT`. If the buffer is freed or the stream destroyed before acknowledgement, the endpoint retains the mapping, MDL and port reference. A new stream or buffer in that direction returns `STATUS_DEVICE_BUSY` while the backend still owns the ring. After `Streaming` clears, the next stop, allocation or stream open can reclaim the retained buffer. With no further requests, that buffer can remain allocated.
 
 There are no driver-specific settings. The service key records initialization status, requested format, buffer sizes, state changes and `StopStreaming` or `CapStopStreaming` after the wait.
 

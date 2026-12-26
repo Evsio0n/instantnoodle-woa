@@ -18,7 +18,7 @@ op8pil 为一加 8 IN2010 提供 PIL（Peripheral Image Loader）设备接口，
 [`op8pil.c`](op8pil.c) 从单个 ELF 文件读取头部、哈希段和程序段。LOAD 向 TrustZone 提交元数据，设置预留区域并复制程序段。AUTH 在同一文件句柄上请求 PAS 验证。
 
 - GPU 断电时，UNLOAD 保留已验证的 zap shader，后续可以复用。
-- Venus 由加载它的句柄独占。验证后须先发送 UNLOAD，再关闭句柄。直接关闭不会释放 PAS 9 的占用，其他句柄无法接管。
+- Venus 由加载它的句柄独占。正常使用时先发送 UNLOAD，再关闭句柄。若直接关闭，驱动会释放尚未验证的镜像元数据，或对已验证的固件执行与 UNLOAD 相同的关停流程。若 PAS 关停失败，驱动保留占用，防止其他句柄覆盖仍可能运行的固件。
 
 ## EL2 下的视频核心
 
@@ -26,6 +26,6 @@ op8pil 为一加 8 IN2010 提供 PIL（Peripheral Image Loader）设备接口，
 
 PAS 9 验证通过后，驱动检查路由、固件地址窗口和复位状态，启动或加入 APSS 看门狗，再写入窗口和安全流 ID 寄存器并解除复位。PAS 关闭成功后，驱动将自己启动的核心重新置于复位状态。再次启动前，驱动先结束上一次的看门狗线程。
 
-**AUTH 成功只表示 PAS 验证通过。** 即使 EL2 启动条件不满足，AUTH 仍会返回成功。可在 `\SystemRoot\op8pil.log` 中查看 `venus-el2-start` 的复位寄存器读回值和 `venus-el2-fault` 的 SMMU 故障记录。PIL 也向 UEFI 的 OP8H 标记区写入事件。
+在 EL2 下，Venus 的 AUTH 还要求核心从复位状态启动，且读回的复位位已清零。启动失败时，驱动尝试关停 PAS 9，并将启动错误返回给调用方。可在 `\SystemRoot\op8pil.log` 中查看 `pil-txn` 的返回状态、`venus-el2-start` 的复位寄存器读回值和 `venus-el2-fault` 的 SMMU 故障记录。PIL 也向 UEFI 的 OP8H 标记区写入事件。
 
 看门狗的启动日志为 `C:\op8\op8pil-venus.log`，每 5 秒的状态记录写入 `C:\op8\op8pil-wd.log`。线程最多运行 12 分钟，只有启动看门狗的驱动会关闭它。

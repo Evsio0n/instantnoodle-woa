@@ -10,6 +10,9 @@
  * match; it never executes the actions in them.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "Acpi_Object.h"
+#include "Acpi_DeviceData.h"
 
 OP8_STND g_Op8Stnd;
 volatile LONG g_Op8GpuSchema;

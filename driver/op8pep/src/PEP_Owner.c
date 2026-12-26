@@ -11,6 +11,7 @@
  * always gets a consistent picture of all three devices.
  */
 #include "op8pep.h"
+#include "PEP_Owner.h"
 
 OP8_OWNED g_Op8Own[OP8_OWN_DEVICES];
 #define OP8_LIVE 0x80000000u

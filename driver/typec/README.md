@@ -1,8 +1,8 @@
 # 一加 8 的 USB-C 与 DisplayPort
 
-**外屏尚未出图。** 据[硬件记录](../../docs/hardware.md)，EL1 下的 USB-C 转 HDMI 转接器能协商 5 V / 900 mA，使用引脚分配 C 进入 DP Alt Mode，显示驱动也能收到热插拔。通过 AUX 读取 DPCD 仍无回应。
+外屏由 [op8dp](../displayport/README.md) 负责。本目录的 op8dpport 是它向显卡驱动报告热插拔的接口，日用系统一直在用；op8pd 是较早的做法，只能协商和发出热插拔，不能出图，已不再使用，留作参考。**op8pd 与 op8dp 不能同时运行。**
 
-## op8pd.sys（服务 op8pdk）
+## op8pd.sys（服务 op8pdk，已被取代）
 
 [usb-start.ps1](../usb/usb-start.ps1) 在 USB 主机初始化后启动 `op8pdk`。存在 `C:\op8\nodp` 时，脚本跳过这一步。脚本仍写入 `Mode=10`，驱动加载后直接运行这一条路径，不读取 `Mode`、`NoNotify` 或其他配置值。
 
@@ -12,32 +12,37 @@
 
 FSA4480 与 [op8adsp](../adsp/README.md) 控制的扬声器功放共用 SE15。两支驱动没有共用的总线锁，同时访问可能互相干扰。
 
+线程只在映射成功后注册蓝屏时关闭 VCONN 的回调，退出时仅注销已注册的回调。接入检查的两次 `SRC_STATUS` 读取中任一次返回 `0xee` 都会放弃本轮判断。每次 HPD 通知最多尝试三次，失败后间隔 20 ms 重试。通知失败不撤销 DP 配置。
+
 日志追加到 `C:\op8\op8pdk.log`。驱动在 `HKLM\SYSTEM\CurrentControlSet\Services\op8pdk` 下写入以下 DWORD。各值按事件更新，拔出时不会清空转接器标识和配置。
 
 | 值 | 含义 |
 | --- | --- |
-| `Err` | 线程创建成功时写 0，随后记录最近一次协商结果。0 表示成功，80–87 见下表 |
+| `Err` | 线程检查回调注册结果后写入，随后按接入、协商和 HPD 事件更新。0 表示成功，80–90 见下表 |
 | `AdapterVid`、`AdapterPid` | Discover Identity 返回的厂商和产品 ID |
 | `DpConfigured` | DP Configure 获得确认且开关回读通过后记录的配置字 |
 | `DpActive` | 配置和路由成功时写 1，退出活动状态时写 0 |
-| `Hpd` | 最近一次处理的 HPD 电平，不能用来判断 ACPI 通知是否成功 |
+| `Hpd` | 已处理的 HPD 电平。需要 ACPI 通知时，仅在调用成功后更新，不代表外屏已出图 |
 
-| Err | 协商停止的位置 |
+| Err | 含义 |
 | --- | --- |
 | 80 / 81 | 未检测到手机作为供电方的连接 / 未收到 Request |
 | 82 / 83 | 未发现 DP SVID / 没有可用的第一个 DP 模式描述 |
 | 84 / 85 | 无可选引脚分配 / Enter Mode 未获确认 |
 | 86 / 87 | DP Configure 未获确认 / FSA4480 路由失败 |
+| 88 | HPD 通知三次均失败。后续通知成功时清除 |
+| 89 | 蓝屏回调不可用（通道、映射或注册失败），线程继续运行 |
+| 90 | 接入检查读取 `SRC_STATUS` 失败，稍后重新检查 |
 
 ## op8dpport.sys
 
-[op8dpport.inf](op8dpport.inf) 安装 KMDF 根设备 `ROOT\OP8DPPORT`，启动类型为手动（3）。它向 qcdx 提供端口 0 的连接器接口，不操作 PD 硬件。它保留了接收状态和请求重新同步的内核回调，并在设备注册表项中写入 `Op8DpSnapshotV1`。日用的 `op8pdk` 通过 ACPI 发送热插拔，不向这些回调发布状态。
+[op8dpport.inf](op8dpport.inf) 安装 KMDF 根设备 `ROOT\OP8DPPORT`，启动类型为手动（3）。它向 qcdx 提供端口 0 的连接器接口，不操作 PD 硬件。它提供接收状态和请求重新同步的内核回调（[portbus.h](portbus.h)），op8dp 经过它们报告热插拔，并在设备注册表项中写入 `Op8DpSnapshotV1`。
 
 ## 源码
 
 | 文件 | 职责 |
 | --- | --- |
-| [op8pd.c](op8pd.c)、[op8pd.h](op8pd.h) | 入口、卸载、启动时的寄存器记录、日志、服务状态和模块间声明 |
+| [op8pd.c](op8pd.c)、[op8pd.h](op8pd.h) | 入口、卸载、启动时的寄存器记录、日志和服务状态 |
 | [spmi.c](spmi.c)、[pdphy.c](pdphy.c) | SPMI 通道与映射、PD PHY 收发、消息解码 |
 | [keeper.c](keeper.c) | 连接检测、协商、热插拔和退出清理 |
 | [fsa.c](fsa.c)、[acpi.c](acpi.c) | SE15 上的 FSA4480 开关、GPU0 通知 |

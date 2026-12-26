@@ -43,20 +43,15 @@
  *   151 constraint answers with a limit   152-154 last answer per cluster, MHz   155 ms of the last limit change
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "Acpi_Object.h"
+#include "PEP_Main.h"
+#include "PEP_CpuPpm.h"
 
 #include "Op8CpuDemand.h"
 #include "Op8CpuLimit.h"
-#define CPU_DOMAINS 3
-#define CPU_ROWS    32
-enum { CpuOff = 0, CpuObserve = 1 };
-enum { CpuDevNone, CpuDevPrepared, CpuDevRegistered, CpuDevGone };
-
-typedef struct {
-    ULONG Index;
-    volatile LONG State;
-    POHANDLE KernelHandle;
-    volatile LONG Started;
-} OP8_CPU_DEV;
+#include "PEP_CpuPpm_internal.h"
 
 static OP8_CPU_DEV g_CpuDev[8];
 static volatile ULONG *g_CpuEpss[CPU_DOMAINS];

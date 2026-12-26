@@ -15,17 +15,19 @@
 
 [venus_result.h](venus_result.h) 定义版本 7 的记录，含保留字段，共 15,728 字节。关闭跟踪不会清除已有记录。
 
+控制器启动时，`CtrlStatus` 一变成非零就结束等待（同 Linux `venus_boot_core`）。只有位 7 至 1 全为 0 才设置 `F_CTRL_OK` 并进入 HFI 初始化。错误字段非零或 1 秒内仍为 0 时，`OPEN` 返回 `STATUS_DEVICE_NOT_READY`。跟踪记录保留原始状态，`F_CTRL_ERR4` 仅表示错误掩码运算结果为 4。
+
 ## 请求与数据流
 
-- [op8venus_ioctl.h](op8venus_ioctl.h) 定义接口。调用方以读写权限打开设备，保留字段填零。`OPEN` 接受宽 128 至 4096、高 128 至 2304 的图像。VP9 宽高须为偶数，H.264 使用 16 的倍数作为编码尺寸。返回值给出单次输入上限和启动耗时。
+- [op8venus_ioctl.h](op8venus_ioctl.h) 定义接口。调用方以读写权限打开设备，保留字段填零。`OPEN` 接受宽 128 至 4096、高 128 至 2304 的图像。VP9 宽高须为偶数，H.264 与 HEVC 的编码尺寸分别是 16 和 8 的倍数。返回值给出单次输入上限和启动耗时。
 - [op8venus.c](op8venus.c) 串行处理请求。一个文件对象拥有解码器，`DECODE` 等待本次结果。`CLOSE` 或文件清理等候线程退出。
 - [platform.c](platform.c) 检查供电与时钟，通过 qcsmmu 为队列、会话缓冲和输出画面建立映射，通过 op8pil 启停固件。若固件关停失败，驱动保留映射，拒绝再开会话。
-- [session.c](session.c) 按 [bufsize.c](bufsize.c) 计算的大小分配缓冲。H.264 每次提交一个 Annex B 访问单元，按解码顺序输出。VP9 每次一帧，隐藏帧可通过 `ShowSlot` 追加显示请求。返回线性 NV12，按 `OutPitch` 跨行，只复制每行有效字节。
-- [hfi.c](hfi.c) 轮询消息、处理事件与超时。[hfi_pkt.c](hfi_pkt.c) 组装命令，[hfi_queue.c](hfi_queue.c) 管理三个共享环形队列。内部类型和跨文件函数见 [venus.h](venus.h)。
+- [session.c](session.c) 按 [bufsize.c](bufsize.c) 计算的大小分配缓冲。H.264 与 HEVC 每次提交一个 Annex B 访问单元，按解码顺序输出。VP9 每次一帧，隐藏帧可通过 `ShowSlot` 追加显示请求。返回线性 NV12，按 `OutPitch` 跨行，只复制每行有效字节。
+- [hfi.c](hfi.c) 轮询消息、处理事件与超时。[hfi_pkt.c](hfi_pkt.c) 组装命令，[hfi_queue.c](hfi_queue.c) 管理三个共享环形队列。共用类型见 [venus.h](venus.h)，各文件的函数声明见 [op8venus.h](op8venus.h)、[platform.h](platform.h)、[hfi.h](hfi.h) 和 [session.h](session.h)。
 
 ## 在 Apple Silicon Mac 上测试
 
-从仓库根目录运行。需要 clang 和带 libvpx 的 FFmpeg。下例生成 60 个独立封包，测试会另行生成 H.264 输入。
+从仓库根目录运行。需要 clang 和带 libvpx 的 FFmpeg。下例生成 60 个独立封包，测试会另行生成 H.264 与 HEVC 输入。
 
 ```sh
 cd driver/video/op8venus

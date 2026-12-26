@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Layout of Op8ModemDxe and Op8WifiLink: clang-format -i FILE. The folders in .clang-format-ignore keep their own.
+BasedOnStyle: LLVM
+IndentWidth: 2
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 120
+AllowShortFunctionsOnASingleLine: All
+AllowShortEnumsOnASingleLine: true
+AlignConsecutiveMacros: Consecutive
+AlignEscapedNewlines: Left
+BreakStringLiterals: false
+IndentGotoLabels: false
+MaxEmptyLinesToKeep: 1
+ReflowComments: Never
+SeparateDefinitionBlocks: Always
+SortIncludes: Never

@@ -4,10 +4,19 @@
 #include "xnu/hk_registry_read.h"
 
 enum { OX_TXN = 0x4600, OX_N = 4, OX_MAX = 12288, OX_VALS = 6 };
+
 extern const char *const ox_names[OX_N];
-struct ox_event { uint64_t ticks; uint32_t which, id, nv, floats; uint32_t v[OX_VALS]; uint8_t fn[OX_VALS]; };
+
+struct ox_event {
+    uint64_t ticks;
+    uint32_t which, id, nv, floats;
+    uint32_t v[OX_VALS];
+    uint8_t fn[OX_VALS];
+};
+
 struct ox_state {
-    struct sl_uid uid[OX_N]; unsigned have, sent, ack, failed, count, dropped, uids[OX_N];
+    struct sl_uid uid[OX_N];
+    unsigned have, sent, ack, failed, count, dropped, uids[OX_N];
     struct ox_event ev[OX_MAX];
 };
 

@@ -18,15 +18,18 @@ op8slpi 负责冷启动 SLPI，向固件提供传感器 registry 文件，并把
 
 ## 日志和状态
 
-主日志为 `C:\op8\op8slpi.log`。EL2 还写入 `C:\op8\op8slpi-el2.log` 和看门狗日志 `C:\op8\op8slpi-wd.log`。日志保留原有的 `stage NN` 和 `see: late inventory` 格式。开头的 `mode 1` 和计时行的 `after load_state` 是兼容旧日志的标签。
+主日志为 `C:\op8\op8slpi.log`。EL2 还写入 `C:\op8\op8slpi-el2.log` 和看门狗日志 `C:\op8\op8slpi-wd.log`。日志记录前 40 个成功发送的 GLINK 帧，保留原有的 `stage NN` 和 `see: late inventory` 格式。开头的 `mode 1` 和计时行的 `after load_state` 是兼容旧日志的标签。
 
 | 服务键中的值 | 含义 |
 | --- | --- |
 | `Stage`、`Err`、`SlpiState` | 最后记录的阶段、错误码、READY 等待结束时的 DSP 状态。18 表示 PAS 验证通过，19 表示 READY，26 表示收到 attach 回复，30 表示首个光照样本 |
+| `AccelEvents` | 退出采样循环时写入本次运行累计发布的加速度样本数（REG_DWORD）。跨缓冲区重用和 SEE 换代累计，不代表 HID 接收数 |
 | `QheCurrentEl`、`El2Path`、`El2Step`、`El2Fail` | 固件执行级别、路径选择和 EL2 启动进度 |
 | `QrtrConnectStatus`、`QrtrSeeGeneration`、`QrtrSeeReceipt` | QRTR 连接结果、客户端代数和加速度发布记录。回调没有接收方确认机制 |
 | `QrtrRebindRequest`、`QrtrRebindAck`、`QrtrRebindStatus`、`QrtrRebindReceipt` | 运行期间的 SEE 重新绑定请求和处理记录。加载时清零请求号，工作线程每秒检查新请求 |
 | `SteadyIdleUs`、`SteadyEntries` | 空闲等待时间和进入稳态的次数 |
+
+EL2 路径下，若无法创建或打开看门狗同步事件，或 5 秒内未取得事件，驱动跳过看门狗启动和 SLPI 复位释放，仍按原流程等待 READY。若创建或打开 `\Callback\Op8Sensors` 失败，工作线程停在阶段 22，`Err` 记录该次调用的 NTSTATUS，不进入采样循环。阶段 21 的通知已经发出。
 
 部分值仅在到达相应阶段时写入，可能保留上次启动的记录。阶段 30 不能证明所有传感器均已上报。
 

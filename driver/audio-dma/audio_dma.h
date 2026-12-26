@@ -4,9 +4,7 @@
 // Opening it pins the provider's resources until the handle is released.
 #pragma once
 
-static const GUID Op8AudioDmaOwner = {
-    0xc46acff2, 0x484e, 0x4b5c, {0xb9, 0x0e, 0x41, 0x1d, 0x7f, 0xf8, 0x13, 0x05}
-};
+static const GUID Op8AudioDmaOwner = {0xc46acff2, 0x484e, 0x4b5c, {0xb9, 0x0e, 0x41, 0x1d, 0x7f, 0xf8, 0x13, 0x05}};
 #define OP8_AUDIO_DMA_BYTES (8 * PAGE_SIZE)
 
 typedef struct {
@@ -22,11 +20,14 @@ static NTSTATUS AudioDmaOpen(VOID)
 {
     PWSTR list = NULL;
     NTSTATUS st = IoGetDeviceInterfaces(&Op8AudioDmaOwner, NULL, 0, &list);
-    if (!NT_SUCCESS(st)) return st;
+    if (!NT_SUCCESS(st))
+        return st;
     SIZE_T first = 0;
-    while (list && list[first]) first++;
+    while (list && list[first])
+        first++;
     if (!first || list[first + 1]) {
-        if (list) ExFreePool(list);
+        if (list)
+            ExFreePool(list);
         return STATUS_DEVICE_CONFIGURATION_ERROR;
     }
     UNICODE_STRING name;
@@ -34,7 +35,8 @@ static NTSTATUS AudioDmaOpen(VOID)
     RtlInitUnicodeString(&name, list);
     st = IoGetDeviceObjectPointer(&name, FILE_READ_DATA, &DmaFile, &stack);
     ExFreePool(list);
-    if (!NT_SUCCESS(st)) return st;
+    if (!NT_SUCCESS(st))
+        return st;
 
     PDEVICE_OBJECT pdo = IoGetDeviceAttachmentBaseRef(stack);
     DEVICE_DESCRIPTION request = {0};
@@ -62,9 +64,9 @@ static BOOLEAN AudioDmaBuffer(ULONG stream, ULONG bytes, PUCHAR *cpu, ULONG64 *a
         return FALSE;
     OP8_DMA_COMMON *b = &DmaStreams[stream];
     if (!b->cpu) {
-        b->cpu = DmaAdapter->DmaOperations->AllocateCommonBuffer(
-            DmaAdapter, bytes, &b->logical, FALSE);
-        if (!b->cpu) return FALSE;
+        b->cpu = DmaAdapter->DmaOperations->AllocateCommonBuffer(DmaAdapter, bytes, &b->logical, FALSE);
+        if (!b->cpu)
+            return FALSE;
         if (b->logical.QuadPart < 0 || (ULONGLONG)b->logical.QuadPart > MAXULONG - (bytes - 1) ||
             (b->logical.LowPart & (PAGE_SIZE - 1))) {
             DmaAdapter->DmaOperations->FreeCommonBuffer(DmaAdapter, bytes, b->logical, b->cpu, FALSE);
@@ -86,13 +88,15 @@ static VOID AudioDmaClose(VOID)
         for (ULONG i = 0; i < RTL_NUMBER_OF(DmaStreams); i++) {
             OP8_DMA_COMMON *b = &DmaStreams[i];
             if (b->cpu) {
-                DmaAdapter->DmaOperations->FreeCommonBuffer(
-                    DmaAdapter, OP8_AUDIO_DMA_BYTES, b->logical, b->cpu, FALSE);
+                DmaAdapter->DmaOperations->FreeCommonBuffer(DmaAdapter, OP8_AUDIO_DMA_BYTES, b->logical, b->cpu, FALSE);
                 b->cpu = NULL;
             }
         }
         DmaAdapter->DmaOperations->PutDmaAdapter(DmaAdapter);
         DmaAdapter = NULL;
     }
-    if (DmaFile) { ObDereferenceObject(DmaFile); DmaFile = NULL; }
+    if (DmaFile) {
+        ObDereferenceObject(DmaFile);
+        DmaFile = NULL;
+    }
 }

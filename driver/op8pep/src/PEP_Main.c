@@ -4,6 +4,10 @@
  * no ACPI notification handler.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Main.h"
+#include "PEP_DState_Mgmt.h"
+#include "PEP_CpuPpm.h"
 
 PEP_KERNEL_INFORMATION g_Op8Kernel;
 C_ASSERT(sizeof(PEP_INFORMATION) == OP8PEP_INFORMATION_SIZE);

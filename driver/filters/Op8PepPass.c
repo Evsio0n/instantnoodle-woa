@@ -15,6 +15,7 @@ static NTSTATUS Op8AddDevice(WDFDRIVER driver, PWDFDEVICE_INIT init)
 }
 
 DRIVER_INITIALIZE DriverEntry;
+
 NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING path)
 {
     WDF_DRIVER_CONFIG config;

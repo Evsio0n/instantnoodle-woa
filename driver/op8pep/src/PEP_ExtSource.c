@@ -7,35 +7,24 @@
  *
  * qcpep stores the setting and applies it when the clock is enabled through the PEP. Nothing on this board enables a
  * display clock that way, so storing it is all that ever happens. op8pep gives the same answers: success for a known
- * clock with frequency 0 or one its plan covers, 0xC0000001 otherwise. It never writes a clock register. For
- * comparison it also reads what the hardware is set to.
+ * clock with frequency 0 or one its plan covers, 0xC0000001 otherwise. For comparison it also reads what the hardware
+ * is set to. It writes only the DisplayPort link and pixel clocks (PEP_DpClock.c, unless DpClocks is 0) and answers
+ * 0xC0000001 when they could not be set.
  *
  * Clock names, register offsets and frequency plans are those of the SM8250 display clock controller as qcpep lists
  * them. Plan rows that qcpep uses only on some chip versions are marked and not used.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Owner.h"
+#include "PEP_ExtSource.h"
+#include "Op8DpClock.h"
+#include "PEP_ExtSource_internal.h"
 
 static const GUID Op8GuidSelectExtSource = {
     0xc9a3994a, 0xe72c, 0x4e73, { 0x8c, 0x8f, 0x41, 0x22, 0x5d, 0xcd, 0xc1, 0x54 }
 };
-
-#define OP8_EXT_PAGE      0x0AF02000ULL           /* disp_cc RCG page; every domain below lies in it */
-#define OP8_EXT_FAIL      ((NTSTATUS)0xC0000001L) /* qcpep's only failure answer for code 3 */
-#define OP8_EXT_NAME      128
-#define OP8_EXT_IN_MIN    (OP8_EXT_NAME + 6 * sizeof(ULONG))
-#define OP8_EXT_LOG_FIRST 8 /* logged requests per domain before only changes are logged */
-
-#ifndef OP8_EXT_MAP
-#define OP8_EXT_MAP(pa, len)   MmMapIoSpaceEx((pa), (len), PAGE_READONLY | PAGE_NOCACHE)
-#define OP8_EXT_UNMAP(va, len) MmUnmapIoSpace((va), (len))
-#define OP8_EXT_READ(va)       READ_REGISTER_ULONG((volatile ULONG *)(va))
-#endif
-
-typedef struct _OP8_EXT_ROW {
-    ULONG Hz;
-    USHORT Corner;
-    USHORT Gated; /* 1 = qcpep keeps this row only for some chip family/version */
-} OP8_EXT_ROW;
 
 static const OP8_EXT_ROW Op8PlanXo[] = { { 19200000, 0x30, 0 }, { 0, 0, 0 } };
 static const OP8_EXT_ROW Op8PlanAhb[] = {
@@ -69,40 +58,6 @@ static const OP8_EXT_ROW Op8PlanEdpPixel[] = { { 19200000, 0x30, 0 },  { 3375000
 static const OP8_EXT_ROW Op8PlanMdp[] = { { 19200000, 0x30, 0 },  { 171428571, 0x40, 0 },  { 300000000, 0x80, 0 },
                                           { 345000000, 0xC0, 0 }, { 460000000, 0x100, 0 }, { 0, 0, 0 } };
 
-typedef struct _OP8_EXT_DOMAIN {
-    const OP8_EXT_ROW *Plan;
-    USHORT Rcg; /* CMD_RCGR offset in the page; CFG +4, M +8, N +0xC, D +0x10 */
-    UCHAR Mnd;  /* M/N/D width, 0 = no counter */
-    UCHAR Pad;
-} OP8_EXT_DOMAIN;
-
-enum {
-    ExtAhb,
-    ExtByte0,
-    ExtByte1,
-    ExtPclk0,
-    ExtPclk1,
-    ExtEsc0,
-    ExtEsc1,
-    ExtDpLink,
-    ExtDpLink1,
-    ExtDpPixel,
-    ExtDpPixel1,
-    ExtDpPixel2,
-    ExtDpAux,
-    ExtDpAux1,
-    ExtDpCrypto,
-    ExtDpCrypto1,
-    ExtEdpPixel,
-    ExtEdpLink,
-    ExtEdpAux,
-    ExtEdpGtc,
-    ExtMdp,
-    ExtRot,
-    ExtVsync,
-    OP8_EXT_DOMAINS
-};
-
 static const OP8_EXT_DOMAIN Op8ExtDomain[OP8_EXT_DOMAINS] = {
     [ExtAhb] = { Op8PlanAhb, 0x2bc, 0, 0 },
     [ExtByte0] = { Op8PlanByte, 0x110, 0, 0 },
@@ -111,10 +66,10 @@ static const OP8_EXT_DOMAIN Op8ExtDomain[OP8_EXT_DOMAINS] = {
     [ExtPclk1] = { Op8PlanPclk, 0x0b0, 8, 0 },
     [ExtEsc0] = { Op8PlanXo, 0x148, 0, 0 },
     [ExtEsc1] = { Op8PlanXo, 0x160, 0, 0 },
-    [ExtDpLink] = { Op8PlanDpLink, 0x178, 0, 0 },
+    [ExtDpLink] = { Op8PlanDpLink, 0x178, 0, 0, 0, 1 },
     [ExtDpLink1] = { Op8PlanDpLink, 0x20c, 0, 0 },
-    [ExtDpPixel] = { Op8PlanDpPixel, 0x1ac, 16, 0 },
-    [ExtDpPixel1] = { Op8PlanDpPixel, 0x1c4, 16, 0 },
+    [ExtDpPixel] = { Op8PlanDpPixel, 0x1ac, 16, 0, 0x04c, 1 },
+    [ExtDpPixel1] = { Op8PlanDpPixel, 0x1c4, 16, 0, 0x050, 1 },
     [ExtDpPixel2] = { Op8PlanDpPixel, 0x1f4, 16, 0 },
     [ExtDpAux] = { Op8PlanXo, 0x1dc, 0, 0 },
     [ExtDpAux1] = { Op8PlanXo, 0x240, 0, 0 },
@@ -128,11 +83,6 @@ static const OP8_EXT_DOMAIN Op8ExtDomain[OP8_EXT_DOMAINS] = {
     [ExtRot] = { Op8PlanMdp, 0x0e0, 0, 0 },
     [ExtVsync] = { Op8PlanXo, 0x0f8, 0, 0 },
 };
-
-typedef struct _OP8_EXT_CLOCK {
-    const char *Name;
-    UCHAR Domain;
-} OP8_EXT_CLOCK;
 
 static const OP8_EXT_CLOCK Op8ExtClock[] = {
     { "disp_cc_mdss_ahb_clk", ExtAhb },
@@ -176,33 +126,7 @@ static const OP8_EXT_CLOCK Op8ExtClock[] = {
     { "disp_cc_mdss_vsync_clk", ExtVsync },
 };
 
-/* Flags of a domain record. */
-#define OP8_EXT_SNAPSHOT   0x01u /* CMD/CFG were read for the last request */
-#define OP8_EXT_MATCH      0x02u /* the live registers equal what qcpep would program */
-#define OP8_EXT_MND_READ   0x04u /* M/N/D were read (counter domain with a counter mode set) */
-#define OP8_EXT_ROOT_OFF   0x08u /* CMD_RCGR bit 31 */
-#define OP8_EXT_DUAL       0x10u /* register snapshot taken and request asks for the M/N counter (M != 0 && M < N) */
-#define OP8_EXT_NO_COUNTER 0x20u /* ... on a domain without one */
-#define OP8_EXT_GATED      0x40u /* a gated plan row was passed over */
-
-typedef struct _OP8_EXT_RECORD {
-    ULONG Requests, Hz, Source, Divider, M, N, TwoD, Corner, Answer, Clock, Cmd, Cfg, RegM, RegN, RegD, Flags;
-} OP8_EXT_RECORD;
-
-C_ASSERT(sizeof(OP8_EXT_RECORD) == 16 * sizeof(ULONG));
-
-/* Head: version, requests, accepted, unknown name, no plan row, bad buffer, snapshots, no snapshot, match, differ,
- * domains, unterminated name. */
-typedef struct _OP8_EXT_STATE {
-    KSPIN_LOCK Lock; /* zero is the initialized state (KeInitializeSpinLock stores 0) */
-    PVOID Page;
-    ULONG Head[12];
-    CHAR Unknown[32]; /* last name that is not a display clock, cut to 31 characters */
-    OP8_EXT_RECORD Domain[OP8_EXT_DOMAINS];
-} OP8_EXT_STATE;
-
 static OP8_EXT_STATE g_Op8Ext;
-C_ASSERT(OP8_EXT_STATUS_WORDS == 12 + 8 + OP8_EXT_DOMAINS * 16);
 
 BOOLEAN Op8ExtIsRequest(const GUID *Code)
 {
@@ -311,9 +235,21 @@ VOID Op8ExtSource(OP8_OWNED *o, PPEP_POWER_CONTROL_REQUEST p)
         domain = Op8ExtClock[clock].Domain;
         if (!v[0] || Op8ExtCorner(Op8ExtDomain[domain].Plan, v[0], &corner, &flags))
             answer = STATUS_SUCCESS;
+        const OP8_EXT_DOMAIN *d = &Op8ExtDomain[domain];
         PVOID page = Op8ExtPage();
+        if (d->Set && v[0] && answer == STATUS_SUCCESS && g_Op8Features.DpClocks) {
+            const OP8_DP_CLOCK ask = { v[1], v[2], v[3], v[4] };
+            BOOLEAN set = FALSE;
+            if (page) {
+                KeAcquireSpinLock(&g_Op8Ext.Lock, &irql); /* one at a time */
+                set = Op8DpClockSet(page, d->Rcg, d->Branch, &ask);
+                KeReleaseSpinLock(&g_Op8Ext.Lock, irql);
+            }
+            flags |= set ? OP8_EXT_SET : OP8_EXT_NOT_SET;
+            if (!set)
+                answer = OP8_EXT_FAIL;
+        }
         if (page) {
-            const OP8_EXT_DOMAIN *d = &Op8ExtDomain[domain];
             PUCHAR r = (PUCHAR)page + d->Rcg;
             cmd = OP8_EXT_READ(r);
             cfg = OP8_EXT_READ(r + 4);

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * IN2010 PIL handles only the GPU zap shader (PAS 13) and Venus (PAS 9).
- * TrustZone authenticates both images. The AUTH result reports PAS status,
- * even if the separate EL2 start leaves Venus in reset.
+ * TrustZone authenticates both images. On EL2, Venus AUTH also requires
+ * the local core start to succeed.
  *
  * qcdxkm8250 opens the PIL interface in sub_1402B5C80 and submits the GPU
  * image path in sub_1402B9068. For Venus, only the op8venus request name
@@ -14,43 +14,18 @@
  * Events go to the OP8H marker page and, at PASSIVE_LEVEL, \SystemRoot\op8pil.log.
  */
 #include "venus_el2.h"
+#include "op8pil_internal.h"
 
-static const GUID VenusSubsystem = {0xa5fa4c42, 0x185d, 0x48e8, {0xbf,0x69,0x50,0xce,0xaa,0x8e,0x0d,0x82}};
-static const GUID GpuSubsystem = {0xc7e8fde3, 0x884c, 0x42c4, {0x82,0x26,0xbb,0xd6,0xaf,0x3e,0x22,0x81}};
+static const GUID VenusSubsystem = {0xa5fa4c42, 0x185d, 0x48e8, {0xbf, 0x69, 0x50, 0xce, 0xaa, 0x8e, 0x0d, 0x82}};
+static const GUID GpuSubsystem = {0xc7e8fde3, 0x884c, 0x42c4, {0x82, 0x26, 0xbb, 0xd6, 0xaf, 0x3e, 0x22, 0x81}};
 static const GUID GUID_OP8_PIL = {0xe2eb84c1, 0x4068, 0x4994, {0xa4, 0x8f, 0xf3, 0xac, 0x0d, 0x38, 0xdc, 0x29}};
-#define IOCTL_PIL_LOAD 0x9C41241Cu     // GUID, PAS id, WCHAR path[260]
-#define IOCTL_PIL_AUTH 0x9C412410u     // ULONG scratch value
-#define IOCTL_PIL_UNLOAD 0x9C412408u   // GUID (qcdx sub_1402B9598 on GPU power-down)
-#define PIL_LOAD_IN_BYTES 540
-#define PAS_MAX 64
-#define PAS_VENUS 9
-#define PAS_GPU 13
-#define VENUS_BASE 0x8e800000ULL
-#define GPU_BASE 0x8e21a000ULL
-#define GPU_BYTES 0x2000ULL
-#define IMAGE_MAX_BYTES (16u * 1024 * 1024)
 
-typedef struct {
-    PDEVICE_OBJECT Lower;
-    PDEVICE_OBJECT Pdo;
-    UNICODE_STRING Link;
-    BOOLEAN LinkValid;
-} OP8_EXT;
+static KEVENT PilLock;              // synchronization event used as a PASSIVE_LEVEL lock
+static UINT64 PasLoaded, PasAuthed; // bit per PAS id
 
-static KEVENT PilLock;                 // synchronization event used as a PASSIVE_LEVEL lock
-static UINT64 PasLoaded, PasAuthed;    // bit per PAS id
-// LOAD binds the file object to a PAS id. AUTH uses that binding.
-typedef enum { PilIdle, PilLoaded, PilAuthenticated } PIL_PHASE;
-typedef struct _PIL_SESSION {
-    struct _PIL_SESSION *Next;
-    PFILE_OBJECT File;
-    ULONG64 Serial;
-    ULONG Pas;
-    PIL_PHASE Phase;
-} PIL_SESSION;
 static PIL_SESSION *Sessions;
 static ULONG64 NextSerial, PasOwner[PAS_MAX]; // serials never name another live file
-static PVOID PasMeta[PAS_MAX];         // metadata buffers kept until auth_and_reset
+static PVOID PasMeta[PAS_MAX];                // metadata buffers kept until auth_and_reset
 static ULONG PasMetaBytes[PAS_MAX];
 static volatile LONG AddDeviceCalls;
 
@@ -58,12 +33,13 @@ static volatile LONG AddDeviceCalls;
 // count, followed by 31 circular entries of four 64-bit words each.
 static volatile UINT64 *Marker;
 static volatile LONG MarkerCount;
+
 static VOID MapMarker(VOID)
 {
     UCHAR table[44] = {0};
     ULONG length = 0;
-    if (!NT_SUCCESS(ExGetSystemFirmwareTable('ACPI', 'H8PO', table, sizeof(table), &length)) || length != sizeof(table) ||
-        table[0] != 'O' || table[1] != 'P' || table[2] != '8' || table[3] != 'H')
+    if (!NT_SUCCESS(ExGetSystemFirmwareTable('ACPI', 'H8PO', table, sizeof(table), &length)) ||
+        length != sizeof(table) || table[0] != 'O' || table[1] != 'P' || table[2] != '8' || table[3] != 'H')
         return;
     UINT64 address;
     RtlCopyMemory(&address, table + 36, sizeof(address));
@@ -77,9 +53,10 @@ static VOID MapMarker(VOID)
     volatile UINT64 *h = m + 0x400 / 8;
     for (ULONG i = 0; i < 0x400 / 8; ++i)
         h[i] = 0;
-    h[0] = 0x31304c4950385030ULL;   // "0P8PIL01"
+    h[0] = 0x31304c4950385030ULL; // "0P8PIL01"
     Marker = h;
 }
+
 static VOID MarkerLog(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c)
 {
     if (!Marker)
@@ -89,7 +66,10 @@ static VOID MarkerLog(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c)
     UINT64 t = 0;
     for (ULONG i = 0; i < 8 && tag[i]; ++i)
         t |= (UINT64)(UCHAR)tag[i] << (8 * i);
-    e[0] = t; e[1] = a; e[2] = b; e[3] = c;
+    e[0] = t;
+    e[1] = a;
+    e[2] = b;
+    e[3] = c;
     KeMemoryBarrier();
     Marker[1] = (UINT64)(n + 1);
 }
@@ -133,8 +113,6 @@ VOID LogLine(const char *tag, ULONG64 a, ULONG64 b, ULONG64 c, ULONG64 d)
     ZwClose(h);
 }
 
-// ARM SMCCC SMC64 SiP calls. See Linux qcom_scm-smc.c for interruption and busy handling.
-typedef struct { UINT64 a0, a1, a2, a3; } SCM_RES;
 static __declspec(noinline) SCM_RES ScmRaw(UINT64 x0, UINT64 x1, UINT64 x2, UINT64 x3, UINT64 x4, UINT64 *x6io)
 {
     register UINT64 r0 __asm__("x0") = x0;
@@ -153,6 +131,7 @@ static __declspec(noinline) SCM_RES ScmRaw(UINT64 x0, UINT64 x1, UINT64 x2, UINT
     SCM_RES r = {r0, r1, r2, r3};
     return r;
 }
+
 static SCM_RES ScmCall(UINT32 svc, UINT32 cmd, UINT64 arginfo, UINT64 a0, UINT64 a1, UINT64 a2)
 {
     const UINT64 fn = 0x42000000ULL | ((UINT64)(svc & 0xff) << 8) | (cmd & 0xff);
@@ -161,11 +140,11 @@ static SCM_RES ScmCall(UINT32 svc, UINT32 cmd, UINT64 arginfo, UINT64 a0, UINT64
         UINT64 id = fn, x6 = 0;
         for (ULONG spins = 0;; ++spins) {
             r = ScmRaw(id, arginfo, a0, a1, a2, &x6);
-            if (r.a0 != 1 || spins > 100000)   // QCOM_SCM_INTERRUPTED: resume with x0 = 1 and TZ's x6
+            if (r.a0 != 1 || spins > 100000) // QCOM_SCM_INTERRUPTED: resume with x0 = 1 and TZ's x6
                 break;
             id = 1;
         }
-        if ((INT64)r.a0 != -12 || busy >= 20)   // QCOM_SCM_V2_EBUSY
+        if ((INT64)r.a0 != -12 || busy >= 20) // QCOM_SCM_V2_EBUSY
             break;
         LARGE_INTEGER delay;
         delay.QuadPart = -30 * 10000LL;
@@ -173,17 +152,14 @@ static SCM_RES ScmCall(UINT32 svc, UINT32 cmd, UINT64 arginfo, UINT64 a0, UINT64
     }
     return r;
 }
-#define PAS_SVC 2
-#define PAS_INIT_IMAGE 1
-#define PAS_MEM_SETUP 2
-#define PAS_AUTH_AND_RESET 5
-#define PAS_IS_SUPPORTED 7
 
 // Require an explicit pil_video_mem address. The GPU defaults to pil_gpu_region.
 static UINT64 BoardRegion(ULONG pas, ULONG setting)
 {
-    if (pas == PAS_VENUS && setting == VENUS_BASE) return VENUS_BASE;
-    if (pas == PAS_GPU && (!setting || setting == GPU_BASE)) return GPU_BASE;
+    if (pas == PAS_VENUS && setting == VENUS_BASE)
+        return VENUS_BASE;
+    if (pas == PAS_GPU && (!setting || setting == GPU_BASE))
+        return GPU_BASE;
     return 0;
 }
 
@@ -213,8 +189,8 @@ static NTSTATUS ReadImage(PCWSTR path, PUCHAR *data, ULONG *bytes)
     InitializeObjectAttributes(&oa, &name, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
     HANDLE h;
     IO_STATUS_BLOCK io;
-    NTSTATUS s = ZwCreateFile(&h, GENERIC_READ | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
-                              FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, NULL, 0);
+    NTSTATUS s = ZwCreateFile(&h, GENERIC_READ | SYNCHRONIZE, &oa, &io, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+                              FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, NULL, 0);
     if (!NT_SUCCESS(s))
         return s;
     FILE_STANDARD_INFORMATION info;
@@ -243,17 +219,13 @@ static NTSTATUS ReadImage(PCWSTR path, PUCHAR *data, ULONG *bytes)
     return s;
 }
 
-// ELF32 and ELF64 program headers read into one form; offsets, addresses and sizes as 64-bit.
-typedef struct { ULONG type, flags; ULONG64 offset, paddr, filesz, memsz; } PHDR;
-#define MDT_TYPE(f) (((f) >> 24) & 7)
-#define MDT_TYPE_HASH 2
-#define MDT_RELOCATABLE (1u << 27)
 static ULONG ElfPhdrs(PUCHAR img, ULONG bytes, PHDR *ph, ULONG max)
 {
     if (bytes < 0x34 || *(UINT32 *)img != 0x464c457f || (img[4] != 1 && img[4] != 2) || img[5] != 1 || img[6] != 1)
         return 0;
     BOOLEAN is64 = img[4] == 2;
-    if (is64 && bytes < 0x40) return 0;
+    if (is64 && bytes < 0x40)
+        return 0;
     ULONG64 phoff = is64 ? *(UINT64 *)(img + 0x20) : *(UINT32 *)(img + 0x1c);
     ULONG entsize = *(UINT16 *)(img + (is64 ? 0x36 : 0x2a));
     ULONG num = *(UINT16 *)(img + (is64 ? 0x38 : 0x2c));
@@ -262,54 +234,71 @@ static ULONG ElfPhdrs(PUCHAR img, ULONG bytes, PHDR *ph, ULONG max)
     for (ULONG i = 0; i < num; ++i) {
         PUCHAR p = img + phoff + (ULONG64)i * entsize;
         if (is64) {
-            ph[i].type = *(UINT32 *)p; ph[i].flags = *(UINT32 *)(p + 4); ph[i].offset = *(UINT64 *)(p + 8);
-            ph[i].paddr = *(UINT64 *)(p + 24); ph[i].filesz = *(UINT64 *)(p + 32); ph[i].memsz = *(UINT64 *)(p + 40);
+            ph[i].type = *(UINT32 *)p;
+            ph[i].flags = *(UINT32 *)(p + 4);
+            ph[i].offset = *(UINT64 *)(p + 8);
+            ph[i].paddr = *(UINT64 *)(p + 24);
+            ph[i].filesz = *(UINT64 *)(p + 32);
+            ph[i].memsz = *(UINT64 *)(p + 40);
         } else {
             UINT32 *w = (UINT32 *)p;
-            ph[i].type = w[0]; ph[i].offset = w[1]; ph[i].paddr = w[3]; ph[i].filesz = w[4]; ph[i].memsz = w[5];
+            ph[i].type = w[0];
+            ph[i].offset = w[1];
+            ph[i].paddr = w[3];
+            ph[i].filesz = w[4];
+            ph[i].memsz = w[5];
             ph[i].flags = w[6];
         }
     }
     // The metadata passed to PAS must actually contain the parsed program header table.
-    if (ph[0].offset != 0 || ph[0].filesz < phoff + (ULONG64)num * entsize) return 0;
+    if (ph[0].offset != 0 || ph[0].filesz < phoff + (ULONG64)num * entsize)
+        return 0;
     return num;
 }
-static BOOLEAN Loadable(const PHDR *p) { return p->type == 1 && MDT_TYPE(p->flags) != MDT_TYPE_HASH && p->memsz; }
 
-typedef struct {
-    ULONG Hash;
-    ULONG64 Base, Size;
-} IMAGE_LAYOUT;
+static BOOLEAN Loadable(const PHDR *p) { return p->type == 1 && MDT_TYPE(p->flags) != MDT_TYPE_HASH && p->memsz; }
 
 static BOOLEAN ImageLayout(const PHDR *ph, ULONG num, ULONG bytes, ULONG64 region, ULONG64 limit, IMAGE_LAYOUT *layout)
 {
-    if (num < 2 || ph[0].offset || !ph[0].filesz || ph[0].filesz > bytes) return FALSE;
+    if (num < 2 || ph[0].offset || !ph[0].filesz || ph[0].filesz > bytes)
+        return FALSE;
     ULONG hash = num;
     ULONG64 lo = ~0ULL, hi = 0;
     BOOLEAN reloc = FALSE;
     for (ULONG i = 0; i < num; ++i) {
         const PHDR *p = &ph[i];
-        if (p->offset > bytes || p->filesz > bytes - p->offset) return FALSE;
+        if (p->offset > bytes || p->filesz > bytes - p->offset)
+            return FALSE;
         if (MDT_TYPE(p->flags) == MDT_TYPE_HASH) {
-            if (hash != num || !p->filesz) return FALSE;
+            if (hash != num || !p->filesz)
+                return FALSE;
             hash = i;
         }
-        if (p->type == 1 && MDT_TYPE(p->flags) != MDT_TYPE_HASH && p->filesz > p->memsz) return FALSE;
-        if (!Loadable(p)) continue;
-        if (p->memsz > ~0ULL - p->paddr) return FALSE;
+        if (p->type == 1 && MDT_TYPE(p->flags) != MDT_TYPE_HASH && p->filesz > p->memsz)
+            return FALSE;
+        if (!Loadable(p))
+            continue;
+        if (p->memsz > ~0ULL - p->paddr)
+            return FALSE;
         for (ULONG j = 0; j < i; ++j) {
-            if (Loadable(&ph[j]) && p->paddr < ph[j].paddr + ph[j].memsz &&
-                ph[j].paddr < p->paddr + p->memsz) return FALSE;
+            if (Loadable(&ph[j]) && p->paddr < ph[j].paddr + ph[j].memsz && ph[j].paddr < p->paddr + p->memsz)
+                return FALSE;
         }
-        if (p->flags & MDT_RELOCATABLE) reloc = TRUE;
-        if (p->paddr < lo) lo = p->paddr;
-        if (p->paddr + p->memsz > hi) hi = p->paddr + p->memsz;
+        if (p->flags & MDT_RELOCATABLE)
+            reloc = TRUE;
+        if (p->paddr < lo)
+            lo = p->paddr;
+        if (p->paddr + p->memsz > hi)
+            hi = p->paddr + p->memsz;
     }
-    if (hash == num || ph[hash].offset < ph[0].filesz || !hi) return FALSE;
+    if (hash == num || ph[hash].offset < ph[0].filesz || !hi)
+        return FALSE;
     ULONG64 base = reloc ? lo : region;
-    if (lo < base || hi <= base || hi - base > limit) return FALSE;
+    if (lo < base || hi <= base || hi - base > limit)
+        return FALSE;
     ULONG64 size = (hi - base + 0xfff) & ~0xfffULL;
-    if (!size || size > limit) return FALSE;
+    if (!size || size > limit)
+        return FALSE;
     layout->Base = base;
     layout->Size = size;
     layout->Hash = hash;
@@ -319,8 +308,10 @@ static BOOLEAN ImageLayout(const PHDR *ph, ULONG num, ULONG bytes, ULONG64 regio
 static NTSTATUS PasLoad(ULONG pas, PCWSTR path)
 {
     UINT64 region = PasRegion(pas);
-    if (!region) return STATUS_NOT_SUPPORTED;
-    if (pas == PAS_VENUS && (PasLoaded & (1ULL << pas))) return STATUS_DEVICE_BUSY;
+    if (!region)
+        return STATUS_NOT_SUPPORTED;
+    if (pas == PAS_VENUS && (PasLoaded & (1ULL << pas)))
+        return STATUS_DEVICE_BUSY;
     if (PasAuthed & (1ULL << pas)) {
         LogLine("load-already-up", pas, 0, 0, 0);
         return STATUS_SUCCESS;
@@ -358,7 +349,7 @@ static NTSTATUS PasLoad(ULONG pas, PCWSTR path)
     UINT64 metaPa = (UINT64)MmGetPhysicalAddress(meta).QuadPart;
     SCM_RES r = ScmCall(PAS_SVC, PAS_IS_SUPPORTED, 1, pas, 0, 0);
     LogLine("is-supported", pas, r.a0, r.a1, 0);
-    r = ScmCall(PAS_SVC, PAS_INIT_IMAGE, 0x82, pas, metaPa, 0);   // QCOM_SCM_ARGS(2, VAL, RW)
+    r = ScmCall(PAS_SVC, PAS_INIT_IMAGE, 0x82, pas, metaPa, 0); // QCOM_SCM_ARGS(2, VAL, RW)
     LogLine("init-image", pas, r.a0, r.a1, metaPa);
     if (r.a0 || r.a1) {
         MmFreeContiguousMemorySpecifyCache(meta, metaBytes, MmNonCached);
@@ -392,13 +383,35 @@ static NTSTATUS PasLoad(ULONG pas, PCWSTR path)
         LogLine("segment", i, off, ph[i].filesz, ph[i].memsz);
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    MmUnmapIoSpace(dst, (SIZE_T)size);   // unmapped before TZ takes the region
+    MmUnmapIoSpace(dst, (SIZE_T)size); // unmapped before TZ takes the region
     ExFreePoolWithTag(img, 'liPO');
     if (PasMeta[pas])
         MmFreeContiguousMemorySpecifyCache(PasMeta[pas], PasMetaBytes[pas], MmNonCached);
     PasMeta[pas] = meta;
     PasMetaBytes[pas] = metaBytes;
     PasLoaded |= 1ULL << pas;
+    return STATUS_SUCCESS;
+}
+
+// Under PilLock. Keep PAS 9 reserved if TrustZone cannot stop the firmware.
+static NTSTATUS ReleaseVenus(VOID)
+{
+    const UINT64 bit = 1ULL << PAS_VENUS;
+    BOOLEAN authed = (PasAuthed & bit) != 0;
+    if (authed) {
+        SCM_RES r = ScmCall(PAS_SVC, 6 /* PAS_SHUTDOWN */, 1, PAS_VENUS, 0, 0);
+        LogLine("venus-shutdown", PAS_VENUS, r.a0, r.a1, PasOwner[PAS_VENUS]);
+        if (r.a0 || r.a1)
+            return STATUS_UNSUCCESSFUL;
+    } else if (PasMeta[PAS_VENUS]) {
+        MmFreeContiguousMemorySpecifyCache(PasMeta[PAS_VENUS], PasMetaBytes[PAS_VENUS], MmNonCached);
+        PasMeta[PAS_VENUS] = NULL;
+    }
+    PasLoaded &= ~bit;
+    PasAuthed &= ~bit;
+    PasOwner[PAS_VENUS] = 0;
+    if (authed)
+        VenusEl2Halt();
     return STATUS_SUCCESS;
 }
 
@@ -423,8 +436,13 @@ static NTSTATUS PasAuth(ULONG pas)
         return STATUS_UNSUCCESSFUL;
     }
     PasAuthed |= 1ULL << pas;
-    if (pas == PAS_VENUS)
-        VenusEl2Start();
+    if (pas == PAS_VENUS) {
+        NTSTATUS s = VenusEl2Start();
+        if (!NT_SUCCESS(s)) {
+            ReleaseVenus(); // Close retries if PAS shutdown failed.
+            return s;
+        }
+    }
     return STATUS_SUCCESS;
 }
 
@@ -435,11 +453,15 @@ static NTSTATUS Complete(PIRP irp, NTSTATUS s, ULONG_PTR info)
     IoCompleteRequest(irp, IO_NO_INCREMENT);
     return s;
 }
+
 static ULONG GuidPas(const GUID *guid)
 {
-    if (!guid) return PAS_MAX;
-    if (RtlEqualMemory(guid, &VenusSubsystem, sizeof(GUID))) return PAS_VENUS;
-    if (RtlEqualMemory(guid, &GpuSubsystem, sizeof(GUID))) return PAS_GPU;
+    if (!guid)
+        return PAS_MAX;
+    if (RtlEqualMemory(guid, &VenusSubsystem, sizeof(GUID)))
+        return PAS_VENUS;
+    if (RtlEqualMemory(guid, &GpuSubsystem, sizeof(GUID)))
+        return PAS_GPU;
     return PAS_MAX;
 }
 
@@ -447,8 +469,10 @@ static BOOLEAN LeafIs(PCWSTR leaf, PCWSTR name, ULONG chars)
 {
     for (ULONG i = 0; i < chars; ++i) {
         WCHAR c = leaf[i];
-        if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
-        if (c != name[i]) return FALSE;
+        if (c >= L'A' && c <= L'Z')
+            c += L'a' - L'A';
+        if (c != name[i])
+            return FALSE;
     }
     return TRUE;
 }
@@ -456,36 +480,48 @@ static BOOLEAN LeafIs(PCWSTR leaf, PCWSTR name, ULONG chars)
 // Match the entire final component, including its terminator. Log qcdx requests even when rejected.
 static PCWSTR BoardImagePath(ULONG pas, PCWSTR requested)
 {
-    if (pas == PAS_GPU) return requested;
-    if (pas != PAS_VENUS || !requested) return NULL;
+    if (pas == PAS_GPU)
+        return requested;
+    if (pas != PAS_VENUS || !requested)
+        return NULL;
     PCWSTR leaf = requested;
-    for (PCWSTR c = requested; *c; ++c) if (*c == L'\\' || *c == L'/') leaf = c + 1;
+    for (PCWSTR c = requested; *c; ++c)
+        if (*c == L'\\' || *c == L'/')
+            leaf = c + 1;
     static const WCHAR qcdx[] = L"qcvss8280.mbn";
     static const WCHAR native[] = L"op8vd-venus.mbn";
     BOOLEAN isQcdx = LeafIs(leaf, qcdx, sizeof(qcdx) / sizeof(qcdx[0]));
     BOOLEAN isNative = LeafIs(leaf, native, sizeof(native) / sizeof(native[0]));
     LogLine("venus-native", 1, isQcdx, isNative, 0);
-    if (!isNative) return NULL;
+    if (!isNative)
+        return NULL;
     return L"\\SystemRoot\\System32\\drivers\\op8venus\\venus-in2010.mbn";
 }
 
-static BOOLEAN RouteRequest(ULONG code, const PIL_SESSION *file, ULONG pas, ULONG guidPas,
-                            ULONG inputBytes, ULONG64 owner, BOOLEAN loaded, BOOLEAN authed)
+static BOOLEAN RouteRequest(ULONG code, const PIL_SESSION *file, ULONG pas, ULONG guidPas, ULONG inputBytes,
+                            ULONG64 owner, BOOLEAN loaded, BOOLEAN authed)
 {
-    if (!file || (pas != PAS_VENUS && pas != PAS_GPU) || (file->Pas && pas != file->Pas)) return FALSE;
+    if (!file || (pas != PAS_VENUS && pas != PAS_GPU) || (file->Pas && pas != file->Pas))
+        return FALSE;
     if (code == IOCTL_PIL_LOAD) {
-        if (guidPas != pas || inputBytes < PIL_LOAD_IN_BYTES || file->Phase == PilLoaded) return FALSE;
-        if (pas == PAS_VENUS) return file->Phase == PilIdle && !loaded && !authed;
+        if (guidPas != pas || inputBytes < PIL_LOAD_IN_BYTES || file->Phase == PilLoaded)
+            return FALSE;
+        if (pas == PAS_VENUS)
+            return file->Phase == PilIdle && !loaded && !authed;
         return !loaded || authed || owner == file->Serial;
     }
-    if (pas != file->Pas || !loaded) return FALSE;
+    if (pas != file->Pas || !loaded)
+        return FALSE;
     if (code == IOCTL_PIL_AUTH) {
-        if (inputBytes < sizeof(ULONG)) return FALSE;
-        if (pas == PAS_VENUS) return owner == file->Serial && file->Phase == PilLoaded && !authed;
+        if (inputBytes < sizeof(ULONG))
+            return FALSE;
+        if (pas == PAS_VENUS)
+            return owner == file->Serial && file->Phase == PilLoaded && !authed;
         return (authed || owner == file->Serial) && file->Phase != PilIdle;
     }
     if (code == IOCTL_PIL_UNLOAD && inputBytes >= sizeof(GUID) && guidPas == pas) {
-        if (pas == PAS_GPU) return authed || owner == file->Serial;
+        if (pas == PAS_GPU)
+            return authed || owner == file->Serial;
         return owner == file->Serial && file->Phase == PilAuthenticated && authed;
     }
     return FALSE;
@@ -494,7 +530,8 @@ static BOOLEAN RouteRequest(ULONG code, const PIL_SESSION *file, ULONG pas, ULON
 static PIL_SESSION **FindSession(PFILE_OBJECT file)
 {
     PIL_SESSION **cursor = &Sessions;
-    while (*cursor && (*cursor)->File != file) cursor = &(*cursor)->Next;
+    while (*cursor && (*cursor)->File != file)
+        cursor = &(*cursor)->Next;
     return cursor;
 }
 
@@ -503,7 +540,8 @@ static NTSTATUS DispatchCreateClose(PDEVICE_OBJECT dev, PIRP irp)
     UNREFERENCED_PARAMETER(dev);
     PIO_STACK_LOCATION st = IoGetCurrentIrpStackLocation(irp);
     PFILE_OBJECT file = st->FileObject;
-    if (!file) return Complete(irp, STATUS_SUCCESS, 0); // No per-file session to manage.
+    if (!file)
+        return Complete(irp, STATUS_SUCCESS, 0); // No per-file session to manage.
     NTSTATUS s = STATUS_SUCCESS;
     KeWaitForSingleObject(&PilLock, Executive, KernelMode, FALSE, NULL);
     PIL_SESSION **slot = FindSession(file);
@@ -523,8 +561,8 @@ static NTSTATUS DispatchCreateClose(PDEVICE_OBJECT dev, PIRP irp)
     } else if (st->MajorFunction != IRP_MJ_CREATE && *slot) {
         PIL_SESSION *entry = *slot;
         *slot = entry->Next;
-        // A pending PAS stays associated with this now-retired serial. A later file
-        // cannot adopt it. The caller must unload a running Venus before closing.
+        if (entry->Pas == PAS_VENUS && PasOwner[PAS_VENUS] == entry->Serial)
+            s = ReleaseVenus();
         LogLine("file-end", entry->Serial, entry->Pas, entry->Phase, 0);
         ExFreePoolWithTag(entry, 'slPO');
     }
@@ -536,8 +574,10 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
 {
     UNREFERENCED_PARAMETER(dev);
     PIO_STACK_LOCATION st = IoGetCurrentIrpStackLocation(irp);
-    if (irp->RequestorMode != KernelMode) return Complete(irp, STATUS_ACCESS_DENIED, 0);
-    if (KeGetCurrentIrql() != PASSIVE_LEVEL) return Complete(irp, STATUS_INVALID_DEVICE_STATE, 0);
+    if (irp->RequestorMode != KernelMode)
+        return Complete(irp, STATUS_ACCESS_DENIED, 0);
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return Complete(irp, STATUS_INVALID_DEVICE_STATE, 0);
     ULONG code = st->Parameters.DeviceIoControl.IoControlCode;
     ULONG inLen = st->Parameters.DeviceIoControl.InputBufferLength;
     ULONG outLen = st->Parameters.DeviceIoControl.OutputBufferLength;
@@ -551,19 +591,21 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
     PIL_SESSION *file = *FindSession(st->FileObject);
     ULONG pas = file ? file->Pas : 0;
     ULONG guidPas = PAS_MAX;
-    if (code != IOCTL_PIL_AUTH && buf && inLen >= sizeof(GUID)) guidPas = GuidPas((const GUID *)buf);
-    if (code == IOCTL_PIL_LOAD && buf && inLen >= PIL_LOAD_IN_BYTES) pas = *(ULONG *)(buf + sizeof(GUID));
+    if (code != IOCTL_PIL_AUTH && buf && inLen >= sizeof(GUID))
+        guidPas = GuidPas((const GUID *)buf);
+    if (code == IOCTL_PIL_LOAD && buf && inLen >= PIL_LOAD_IN_BYTES)
+        pas = *(ULONG *)(buf + sizeof(GUID));
     ULONG64 serial = file ? file->Serial : 0;
     ULONG phase = file ? file->Phase : PilIdle;
     ULONG64 bit = pas < PAS_MAX ? 1ULL << pas : 0;
     if (!buf || (code != IOCTL_PIL_UNLOAD && outLen < sizeof(ULONG))) {
         s = STATUS_BUFFER_TOO_SMALL;
-    } else if (!RouteRequest(code, file, pas, guidPas, inLen, pas < PAS_MAX ? PasOwner[pas] : 0,
-                             (PasLoaded & bit) != 0, (PasAuthed & bit) != 0)) {
+    } else if (!RouteRequest(code, file, pas, guidPas, inLen, pas < PAS_MAX ? PasOwner[pas] : 0, (PasLoaded & bit) != 0,
+                             (PasAuthed & bit) != 0)) {
         s = STATUS_INVALID_DEVICE_STATE;
     } else if (code == IOCTL_PIL_LOAD) {
         WCHAR requested[261];
-        RtlCopyMemory(requested, buf+20, 520);
+        RtlCopyMemory(requested, buf + 20, 520);
         requested[260] = 0;
         PCWSTR image = BoardImagePath(pas, requested);
         s = image ? PasLoad(pas, image) : STATUS_OBJECT_NAME_INVALID;
@@ -577,33 +619,23 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
         }
     } else if (code == IOCTL_PIL_AUTH) {
         // The caller's scratch word is diagnostic only.
-        LogLine("auth-in", *(ULONG*)buf, pas, serial, file->Phase);
+        LogLine("auth-in", *(ULONG *)buf, pas, serial, file->Phase);
         s = PasAuth(pas);
         if (NT_SUCCESS(s)) {
             file->Phase = PilAuthenticated;
-            *(ULONG*)buf = 0;
+            *(ULONG *)buf = 0;
             info = 4;
         } else if (!(PasLoaded & bit)) {
             file->Phase = PilIdle;
             PasOwner[pas] = 0;
         }
     } else {
-        s = STATUS_SUCCESS; // The authenticated GPU zap remains loaded on GPU power collapse.
-        if (pas == PAS_VENUS) {
-            SCM_RES r = ScmCall(PAS_SVC, 6 /* PAS_SHUTDOWN */, 1, PAS_VENUS, 0, 0);
-            LogLine("venus-shutdown", pas, r.a0, r.a1, serial);
-            if (r.a0 || r.a1) s = STATUS_UNSUCCESSFUL;
-            else {
-                PasLoaded &= ~bit;
-                PasAuthed &= ~bit;
-                PasOwner[pas] = 0;
-                VenusEl2Halt();
-            }
-        }
+        // The authenticated GPU zap remains loaded on GPU power collapse.
+        s = pas == PAS_VENUS ? ReleaseVenus() : STATUS_SUCCESS;
         if (NT_SUCCESS(s)) {
             file->Phase = PilIdle;
             if (outLen >= 4) {
-                *(ULONG*)buf = 0;
+                *(ULONG *)buf = 0;
                 info = 4;
             }
         }
@@ -612,6 +644,7 @@ static NTSTATUS DispatchIoctl(PDEVICE_OBJECT dev, PIRP irp)
     KeSetEvent(&PilLock, IO_NO_INCREMENT, FALSE);
     return Complete(irp, s, info);
 }
+
 static NTSTATUS DispatchPnp(PDEVICE_OBJECT dev, PIRP irp)
 {
     OP8_EXT *x = dev->DeviceExtension;
@@ -657,6 +690,7 @@ static NTSTATUS DispatchPnp(PDEVICE_OBJECT dev, PIRP irp)
     IoSkipCurrentIrpStackLocation(irp);
     return IoCallDriver(x->Lower, irp);
 }
+
 static NTSTATUS DispatchPower(PDEVICE_OBJECT dev, PIRP irp)
 {
     OP8_EXT *x = dev->DeviceExtension;
@@ -664,6 +698,7 @@ static NTSTATUS DispatchPower(PDEVICE_OBJECT dev, PIRP irp)
     IoSkipCurrentIrpStackLocation(irp);
     return PoCallDriver(x->Lower, irp);
 }
+
 static NTSTATUS DispatchOther(PDEVICE_OBJECT dev, PIRP irp)
 {
     OP8_EXT *x = dev->DeviceExtension;
@@ -702,6 +737,7 @@ static NTSTATUS AddDevice(PDRIVER_OBJECT drv, PDEVICE_OBJECT pdo)
 // 8 s after this thread starts, if AddDevice has never been called,
 // report a root device once and attach the FDO here.
 static PDRIVER_OBJECT Driver;
+
 static VOID LateCheck(PVOID ctx)
 {
     UNREFERENCED_PARAMETER(ctx);
@@ -711,7 +747,8 @@ static VOID LateCheck(PVOID ctx)
     LogLine("late", AddDeviceCalls, 0, 0, 0);
     if (AddDeviceCalls == 0) {
         PDEVICE_OBJECT pdo = NULL;
-        NTSTATUS s = IoReportDetectedDevice(Driver, InterfaceTypeUndefined, (ULONG)-1, (ULONG)-1, NULL, NULL, FALSE, &pdo);
+        NTSTATUS s =
+            IoReportDetectedDevice(Driver, InterfaceTypeUndefined, (ULONG)-1, (ULONG)-1, NULL, NULL, FALSE, &pdo);
         LogLine("report", (ULONG)s, 0, 0, 0);
         if (NT_SUCCESS(s)) {
             s = AddDevice(Driver, pdo);

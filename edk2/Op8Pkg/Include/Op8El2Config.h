@@ -141,6 +141,17 @@
   #error QHEE_EL2_VENUS_FW uses StreamRoutes.c and its record: set QHEE_EL2_DSP_STREAMS too
 #endif
 
+// Two host controllers that Windows drives directly (HostRoutes.inc): bit 4
+// the USB-C port's controller, bit 5 PCIe2 with the modem. 48 = both. It uses
+// StreamRoutes.c's helpers, so it needs QHEE_EL2_DSP_STREAMS.
+#ifndef QHEE_EL2_HOST_STREAMS
+#define QHEE_EL2_HOST_STREAMS  0
+#endif
+
+#if QHEE_EL2_HOST_STREAMS && !QHEE_EL2_DSP_STREAMS
+  #error QHEE_EL2_HOST_STREAMS uses the helpers of StreamRoutes.c: set QHEE_EL2_DSP_STREAMS too
+#endif
+
 //
 // The same exclusions Dispatcher.c checks (shared record space, or the
 // watchdog bite is how the record is read).

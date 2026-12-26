@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """op8streams.py: the OS-side APPS SMMU streams our Windows drivers need at EL2, taken from the phone's own vendor
-device tree, written as a C table for Op8El2Dxe StreamRoutes.c (開發記錄, 2026-12-11).
+device tree, written as a C table for Op8El2Dxe StreamRoutes.c and HostRoutes.inc.
 
-Why (開發記錄, 12-11): at EL2 there is no hypervisor, so the APPS SMMU routes Windows'
+Why: at EL2 there is no hypervisor, so the APPS SMMU routes Windows'
 DSP drivers rely on are built by our firmware only, from generated data, never typed by hand; the drivers only check
 that a route exists.  The DSPs' own streams come from QHEE's recorded table (StreamRoutes.c, bits 0 and 1); the
 streams a DSP uses on behalf of the OS (audio DMA buffers, FastRPC sessions) are what QHEE never had and what Linux
@@ -41,8 +41,14 @@ APPS_SMMU_BASE = 0x15000000
 RULES = [
     dict(bit=2, owner='ADSP', what='audio DMA buffers of the APR audio stack (op8adsp ring.inc / stream.inc, ASM writes)',
          compatible='qcom,msm-audio-ion', parent_compatible='qcom,msm-audio-apr'),
-    dict(bit=3, owner='SLPI', what='SDSP FastRPC sessions (op8slpi, next iteration; table only for now)',
+    dict(bit=3, owner='SLPI', what='SDSP FastRPC sessions (op8slpi)',
          compatible='qcom,msm-fastrpc-compute-cb', parent_compatible='qcom,msm-fastrpc-compute', label='sdsprpc-smd'),
+    # Bits 4 and 5 are host-controller streams, used by Op8El2Dxe HostRoutes.inc
+    # (QHEE_EL2_HOST_STREAMS), not by StreamRoutes.c (its QHEE_DSPS_DT_BITS is 0x0C, so it passes over them).
+    dict(bit=4, owner='USB0', what='USB 3.0 controller on the USB-C port as Windows host (URS0: \'reg\' is its _CRS base)',
+         compatible='qcom,dwc-usb3-msm', reg=0x0A600000),
+    dict(bit=5, owner='PCI2', what='PCIe2: root port and the SDX55 modem (01:00.0), MHI rings and buffers',
+         compatible='qcom,pci-msm', cells=('linux,pci-domain', 2), iommu_map=True),
 ]
 
 
@@ -199,18 +205,34 @@ def build(dts_path):
         c = node.cells('iommus') if node.props.get('iommus') else []
         return [tuple(c[k:k + 1 + ncells]) for k in range(0, len(c), 1 + ncells)]
 
+    def mapped(node):
+        """iommu-map <rid phandle sid length> (PCI bindings; no iommu-map-mask here): one stream per requester ID."""
+        c = node.cells('iommu-map') if node.props.get('iommu-map') else []
+        if len(c) % 4 or node.props.get('iommu-map-mask'):
+            raise SystemExit('%s: iommu-map is not a list of <rid phandle sid length>' % node.path)
+        base = node.cells('qcom,smmu-sid-base')[0] if node.props.get('qcom,smmu-sid-base') else None
+        out = []
+        for k in range(0, len(c), 4):
+            rid, p, sid, length = c[k:k + 4]
+            if length != 1 or (base is not None and not base <= sid < base + 0x80):
+                raise SystemExit('%s: iommu-map entry rid %#x sid %#x length %d' % (node.path, rid, sid, length))
+            out.append((p, sid, 0))
+        return out
+
     entries, notes = [], []
     for r in RULES:
         taken = [x for x in nodes if r['compatible'] in x.strings('compatible')
                  and (not r.get('parent_compatible') or (x.parent is not None and r['parent_compatible'] in x.parent.strings('compatible')))
-                 and (not r.get('label') or r['label'] in x.strings('label'))]
+                 and (not r.get('label') or r['label'] in x.strings('label'))
+                 and (r.get('reg') is None or (x.props.get('reg') and x.cells('reg')[0] == r['reg']))
+                 and (not r.get('cells') or (x.props.get(r['cells'][0]) and x.cells(r['cells'][0]) == [r['cells'][1]]))]
         if not taken:
             raise SystemExit('rule %s/%s: no node' % (r['owner'], r['compatible']))
         for x in taken:
             why = disabled(x)
             if why:
                 raise SystemExit('%s is disabled (%s)' % (x.path, why))
-            mine = [s for s in specs(x) if s[0] == ph]
+            mine = [s for s in (mapped(x) if r.get('iommu_map') else specs(x)) if s[0] == ph]
             if not mine:
                 raise SystemExit('%s: no iommus specifier for %s' % (x.path, smmu.path))
             for _, sid, mask in mine:
@@ -229,7 +251,9 @@ def build(dts_path):
                                     path=x.path, line=x.line, tbu=tbu, label=(x.strings('label') or [''])[0],
                                     rule='compatible "%s"%s%s' % (r['compatible'],
                                           ' under "%s"' % r['parent_compatible'] if r.get('parent_compatible') else '',
-                                          ', label "%s"' % r['label'] if r.get('label') else '')))
+                                          ', label "%s"' % r['label'] if r.get('label') else '')
+                                         + (', reg %#x' % r['reg'] if r.get('reg') is not None else '')
+                                         + (', %s %d, iommu-map' % r['cells'] if r.get('cells') else '')))
     for a in range(len(entries)):
         for b in range(a + 1, len(entries)):
             if overlap((entries[a]['sid'], entries[a]['mask']), (entries[b]['sid'], entries[b]['mask'])):
@@ -257,13 +281,14 @@ def header(dts_path, raw, smmu, entries, notes):
     w('/** @file')
     w('  Op8DtStreams.h: OS-side APPS SMMU streams of the OnePlus 8 Windows drivers, from the phone\'s vendor device')
     w('  tree.  GENERATED by Op8Pkg/Tools/op8streams.py -- do not edit; run it again (--check tells whether this file')
-    w('  is current).  Used by Op8El2Dxe StreamRoutes.c (QHEE_EL2_DSP_STREAMS bits 2 and 3, 開發記錄).')
+    w('  is current).  Used by Op8El2Dxe StreamRoutes.c (QHEE_EL2_DSP_STREAMS bits 2 and 3)')
+    w('  and HostRoutes.inc (QHEE_EL2_HOST_STREAMS bits 4 and 5).')
     w('')
-    w('  Source:  %s' % dts_path)
+    w('  Source:  vendor device tree (see Tools/op8streams.py)')
     w('           SHA-256 %s, %d bytes' % (sha, len(raw)))
     w('  SMMU:    %s (phandle %#x, #iommu-cells 2: SID, SMR mask)' % (smmu.path, smmu.cells('phandle')[0]))
     w('')
-    w('  Entries (QHEE_EL2_DSP_STREAMS bit, owner, SID, SMR mask, node, how it was selected):')
+    w('  Entries (switch bit, owner, SID, SMR mask, node, how it was selected):')
     for e in entries:
         w('    bit %d %s SID %#06x mask %#06x  %s' % (e['bit'], e['owner'], e['sid'], e['mask'], e['path']))
         w('          line %d; %s; TBU %s <%#x %#x>%s' % (e['line'], e['rule'], e['tbu'][0], e['tbu'][1], e['tbu'][2],
@@ -291,18 +316,17 @@ def header(dts_path, raw, smmu, entries, notes):
         w('#define OP8_DT_STREAM_OWNER_%s     0x%08XU    // \'%s\'' % (o, v, o))
     w('')
     w('typedef struct {')
-    w('  UINT32         Bit;           // QHEE_EL2_DSP_STREAMS bit that selects the entry (Op8El2Config.h)')
+    w('  UINT32         Bit;           // switch bit: QHEE_EL2_DSP_STREAMS (0..3) or QHEE_EL2_HOST_STREAMS (4, 5)')
     w('  UINT32         Owner;         // OP8_DT_STREAM_OWNER_*: the Windows driver that uses the stream')
     w('  UINT16         Sid;           // iommus cell 1: stream ID')
     w('  UINT16         Mask;          // iommus cell 2: SMR mask')
     w('  UINT32         Line;          // line of the node in the source')
     w('  UINT64         SidAddrMask;   // qcom,smmu-sid-mask (SID bits carried in address bits 32+), 0 if absent')
-    w('  CONST CHAR8    *Path;         // DT node path')
     w('} OP8_DT_STREAM;')
     w('')
     w('STATIC CONST OP8_DT_STREAM  mOp8DtStreams[OP8_DT_STREAMS_COUNT] = {')
     for e in entries:
-        w('  { BIT%d, OP8_DT_STREAM_OWNER_%s, 0x%04X, 0x%04X, %5d, 0x%016XULL, "%s" },' % (
+        w('  { BIT%d, OP8_DT_STREAM_OWNER_%s, 0x%04X, 0x%04X, %5d, 0x%016XULL },   // %s' % (
             e['bit'], e['owner'], e['sid'], e['mask'], e['line'], e['sidmask'] or 0, e['path']))
     w('};')
     w('')

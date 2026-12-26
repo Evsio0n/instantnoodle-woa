@@ -13,4 +13,4 @@
 - 停转的蓝屏参数依次是 `0x4f503857`、停转 CPU、持续毫秒数、检测 CPU。
 - 风暴的蓝屏参数依次是 `0x4f503853`、首个活动 SPI、CPU0 中断数、MDSS 状态（未读时为 `0xffffffff`）。
 
-服务键记录 `Cpus`、`ArmedThresholdMs`、`StormArmedPer100ms`、`StormMarker` 和峰值 `StormPeakPer100ms`。风暴时另写 `StormCpu0Per100ms`、`StormFirstActiveSpi`、`StormMdss`。
+服务键记录 `Cpus`、`ArmedThresholdMs`、`StormArmedPer100ms`、`StormMarker` 和峰值 `StormPeakPer100ms`。风暴检测关闭或线程创建失败时，`StormArmedPer100ms` 为 0，停转检测仍运行。卸载时先等待风暴线程退出，再释放映射。风暴时另写 `StormCpu0Per100ms`、`StormFirstActiveSpi`、`StormMdss`。

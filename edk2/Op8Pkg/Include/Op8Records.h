@@ -215,6 +215,15 @@
 #define OP8_REC_DSPS_TAG                  0x53505344U    // 'DSPS'
 
 //
+// 'HRT1', Op8El2Dxe HostRoutes.inc QheeEl2HostRoutes (QHEE_EL2_HOST_STREAMS,
+// EbsLast at EL2): the USB host controller's and PCIe2's stream entries.
+// 32 x u32, layout in HostRoutes.inc.
+//
+#define OP8_REC_HRT1_BASE                 0xC0000D00ULL
+#define OP8_REC_HRT1_SIZE                 0x00000080U
+#define OP8_REC_HRT1_TAG                  0x31545248U    // 'HRT1'
+
+//
 // SiliciumPkg Exception.S SecEl2SyncException: vector index, ESR_EL2, ELR_EL2,
 // FAR_EL2, SPSR_EL2, CurrentEL, magic (7 x u64; the magic is word [6]).
 //

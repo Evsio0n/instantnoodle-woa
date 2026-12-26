@@ -1,0 +1,13 @@
+<!-- Changed from WOA-Project/woadialer Dialer/UI/Pages/MainPage.xaml (MIT). The pages are at the bottom,
+     near the thumb, and at the left side of a wide window (MainWindow.cs). -->
+<DockPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border x:Name="Bar" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
+        <UniformGrid x:Name="nv_PagePresenter" Rows="1" MaxWidth="560">
+            <RadioButton x:Name="DialPage" Style="{StaticResource BarItem}" Tag="&#xE75F;" Content="撥號"/>
+            <RadioButton x:Name="HistoryPage" Style="{StaticResource BarItem}" Tag="&#xE81C;" Content="通話記錄"/>
+            <RadioButton x:Name="ContactsPage" Style="{StaticResource BarItem}" Tag="&#xE716;" Content="聯絡人"/>
+            <RadioButton x:Name="SettingsPage" Style="{StaticResource BarItem}" Tag="&#xE713;" Content="設定"/>
+        </UniformGrid>
+    </Border>
+    <ContentControl x:Name="ContentFrame" Focusable="False"/>
+</DockPanel>

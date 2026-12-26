@@ -7,6 +7,14 @@
  * those need no hardware action at all.
  */
 #include "op8pep.h"
+#include "PEP_Feature.h"
+#include "PEP_Driver.h"
+#include "Acpi_DeviceData.h"
+#include "PEP_Main.h"
+#include "PEP_Owner.h"
+#include "PEP_Perf.h"
+#include "PEP_DisplayRequest.h"
+#include "PEP_ResourceInterface.h"
 
 OP8_PERF_COMPONENT g_Perf[OP8_OWN_DEVICES][OP8_MAX_COMPONENTS];
 

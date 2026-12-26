@@ -4,6 +4,8 @@
  * one clock, MMU1 one clock and one power domain.
  */
 #include "op8pep.h"
+#include "Acpi_Object.h"
+#include "PEP_ResourceInterface.h"
 
 static BOOLEAN TakePackage(OP8_ARGS *Parent, OP8_ARGS *Child)
 {

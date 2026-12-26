@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Resource-only declaration. Publish only after the platform has completed
 // the link, iATU, interrupt and DMA handoff described in README.md.
-DefinitionBlock ("", "SSDT", 2, "OP8MU ", "OP8PCI0 ", 1)
+// Op8Pkg/Drivers/Op8ModemDxe waits for this OEM Table ID.
+DefinitionBlock ("", "SSDT", 2, "OP8MU ", "OP8PCIE0", 1)
 {
     Scope (\_SB)
     {

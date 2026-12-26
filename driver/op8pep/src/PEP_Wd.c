@@ -16,6 +16,12 @@
  * thread did not start.
  */
 #include "op8pep.h"
+#include "PEP_Utilities.h"
+#include "PEP_Feature.h"
+#include "PEP_Wd.h"
+#include "PEP_Main.h"
+#include "PEP_DState_Mgmt.h"
+#include "PEP_Owner.h"
 #include <ntstrsafe.h>
 #include "op8wd.h"
 
