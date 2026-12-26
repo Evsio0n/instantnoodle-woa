@@ -1,0 +1,39 @@
+<!-- Changed from WOA-Project/Chat Pages/ConversationPage.xaml and Controls/ChatMessageViewControl.xaml (MIT). The attachment
+     menu is gone (its items did nothing), and so is the call button (it needs Windows' phone lines). -->
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="8,4" MinHeight="56">
+        <Button x:Name="Back" Style="{StaticResource Subtle}" DockPanel.Dock="Left" AutomationProperties.Name="返回"><TextBlock Text="&#xE72B;" Style="{StaticResource Icon}"/></Button>
+        <Button x:Name="DeleteConvoButton" Style="{StaticResource Subtle}" DockPanel.Dock="Right" AutomationProperties.Name="刪除對話"><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}"/></Button>
+        <TextBlock x:Name="ConvoTitle" Style="{StaticResource Subtitle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="8,0"/>
+    </DockPanel>
+    <ScrollViewer x:Name="Scroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="16,4,16,12" VerticalAlignment="Bottom">
+            <Button x:Name="Earlier" Style="{StaticResource Subtle}" Content="顯示更早的訊息" HorizontalAlignment="Center" Visibility="Collapsed"/>
+            <ItemsControl x:Name="MessageListView" Focusable="False">
+                <ItemsControl.ItemTemplate><DataTemplate>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Day}" Visibility="{Binding DayVisibility}" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
+                        <Border x:Name="ChatBubble" Tag="{Binding}" HorizontalAlignment="{Binding Alignment}" MaxWidth="460" Margin="0,3" Padding="12,8" CornerRadius="8" BorderThickness="1" Background="{DynamicResource AccentFill}" BorderBrush="Transparent">
+                            <StackPanel>
+                                <TextBlock x:Name="Text" Text="{Binding MessageBody}" Style="{StaticResource Body}" FontSize="15" TextWrapping="Wrap" Foreground="{DynamicResource TextOnAccent}"/>
+                                <TextBlock x:Name="Time" Text="{Binding Status}" FontFamily="{StaticResource TextFont}" FontSize="11" HorizontalAlignment="Right" Margin="0,3,0,0" Foreground="{DynamicResource TextOnAccent}" Opacity="0.8"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Incoming}" Value="True">
+                            <Setter TargetName="ChatBubble" Property="Background" Value="{DynamicResource CardFill}"/><Setter TargetName="ChatBubble" Property="BorderBrush" Value="{DynamicResource ControlStroke}"/>
+                            <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextPrimary}"/><Setter TargetName="Time" Property="Foreground" Value="{DynamicResource TextSecondary}"/><Setter TargetName="Time" Property="Opacity" Value="1"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Failed}" Value="True">
+                            <Setter TargetName="ChatBubble" Property="Background" Value="{DynamicResource CardFill}"/><Setter TargetName="ChatBubble" Property="BorderBrush" Value="{DynamicResource CriticalText}"/>
+                            <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextPrimary}"/><Setter TargetName="Time" Property="Foreground" Value="{DynamicResource CriticalText}"/><Setter TargetName="Time" Property="Opacity" Value="1"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+    <ContentControl x:Name="ComposeHost" Grid.Row="2" Focusable="False"/>
+</Grid>

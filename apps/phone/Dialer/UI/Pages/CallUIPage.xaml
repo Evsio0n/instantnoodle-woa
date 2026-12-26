@@ -1,0 +1,46 @@
+<!-- Changed from WOA-Project/woadialer Dialer/UI/Pages/CallUIPage.xaml (MIT). Mute is gone: the driver has none.. -->
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="clr-namespace:Dialer.UI.Controls;assembly=OP8Dialer" Margin="24,12">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="PadColumn" Width="0"/></Grid.ColumnDefinitions>
+    <controls:DialPad x:Name="Keypad" MaxWidth="440" VerticalAlignment="Bottom" Visibility="Collapsed"/>
+    <StackPanel x:Name="Info" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Grid x:Name="Picture" Width="96" Height="96">
+            <Ellipse x:Name="Pulse" Fill="{DynamicResource AccentFill}" Opacity="0" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse>
+            <Ellipse Fill="{DynamicResource AccentFill}"/>
+            <TextBlock x:Name="Glyph" Text="&#xE77B;" FontFamily="{StaticResource IconFont}" FontSize="40" Foreground="{DynamicResource TextOnAccent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+        <TextBlock x:Name="fromText" Style="{StaticResource Body}" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,20,0,4"/>
+        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center"><TextBlock x:Name="callerNameText" Style="{StaticResource Title}" FontSize="32"/></Viewbox>
+        <TextBlock x:Name="numberText" Style="{StaticResource Body}" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6"/>
+        <TextBlock x:Name="callTimerText" Style="{StaticResource Subtitle}" FontWeight="Normal" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock x:Name="soundText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        <TextBlock x:Name="sensorText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+        <TextBlock x:Name="keysText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+        <TextBlock x:Name="otherCalls" Style="{StaticResource Caption}" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        <TextBlock x:Name="note" Style="{StaticResource Body}" Foreground="{DynamicResource CriticalText}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+    </StackPanel>
+    <StackPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,16,0,16">
+    <StackPanel x:Name="Two" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,16" Visibility="Collapsed">
+        <Button x:Name="swapButton" MinWidth="128" MinHeight="44" Margin="8,0"/>
+        <Button x:Name="dropOtherButton" MinWidth="128" MinHeight="44" Margin="8,0"/>
+    </StackPanel>
+    <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Center">
+        <StackPanel x:Name="KeypadPart" Margin="18,0">
+            <ToggleButton x:Name="KeypadToggleButton" Style="{StaticResource RoundToggle}" Content="&#xE75F;" AutomationProperties.Name="鍵盤"/>
+            <TextBlock Text="鍵盤" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="Speaker" Margin="18,0">
+            <ToggleButton x:Name="speakerOutputButton" Style="{StaticResource RoundToggle}" Content="&#xE767;" AutomationProperties.Name="免持"/>
+            <TextBlock Text="免持" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
+        <StackPanel Margin="18,0">
+            <Button x:Name="closeCallButton" Style="{StaticResource RoundShape}" Width="68" Height="68" Tag="{StaticResource HangUpShape}" Background="{DynamicResource CriticalFill}"/>
+            <TextBlock x:Name="closeLabel" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="Answer" Margin="18,0">
+            <Button x:Name="answerButton" Style="{StaticResource RoundShape}" Width="68" Height="68" Tag="{StaticResource HandsetShape}" Background="{DynamicResource CallFill}" AutomationProperties.Name="接聽"/>
+            <TextBlock Text="接聽" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
+    </StackPanel>
+    </StackPanel>
+</Grid>

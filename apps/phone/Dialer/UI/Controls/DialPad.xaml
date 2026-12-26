@@ -1,0 +1,17 @@
+<!-- Changed from WOA-Project/woadialer Dialer/UI/Controls/DialPad.xaml (MIT). -->
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Dialer.UI.Controls;assembly=OP8Dialer">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <local:DigitButton Digit="1" Chars=" "/>
+    <local:DigitButton Digit="2" Chars="ABC" Grid.Column="1"/>
+    <local:DigitButton Digit="3" Chars="DEF" Grid.Column="2"/>
+    <local:DigitButton Digit="4" Chars="GHI" Grid.Row="1"/>
+    <local:DigitButton Digit="5" Chars="JKL" Grid.Row="1" Grid.Column="1"/>
+    <local:DigitButton Digit="6" Chars="MNO" Grid.Row="1" Grid.Column="2"/>
+    <local:DigitButton Digit="7" Chars="PQRS" Grid.Row="2"/>
+    <local:DigitButton Digit="8" Chars="TUV" Grid.Row="2" Grid.Column="1"/>
+    <local:DigitButton Digit="9" Chars="WXYZ" Grid.Row="2" Grid.Column="2"/>
+    <local:DigitButton Digit="*" Chars="" Grid.Row="3"/>
+    <local:DigitButton x:Name="NumPad_0" Digit="0" Chars="+" Grid.Row="3" Grid.Column="1"/>
+    <local:DigitButton Digit="#" Chars="" Grid.Row="3" Grid.Column="2"/>
+</Grid>
