@@ -117,13 +117,13 @@ static ULONG ReadDword(PCWSTR name, ULONG fallback)
     if (!NT_SUCCESS(s) || v->Type != REG_DWORD || v->DataLength != sizeof(ULONG)) return fallback;
     return *(ULONG *)v->Data;
 }
-static ULONG Rd(volatile ULONG *base, ULONG off) { return READ_REGISTER_ULONG((PULONG)((PUCHAR)base + off)); }
-static void Wr(volatile ULONG *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((PULONG)((PUCHAR)base + off), v); }
+static ULONG ReadReg(volatile ULONG *base, ULONG off) { return READ_REGISTER_ULONG((PULONG)((PUCHAR)base + off)); }
+static void WriteReg(volatile ULONG *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((PULONG)((PUCHAR)base + off), v); }
 
 static LONG SensorDeciC(int ctl, int n, int tries)
 {
     for (int i = 0; i < tries; i++) {
-        ULONG v = Rd(Tsens[ctl], 0xA0 + 4 * n);
+        ULONG v = ReadReg(Tsens[ctl], 0xA0 + 4 * n);
         if (v & (1u << 21)) { LONG t = (LONG)(v & 0xFFF); if (t & 0x800) t -= 0x1000; return t; }
         KeStallExecutionProcessor(5);
     }
@@ -142,18 +142,18 @@ static LONG Hottest(ULONG *where)
 static void SetRow(int d, ULONG row)
 {
     if (row == S.Cur[d]) return;
-    Wr(Epss[d], R_PERF, row); S.Cur[d] = row; S.Changes[d]++;
+    WriteReg(Epss[d], R_PERF, row); S.Cur[d] = row; S.Changes[d]++;
 }
 static void RestoreFirmware(void)
 {
-    for (int d = 0; d < 3; d++) if (Epss[d] && (S.Mask & (1u << d))) { Wr(Epss[d], R_PERF, S.Orig[d]); S.Cur[d] = S.Orig[d]; }
+    for (int d = 0; d < 3; d++) if (Epss[d] && (S.Mask & (1u << d))) { WriteReg(Epss[d], R_PERF, S.Orig[d]); S.Cur[d] = S.Orig[d]; }
 }
 static ULONG RowFor(int d, ULONG khz)
 {
     for (ULONG r = 0; r <= S.Top[d]; r++) if (S.Khz[d][r] >= khz) return r;
     return S.Top[d];
 }
-static void Tick(void)
+static void GovernorTick(void)
 {
     ULONG64 t = KeQueryInterruptTime(), dt = t - PrevTime; PrevTime = t;
     if (dt < S.DtMin) S.DtMin = (ULONG)dt;
@@ -213,7 +213,7 @@ static void Tick(void)
         ULONG l = 0;
         for (int c = 0; c < NCPU; c++) if ((DomainCpus[d] >> c) & 1 && load[c] > l) l = load[c];
         S.UtilHist[d][l / 100]++;
-        ULONG hw = Rd(Epss[d], R_DOMAIN) & 0xFF; S.DomainL[d] = hw;
+        ULONG hw = ReadReg(Epss[d], R_DOMAIN) & 0xFF; S.DomainL[d] = hw;
         if (!S.Tripped && hw != (S.Khz[d][S.Cur[d]] / 19200) && S.Khz[d][S.Cur[d]] % 19200 == 0) S.Mismatch[d]++;
         ULONG asked = Ppm.Enabled ? Op8DemandRow(demand, demandStamp, now, (unsigned)d, S.Rows[d]) : 32;
         if (!S.Tripped && asked < 32) {
@@ -231,7 +231,7 @@ static void Tick(void)
             Ppm.FallbackTicks[d]++;
         }
         S.Res[d][S.Cur[d]]++;
-        S.ReadBack[d] = Rd(Epss[d], R_PERF);
+        S.ReadBack[d] = ReadReg(Epss[d], R_PERF);
     }
     PublishLimit(t, 0);
 }
@@ -244,7 +244,7 @@ static VOID Governor(PVOID ctx)
     ULONG n = 0, every = 2000 / S.PeriodMs;
     for (;;) {
         if (KeWaitForSingleObject(&StopEvent, Executive, KernelMode, FALSE, &period) == STATUS_SUCCESS) break;
-        Tick();
+        GovernorTick();
         if (++n >= every) { n = 0; S.StatsWrites++; WriteValue(L"Stats", REG_BINARY, &S, sizeof(S)); WriteValue(L"Ppm", REG_BINARY, &Ppm, sizeof(Ppm)); WriteValue(L"Lim", REG_BINARY, &Lim, sizeof(Lim)); }
     }
     PsTerminateSystemThread(STATUS_SUCCESS);
@@ -263,7 +263,7 @@ static VOID Unload(PDRIVER_OBJECT driver)
     if (DemandReg) { ExUnregisterCallback(DemandReg); DemandReg = NULL; }
     if (LimitCb) { PublishLimit(KeQueryInterruptTime(), 1); ObDereferenceObject(LimitCb); LimitCb = NULL; }   /* Withdraw the limit. */
     RestoreFirmware();
-    for (int d = 0; d < 3; d++) { S.ReadBack[d] = Rd(Epss[d], R_PERF); S.DomainL[d] = Rd(Epss[d], R_DOMAIN) & 0xFF; }
+    for (int d = 0; d < 3; d++) { S.ReadBack[d] = ReadReg(Epss[d], R_PERF); S.DomainL[d] = ReadReg(Epss[d], R_DOMAIN) & 0xFF; }
     S.Stage = 100;
     WriteValue(L"Final", REG_BINARY, &S, sizeof(S));
     WriteValue(L"PpmFinal", REG_BINARY, &Ppm, sizeof(Ppm));
@@ -316,11 +316,11 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING serviceKey)
         if (t != INVALID_TEMP && t > -300 && t < 1500) S.SensorMask |= 1u << (c * 16 + n);
     }
     for (int d = 0; d < 3; d++) {
-        S.Enable[d] = Rd(Epss[d], R_ENABLE); S.Orig[d] = Rd(Epss[d], R_PERF);
+        S.Enable[d] = ReadReg(Epss[d], R_ENABLE); S.Orig[d] = ReadReg(Epss[d], R_PERF);
         S.Rows[d] = 32;
         for (int i = 0; i < 32; i++) {
-            ULONG x = Rd(Epss[d], R_LUT + 4 * i);
-            if (i > 0 && x == Rd(Epss[d], R_LUT + 4 * (i - 1))) { S.Rows[d] = i; break; }
+            ULONG x = ReadReg(Epss[d], R_LUT + 4 * i);
+            if (i > 0 && x == ReadReg(Epss[d], R_LUT + 4 * (i - 1))) { S.Rows[d] = i; break; }
             S.Khz[d][i] = (x >> 30) ? (x & 0xFF) * 19200 : 300000;
         }
         S.Top[d] = S.Rows[d] - 1; S.Floor[d] = floors[d] < S.Top[d] ? floors[d] : 0;

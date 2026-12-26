@@ -34,16 +34,16 @@ EFI_STATUS OpenRadioVotes(EFI_BOOT_SERVICES *bs){
  if(db->revision!=0x10000||rpm->revision!=0x10001||EFI_ERROR(rpm->valid(2,&valid))||!valid)return EFI_UNSUPPORTED;
  return rpm->create(2,OP8_RPMH_CLIENT, &handle);
 }
-static EFI_STATUS vote(UINT32 reg,UINT32 v){
+static EFI_STATUS SendVote(UINT32 reg,UINT32 v){
  UINT32 req=0;EFI_STATUS s=rpm->issue(handle,0,TRUE,reg,v,&req);if(!EFI_ERROR(s)&&req)s=rpm->churn(handle,req);return s;
 }
 EFI_STATUS RadioVote(CONST CHAR8*n,UINT32 mv,BOOLEAN on){
  UINT32 a=0;if(!handle||EFI_ERROR(db->address(db,n,&a))||((a>>16)&15)!=4)return EFI_NOT_FOUND;
- if(!on)return vote(a+4,0);
- EFI_STATUS s=vote(a,mv);if(!EFI_ERROR(s)&&n[0]=='l')s=vote(a+8,7);
- if(!EFI_ERROR(s))s=vote(a+4,1);return s;
+ if(!on)return SendVote(a+4,0);
+ EFI_STATUS s=SendVote(a,mv);if(!EFI_ERROR(s)&&n[0]=='l')s=SendVote(a+8,7);
+ if(!EFI_ERROR(s))s=SendVote(a+4,1);return s;
 }
 EFI_STATUS RadioBcm(BOOLEAN on){
  UINT32 a=0;if(!handle||EFI_ERROR(db->address(db,"SN12",&a))||((a>>16)&15)!=5)return EFI_NOT_FOUND;
- return vote(a,on?((1u<<30)|(1u<<29)|(1u<<14)|1):1u<<30);
+ return SendVote(a,on?((1u<<30)|(1u<<29)|(1u<<14)|1):1u<<30);
 }

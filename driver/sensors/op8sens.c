@@ -54,7 +54,7 @@ typedef struct {
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVCTX, Ctx)
 
 static PUNICODE_STRING ServiceKey; static WCHAR KeyBuf[256]; static UNICODE_STRING Key;
-static VOID Put(PCWSTR name, ULONG v) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &v, sizeof(v)); }
+static VOID SaveValue(PCWSTR name, ULONG v) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &v, sizeof(v)); }
 
 static VOID CopyOut(HID_XFER_PACKET *p, const VOID *src, ULONG n)
 {
@@ -138,10 +138,10 @@ static VOID OnSample(PVOID ctx, PVOID a1, PVOID a2)
         static const PCWSTR nS[] = { L"", L"S1", L"S2", L"S3", L"S4" }, nT[] = { L"", L"T1", L"T2", L"T3", L"T4" },
                             nR[] = { L"", L"R1", L"R2", L"R3", L"R4" };
         for (UCHAR id = 1; id <= NSENS; id++) {
-            Put(nS[id], c->s[id].samples); Put(nT[id], c->s[id].sent);
-            Put(nR[id], c->s[id].f.reporting | (ULONG)c->s[id].f.power << 8 | c->s[id].f.interval << 16);
+            SaveValue(nS[id], c->s[id].samples); SaveValue(nT[id], c->s[id].sent);
+            SaveValue(nR[id], c->s[id].f.reporting | (ULONG)c->s[id].f.power << 8 | c->s[id].f.interval << 16);
         }
-        Put(L"Notified", total); Put(L"LastSubmit", (ULONG)c->lastSubmit);
+        SaveValue(L"Notified", total); SaveValue(L"LastSubmit", (ULONG)c->lastSubmit);
     }
 }
 
@@ -181,7 +181,7 @@ static NTSTATUS EvtSelfManagedIoInit(WDFDEVICE d)
 {
     DEVCTX *c = Ctx(d);
     NTSTATUS s = VhfStart(c->vhf);
-    Put(L"VhfStart", (ULONG)s);
+    SaveValue(L"VhfStart", (ULONG)s);
     if (NT_SUCCESS(s)) WdfTimerStart(c->timer, WDF_REL_TIMEOUT_IN_MS(20));
     return s;
 }
@@ -199,7 +199,7 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
     WDF_OBJECT_ATTRIBUTES a; WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&a, DEVCTX);
     a.EvtCleanupCallback = EvtCleanup;
     WDFDEVICE d; NTSTATUS s = WdfDeviceCreate(&init, &a, &d);
-    Put(L"DeviceCreate", (ULONG)s);
+    SaveValue(L"DeviceCreate", (ULONG)s);
     if (!NT_SUCCESS(s)) return s;
     DEVCTX *c = Ctx(d);
     KeInitializeSpinLock(&c->lock);
@@ -216,7 +216,7 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
     NTSTATUS cs = ExCreateCallback(&c->cb, &oa, TRUE, TRUE);
     if (NT_SUCCESS(cs)) c->cbReg = ExRegisterCallback(c->cb, OnSample, c);
     /* Allow enumeration without a sample source. Input stays initializing until the first sample. */
-    Put(L"Callback", (ULONG)cs | (c->cbReg ? 0 : 1u << 31));
+    SaveValue(L"Callback", (ULONG)cs | (c->cbReg ? 0 : 1u << 31));
     WDF_TIMER_CONFIG tc; WDF_TIMER_CONFIG_INIT_PERIODIC(&tc, EvtTick, 20);
     WDF_OBJECT_ATTRIBUTES ta; WDF_OBJECT_ATTRIBUTES_INIT(&ta); ta.ParentObject = d;
     s = WdfTimerCreate(&tc, &ta, &c->timer);
@@ -228,8 +228,8 @@ static NTSTATUS EvtDeviceAdd(WDFDRIVER drv, PWDFDEVICE_INIT init)
     v.EvtVhfAsyncOperationSetFeature = EvtSetFeature;
     v.EvtVhfAsyncOperationGetInputReport = EvtGetInput;
     s = VhfCreate(&v, &c->vhf);
-    Put(L"VhfCreate", (ULONG)s);
-    Put(L"DescBytes", sizeof(Desc));
+    SaveValue(L"VhfCreate", (ULONG)s);
+    SaveValue(L"DescBytes", sizeof(Desc));
     return s;
 }
 
@@ -240,6 +240,6 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
     Key.Buffer = KeyBuf; Key.Length = reg->Length; Key.MaximumLength = sizeof(KeyBuf); ServiceKey = &Key;
     WDF_DRIVER_CONFIG cfg; WDF_DRIVER_CONFIG_INIT(&cfg, EvtDeviceAdd);
     NTSTATUS s = WdfDriverCreate(drv, reg, WDF_NO_OBJECT_ATTRIBUTES, &cfg, WDF_NO_HANDLE);
-    Put(L"DriverCreate", (ULONG)s);
+    SaveValue(L"DriverCreate", (ULONG)s);
     return s;
 }

@@ -375,7 +375,7 @@ static uint16_t answer(uint32_t service, uint16_t message, const uint8_t *q, uin
         CHECK(REV_PORT(modem.from) && qn == 11 && q[0] == 0x01 && q[4] == 0x02);
         modem.rev_dones++;
         modem.rev_done_result = q[3];
-        modem.rev_done_txn = le32(q + 7);
+        modem.rev_done_txn = get_le32(q + 7);
         modem.rev_done_from = modem.from;
         return (uint16_t)modem.rev_done_refuse;
     case 1u << 16 | 0x8f: /* the tunnel's keys: made up */
@@ -518,7 +518,7 @@ static uint16_t answer(uint32_t service, uint16_t message, const uint8_t *q, uin
     case 1u << 16 | 0x21:
         v = t_get(q, qn, 1, &n);
         if (modem.from == MDM_QRTR_IMS) { /* the IMS network ended, by the handle its start gave */
-            CHECK(v && n == 4 && le32(v) == 0x77000001u);
+            CHECK(v && n == 4 && get_le32(v) == 0x77000001u);
             modem.ims_stops++;
             if (!modem.ims_up)
                 return 26;
@@ -526,13 +526,13 @@ static uint16_t answer(uint32_t service, uint16_t message, const uint8_t *q, uin
             return 0;
         }
         modem.stops++;
-        CHECK(v && n == 4 && le32(v) == modem.handle);
+        CHECK(v && n == 4 && get_le32(v) == modem.handle);
         modem.session = false;
         return 0;
     case 1u << 16 | 0x2d:
         if (modem.from == MDM_QRTR_IMS) {
             v = t_get(q, qn, 0x10, &n);
-            CHECK(v && n == 4 && le32(v) == 0x100);
+            CHECK(v && n == 4 && get_le32(v) == 0x100);
             if (!modem.ims_up)
                 return 15;
             if (modem.ims_six)
@@ -692,7 +692,7 @@ static uint16_t answer(uint32_t service, uint16_t message, const uint8_t *q, uin
         uint32_t n2 = 0;
         const uint8_t *mode = t_get(q, qn, 0x10, &n2);
         v = t_get(q, qn, 1, &n);
-        CHECK(v && n == 5 && v[0] == 1 && le32(v + 1) == 7 && mode && n2 == 1 && mode[0] == 1);
+        CHECK(v && n == 5 && v[0] == 1 && get_le32(v + 1) == 7 && mode && n2 == 1 && mode[0] == 1);
         memcpy(raw + 4, modem.sms_stored, modem.sms_stored_n);
         t_add(0x01, raw, 4 + modem.sms_stored_n);
         return 0;
@@ -700,7 +700,7 @@ static uint16_t answer(uint32_t service, uint16_t message, const uint8_t *q, uin
     /* IMSA answers "invalid operation" until it is told the subscription, as the phone's modem does */
     case 0x21u << 16 | 0x33:
         v = t_get(q, qn, 0x10, &n);
-        CHECK(v && n == 4 && le32(v) == 0);
+        CHECK(v && n == 4 && get_le32(v) == 0);
         modem.ims_bound = true;
         return 0;
     case 0x21u << 16 | 0x20: {
@@ -788,20 +788,20 @@ int hk_mhi_send(struct hk_mhi *h, unsigned ch, const void *data, size_t n)
         return 0;
     }
     CHECK(ch == 20 && n >= 16 && d[0] == 3);
-    if (d[1] == 4 && n >= 16 + 20 && le32(d + 16 + 4) == MDM_DCM_SERVICE) { /* NEW_SERVER: our IMS data service */
-        CHECK((le32(d + 16 + 8) & 0xff) == 1 && le32(d + 16 + 12) == 1 && (le32(d + 16 + 8) >> 8 ? MDM_DCM_PORT2 : MDM_DCM_PORT) == le32(d + 16 + 16));
+    if (d[1] == 4 && n >= 16 + 20 && get_le32(d + 16 + 4) == MDM_DCM_SERVICE) { /* NEW_SERVER: our IMS data service */
+        CHECK((get_le32(d + 16 + 8) & 0xff) == 1 && get_le32(d + 16 + 12) == 1 && (get_le32(d + 16 + 8) >> 8 ? MDM_DCM_PORT2 : MDM_DCM_PORT) == get_le32(d + 16 + 16));
         modem.dcm_announced++;
         return 0;
     }
     if (d[1] == 1 && ((uint32_t)(d[14] | d[15] << 8) == IMS_PORT || (uint32_t)(d[14] | d[15] << 8) == IMS_PORT + 1)) { /* DATA from our IMS data service to the modem's IMS */
-        uint32_t size = le32(d + 4);
+        uint32_t size = get_le32(d + 4);
         CHECK((uint32_t)(d[10] | d[11] << 8) == (d[14] == IMS_PORT ? MDM_DCM_PORT : MDM_DCM_PORT2) && d[12] == 3 && size <= 128 && 16 + size <= n && modem.dcm_count < 16);
         memcpy(modem.dcm_got[modem.dcm_count], d + 16, size);
         modem.dcm_n[modem.dcm_count++] = size;
         return 0;
     }
     if (d[1] == 1 && !modem.silent) { /* DATA: a QMI request */
-        uint32_t size = le32(d + 4), port = (uint32_t)(d[14] | d[15] << 8), service = 0, qn;
+        uint32_t size = get_le32(d + 4), port = (uint32_t)(d[14] | d[15] << 8), service = 0, qn;
         const uint8_t *m = d + 16;
         static uint8_t pk[16 + 7 + 7 + sizeof(tl)];
         uint8_t result[4] = {0, 0, 0, 0}, *o = pk + 16;
@@ -889,7 +889,7 @@ static uint32_t w_take(void *c, uint8_t *m, uint32_t size)
 }
 static void w_give(void *c, const uint8_t *m, uint32_t n)
 {
-    CHECK(from_count < 64 && n <= 512 && n >= 12 && le32(m + 4) == n);
+    CHECK(from_count < 64 && n <= 512 && n >= 12 && get_le32(m + 4) == n);
     memcpy(from_driver[from_count], m, n);
     from_n[from_count++] = n;
 }
@@ -905,7 +905,7 @@ static uint32_t w2_take(void *c, uint8_t *m, uint32_t size)
 }
 static void w2_give(void *c, const uint8_t *m, uint32_t n)
 {
-    CHECK(w2_count < 32 && n <= 512 && n >= 12 && le32(m + 4) == n);
+    CHECK(w2_count < 32 && n <= 512 && n >= 12 && get_le32(m + 4) == n);
     memcpy(w2_out[w2_count++], m, n);
 }
 static uint32_t w_net_take(void *c, uint8_t *pk, uint32_t size)
@@ -943,10 +943,10 @@ static uint32_t w2_ask(const uint8_t *service, uint32_t cid, uint32_t set, const
         memcpy(w2_in + 48, in_, n);
     w2_n = 48 + n;
     w2_count = 0;
-    CHECK(mbim_poll(&host_platform, r) && w2_count >= 1 && le32(w2_out[0]) == 0x80000003u && le32(w2_out[0] + 8) == 900 + cid);
+    CHECK(mbim_poll(&host_platform, r) && w2_count >= 1 && get_le32(w2_out[0]) == 0x80000003u && get_le32(w2_out[0] + 8) == 900 + cid);
     *info = w2_out[0] + 48;
-    *k = le32(w2_out[0] + 44);
-    return le32(w2_out[0] + 40);
+    *k = get_le32(w2_out[0] + 44);
+    return get_le32(w2_out[0] + 40);
 }
 static uint32_t dev_read(void *c, uint32_t off) { return 0; }
 static const struct hk_mhi_ops dev = {.read = dev_read};
@@ -1129,24 +1129,24 @@ static const uint8_t *w_command(uint32_t cid, uint32_t set, const void *info, ui
     memset(fresh, 0, sizeof(fresh));
     w_send(3, cid, set, info, n);
     CHECK(mbim_poll(&host_platform, &r) && from_count >= 1);
-    CHECK(le32(from_driver[0]) == 0x80000003u && le32(from_driver[0] + 8) == tid && le32(from_driver[0] + 36) == cid);
-    *status = le32(from_driver[0] + 40);
-    *k = le32(from_driver[0] + 44);
+    CHECK(get_le32(from_driver[0]) == 0x80000003u && get_le32(from_driver[0] + 8) == tid && get_le32(from_driver[0] + 36) == cid);
+    *status = get_le32(from_driver[0] + 40);
+    *k = get_le32(from_driver[0] + 44);
     return from_driver[0] + 48;
 }
 /* the notification of command `cid` among what came back since; NULL when there is none */
 static const uint8_t *w_notified(uint32_t cid, uint32_t *k)
 {
     for (uint32_t i = 0; i < from_count; i++)
-        if (le32(from_driver[i]) == 0x80000007u && le32(from_driver[i] + 36) == cid) {
-            *k = le32(from_driver[i] + 40);
+        if (get_le32(from_driver[i]) == 0x80000007u && get_le32(from_driver[i] + 36) == cid) {
+            *k = get_le32(from_driver[i] + 40);
             return from_driver[i] + 44;
         }
     return NULL;
 }
 static bool w_text(const uint8_t *info, uint32_t n, uint32_t at, const char *want)
 {
-    uint32_t off = le32(info + at), size = le32(info + at + 4), len = (uint32_t)strlen(want);
+    uint32_t off = get_le32(info + at), size = get_le32(info + at + 4), len = (uint32_t)strlen(want);
     if (size != 2 * len || off > n || size > n - off)
         return false;
     for (uint32_t i = 0; i < len; i++)
@@ -1190,7 +1190,7 @@ static void polls(unsigned count)
     from_count = 0;
     for (unsigned i = 0; i < count; i++) {
         memset(fresh, 0, sizeof(fresh));
-        poll(&host_platform, &r);
+        poll_modem(&host_platform, &r);
         mbim_poll(&host_platform, &r);
     }
 }
@@ -1253,12 +1253,12 @@ int main(int argc, char **argv)
     /* before the modem answered: OPEN is refused */
     w_send(1, 0, 0, NULL, 0);
     from_count = 0;
-    CHECK(mbim_poll(p, &r) && from_count == 1 && le32(from_driver[0]) == 0x80000001u && le32(from_driver[0] + 12) == 2);
+    CHECK(mbim_poll(p, &r) && from_count == 1 && get_le32(from_driver[0]) == 0x80000001u && get_le32(from_driver[0] + 12) == 2);
 
     /* the start's last step: the device's number, the card; the radio stays as it is */
-    identity(p, &r);
+    read_device_id(p, &r);
     cell.modem = true;
-    poll(p, &r);
+    poll_modem(p, &r);
     CHECK(r.id_result == 0 && r.device_id_digits == 15 && r.uim_result == 0 && r.iccid_result == 0 && r.iccid_digits == 19);
     CHECK(!cell.radio && cell.ready == MDM_READY_OFF && cell.reg == MDM_REG_DEREGISTERED && cell.rssi == 99 && !cell.subscriber_id[0]);
     CHECK(modem.asked[2][0x2e] == 0 && modem.provisions == 0 && modem.asked[3][0x24] == 0 && modem.files == 1);
@@ -1266,17 +1266,17 @@ int main(int argc, char **argv)
     /* OPEN, and what Windows asks first */
     w_send(1, 0, 0, NULL, 0);
     from_count = 0;
-    CHECK(mbim_poll(p, &r) && from_count == 1 && le32(from_driver[0]) == 0x80000001u && le32(from_driver[0] + 12) == 0);
+    CHECK(mbim_poll(p, &r) && from_count == 1 && get_le32(from_driver[0]) == 0x80000001u && get_le32(from_driver[0] + 12) == 0);
     info = w_command(1, 0, NULL, 0, &status, &k);
     CHECK(status == 0 && w_text(info, k, 40, ID_DEVICE));
     info = w_command(2, 0, NULL, 0, &status, &k);
-    CHECK(status == 0 && le32(info) == 0 && le32(info + 8) == 0 && w_text(info, k, 12, ID_CARD));
+    CHECK(status == 0 && get_le32(info) == 0 && get_le32(info + 8) == 0 && w_text(info, k, 12, ID_CARD));
     info = w_command(3, 0, NULL, 0, &status, &k);
-    CHECK(status == 0 && le32(info + 4) == 0);
+    CHECK(status == 0 && get_le32(info + 4) == 0);
     info = w_command(9, 0, NULL, 0, &status, &k);
-    CHECK(status == 0 && le32(info + 4) == 1 && modem.asked[3][0x24] == 0); /* (radio off: the network is not asked) */
+    CHECK(status == 0 && get_le32(info + 4) == 1 && modem.asked[3][0x24] == 0); /* (radio off: the network is not asked) */
     info = w_command(13, 0, NULL, 0, &status, &k);
-    CHECK(status == 0 && w_text(info + 12, k - 12, 20, APN_MODEM) && le32(info + 12 + 28) == 0 && le32(info + 12 + 36) == 0 && le32(info + 12 + 48) == 1);
+    CHECK(status == 0 && w_text(info + 12, k - 12, 20, APN_MODEM) && get_le32(info + 12 + 28) == 0 && get_le32(info + 12 + 36) == 0 && get_le32(info + 12 + 48) == 1);
     CHECK(!has(&cell, sizeof(cell), "profileuser") && !has(&cell, sizeof(cell), "profilepass") && !has(&qrtr, sizeof(qrtr), "profilepass"));
     /* a connect now is refused without a request to the modem */
     k = connect_info(in8, 1, APN_WIN, "", "", 0);
@@ -1286,7 +1286,7 @@ int main(int argc, char **argv)
     /* Windows turns the radio on: "not ready" once, then accepted */
     p32(in8, 1);
     info = w_command(3, 1, in8, 4, &status, &k);
-    CHECK(status == 0 && le32(info + 4) == 1 && modem.mode == 0 && modem.asked[2][0x2e] == 2 && r.online_tries == 2 && r.online_result == 0 &&
+    CHECK(status == 0 && get_le32(info + 4) == 1 && modem.mode == 0 && modem.asked[2][0x2e] == 2 && r.online_tries == 2 && r.online_result == 0 &&
           cell.radio && poll_at == 0 && radio_at != 0);
     /* the service loop's polls: the USIM made the subscription, read, the home network, searching, registered */
     polls(1);
@@ -1295,7 +1295,7 @@ int main(int argc, char **argv)
     CHECK(cell.ready == MDM_READY_INITIALIZED && r.imsi_result == 0 && r.imsi_digits == 15 && r.home_result == 0 && r.home_id_digits == 5 &&
           r.home_name_chars == 8);
     v = w_notified(2, &k);
-    CHECK(v && le32(v) == 1 && w_text(v, k, 4, ID_SUB) && w_text(v, k, 12, ID_CARD));
+    CHECK(v && get_le32(v) == 1 && w_text(v, k, 4, ID_SUB) && w_text(v, k, 12, ID_CARD));
     {   /* the modem will not tell the home network: Windows' first question is answered from the card, at once */
         char id[7], name[21];
         uint32_t files = modem.files;
@@ -1318,27 +1318,27 @@ int main(int argc, char **argv)
     CHECK(cell.reg == MDM_REG_SEARCHING || cell.reg == MDM_REG_HOME);
     /* the signal is told as measured, also before (or without) a registration */
     v = w_notified(11, &k);
-    CHECK(cell.rssi == 20 && (!v || le32(v) == 20) && mbim.told.rssi == 20);
+    CHECK(cell.rssi == 20 && (!v || get_le32(v) == 20) && mbim.told.rssi == 20);
     polls(3);
     CHECK(cell.reg == MDM_REG_HOME && cell.packet == MDM_PACKET_ATTACHED && cell.data_class == MDM_CLASS_LTE && cell.rssi == 20 && !r.roaming);
     CHECK(r.rates_result == 0 && r.rate_up_kbps == 50000 && r.rate_down_kbps == 150000 && modem.asked[1][0x23] == 1);
     v = w_notified(9, &k);
-    CHECK(v && le32(v + 4) == 3 && le32(v + 12) == 0x20 && w_text(v, k, 20, "00101") && w_text(v, k, 28, NAME_NET));
+    CHECK(v && get_le32(v + 4) == 3 && get_le32(v + 12) == 0x20 && w_text(v, k, 20, "00101") && w_text(v, k, 28, NAME_NET));
     v = w_notified(10, &k);
-    CHECK(v && le32(v + 4) == 2 && le32(v + 12) == 50000000 && le32(v + 20) == 150000000);
+    CHECK(v && get_le32(v + 4) == 2 && get_le32(v + 12) == 50000000 && get_le32(v + 20) == 150000000);
     CHECK(!w_notified(11, &k)); /* (told already, and the same) */
     info = w_command(6, 0, NULL, 0, &status, &k);
-    CHECK(status == 0 && w_text(info, k, 0, "00101") && w_text(info, k, 12, NAME_NET) && le32(info + 8) == 0x11);
+    CHECK(status == 0 && w_text(info, k, 0, "00101") && w_text(info, k, 12, NAME_NET) && get_le32(info + 8) == 0x11);
     CHECK(modem.provisions == 1 && modem.files == 2);
 
     /* the session: refused by the network with its cause, then accepted with what Windows named */
     k = connect_info(in8, 1, "wrong.test", "", "", 0);
     info = w_command(12, 1, in8, k, &status, &k);
-    CHECK(status == 2 && le32(info + 4) == 3 && le32(info + 32) == 33 && link_calls == 0 && r.format_result == 0 && r.data_iface == 4 &&
+    CHECK(status == 2 && get_le32(info + 4) == 3 && get_le32(info + 32) == 33 && link_calls == 0 && r.format_result == 0 && r.data_iface == 4 &&
           r.end_type == 6 && r.end_verbose == 33 && !data.up);
     k = connect_info(in8, 1, APN_WIN, "someone", "something", 2);
     info = w_command(12, 1, in8, k, &status, &k);
-    CHECK(status == 0 && le32(info + 4) == 1 && le32(info + 12) == 1 && le32(info + 32) == 0 && modem.starts == 2 && modem.session &&
+    CHECK(status == 0 && get_le32(info + 4) == 1 && get_le32(info + 12) == 1 && get_le32(info + 32) == 0 && modem.starts == 2 && modem.session &&
           modem.asked[0x1a][0x20] == 1);
     CHECK(link_calls == 1 && link_state == 1 && data.up && cell.activation == MDM_ACT_ACTIVATED && r.settings_result == 0 && r.address_kind == 1 &&
           r.dns_servers == 2 && r.mtu == 1430);
@@ -1353,7 +1353,7 @@ int main(int argc, char **argv)
     v = t_get(modem.start_tlvs, modem.start_n, 0x19, &n);
     CHECK(v && n == 1 && v[0] == 4);
     v = w_notified(15, &k);
-    CHECK(v && k == 80 && le32(v + 4) == 15 && le32(v + 60) == 30 && v[64] == 10 && v[67] == 41 && v[71] == 42 && v[72] == 198 && le32(v + 52) == 1430);
+    CHECK(v && k == 80 && get_le32(v + 4) == 15 && get_le32(v + 60) == 30 && v[64] == 10 && v[67] == 41 && v[71] == 42 && v[72] == 198 && get_le32(v + 52) == 1430);
 
     /* packets: Windows' IPv4 packet to the modem in a QMAP frame of our mux, one that is not IPv4 dropped; the modem's
        packet to Windows as it is */
@@ -1363,16 +1363,16 @@ int main(int argc, char **argv)
         memset(six, 0x22, sizeof(six)); six[0] = 0x60;
         memcpy(packets_in[pin_head % 8], four, 60); pin_n[pin_head++ % 8] = 60;
         memcpy(packets_in[pin_head % 8], six, 60); pin_n[pin_head++ % 8] = 60;
-        CHECK(pump());
+        CHECK(run_host_events());
         CHECK(modem.up_frames == 1 && modem.up_last_n == 64 && modem.up_last[0] == 0 && modem.up_last[1] == MDM_DATA_MUX && modem.up_last[2] == 0 &&
               modem.up_last[3] == 60 && memcmp(modem.up_last + 4, four, 60) == 0);
         CHECK(net.from_host == 2 && net.not_ip4 == 1 && net.dropped == 0 && data.to_modem == 1 && data.bytes_to_modem == 60);
         memset(frame, 0x33, sizeof(frame));
         frame[0] = 0; frame[1] = MDM_DATA_MUX; frame[2] = 0; frame[3] = 80; frame[4] = 0x45;
         mdm_receive(MDM_DATA_DL, frame, sizeof(frame));
-        CHECK(pump() && pout_count == 1 && pout_n == 80 && packet_out[0] == 0x45 && packet_out[79] == 0x33 && data.bytes_from_modem == 80);
+        CHECK(run_host_events() && pout_count == 1 && pout_n == 80 && packet_out[0] == 0x45 && packet_out[79] == 0x33 && data.bytes_from_modem == 80);
         info = w_command(20, 0, NULL, 0, &status, &k);
-        CHECK(status == 0 && k == 48 && le32(info + 8) == 80 && le32(info + 16) == 1 && le32(info + 24) == 60 && le32(info + 32) == 1);
+        CHECK(status == 0 && k == 48 && get_le32(info + 8) == 80 && get_le32(info + 16) == 1 && get_le32(info + 24) == 60 && get_le32(info + 32) == 1);
     }
 
     /* the network ends the session: the adapter's link goes, Windows is told, the handle is given back */
@@ -1380,14 +1380,14 @@ int main(int argc, char **argv)
     polls(1);
     CHECK(r.session_lost == 1 && link_calls == 2 && link_state == 0 && !data.up && modem.stops == 1 && cell.activation == MDM_ACT_DEACTIVATED);
     v = w_notified(12, &k);
-    CHECK(v && le32(v + 4) == 3);
+    CHECK(v && get_le32(v + 4) == 3);
     v = w_notified(15, &k);
-    CHECK(v && k == 60 && le32(v + 4) == 0);
+    CHECK(v && k == 60 && get_le32(v + 4) == 0);
     {
         uint8_t four[40];
         memset(four, 0x11, sizeof(four)); four[0] = 0x45;
         memcpy(packets_in[pin_head % 8], four, 40); pin_n[pin_head++ % 8] = 40;
-        CHECK(pump() && modem.up_frames == 1 && net.dropped == 1); /* (no session: not sent) */
+        CHECK(run_host_events() && modem.up_frames == 1 && net.dropped == 1); /* (no session: not sent) */
     }
 
     /* again with the modem's own access point; Windows turns the radio off: the session ends first */
@@ -1398,7 +1398,7 @@ int main(int argc, char **argv)
           !t_get(modem.start_tlvs, modem.start_n, 0x17, &n) && modem.start_n == 4);
     p32(in8, 0);
     info = w_command(3, 1, in8, 4, &status, &k);
-    CHECK(status == 0 && le32(info + 4) == 0 && modem.mode == 1 && modem.stops == 2 && link_state == 0 && !cell.radio &&
+    CHECK(status == 0 && get_le32(info + 4) == 0 && modem.mode == 1 && modem.stops == 2 && link_state == 0 && !cell.radio &&
           cell.reg == MDM_REG_DEREGISTERED && cell.packet == MDM_PACKET_DETACHED);
     CHECK(w_notified(12, &k) && w_notified(9, &k) && w_notified(10, &k));
     /* and on again: registered at once this time; a session; Windows ends it */
@@ -1417,7 +1417,7 @@ int main(int argc, char **argv)
         CHECK(status == 0 && link_state == 1);
         p32(in8, 0);
         info = w_command(3, 1, in8, 4, &status, &k);
-        CHECK(status == 0 && le32(info + 4) == 0 && modem.mode == 0 && modem.stops == stops + 1 && link_state == 0 && cell.radio && cell.data_off);
+        CHECK(status == 0 && get_le32(info + 4) == 0 && modem.mode == 0 && modem.stops == stops + 1 && link_state == 0 && cell.radio && cell.data_off);
         polls(3);
         CHECK(cell.radio && r.registration == 1 && cell.reg == MDM_REG_DEREGISTERED && cell.packet == MDM_PACKET_DETACHED && cell.rssi == 99 && !cell.serving_id[0] && cell.sms_road);
         k = connect_info(in8, 1, APN_WIN, "", "", 0);
@@ -1439,7 +1439,7 @@ int main(int argc, char **argv)
         CHECK(cell.reg == MDM_REG_DEREGISTERED && cell.sms_road);
         p32(in8, 1);
         info = w_command(3, 1, in8, 4, &status, &k);
-        CHECK(status == 0 && le32(info + 4) == 1 && !cell.data_off);
+        CHECK(status == 0 && get_le32(info + 4) == 1 && !cell.data_off);
         /* a start with the switch off, where Windows never asks: online by itself, shown as off */
         modem.mode = 1; cell.radio = false; switch_known = false; radio_step_at = 0;
         radio_step(p, &r);
@@ -1463,7 +1463,7 @@ int main(int argc, char **argv)
     CHECK(status == 0 && link_state == 1);
     k = connect_info(in8, 0, "", "", "", 0);
     info = w_command(12, 1, in8, k, &status, &k);
-    CHECK(status == 0 && le32(info + 4) == 3 && modem.stops == 3 && link_state == 0 && r.stop_result == 0);
+    CHECK(status == 0 && get_le32(info + 4) == 3 && modem.stops == 3 && link_state == 0 && r.stop_result == 0);
 
     /* a network that does not say whether it is the card's own: told apart by its code */
     modem.roaming_said = false;
@@ -1476,7 +1476,7 @@ int main(int argc, char **argv)
     polls(1);
     CHECK(cell.ready == MDM_READY_LOCKED && cell.pin == 1);
     v = w_notified(2, &k);
-    CHECK(v && le32(v) == 6 && le32(v + 8) == 0);
+    CHECK(v && get_le32(v) == 6 && get_le32(v + 8) == 0);
     {
         uint32_t uim = 0, before;
         for (unsigned i = 0; i < 0x100; i++)
@@ -1498,7 +1498,7 @@ int main(int argc, char **argv)
     polls(1);
     CHECK(cell.ready == MDM_READY_NO_SIM && !cell.iccid[0] && !cell.subscriber_id[0] && !cell.home_id[0] && !cell.home_name[0]);
     v = w_notified(2, &k);
-    CHECK(v && le32(v) == 2 && k == 28);
+    CHECK(v && get_le32(v) == 2 && k == 28);
     /* and put back, ready: read again */
     modem.card = 1;
     modem.app_state = 1;
@@ -1506,7 +1506,7 @@ int main(int argc, char **argv)
     CHECK(cell.ready == MDM_READY_INITIALIZED && modem.provisions == 2 && modem.files == 4 && r.provision_tries == 1);
 
     /* the counts and lengths for the result; the identifiers are in neither the result nor the log */
-    fill(&r, &dev, NULL);
+    fill_result(&r, &dev, NULL);
     if (argc > 1)
         printf("opens %u open %u commands %u radio_sets %u radio_on %u connects %u disconnects %u ready %u reg %u packet %u class %#x rssi %u "
                "serving %u/%u profile %u/%u net %u/%u/%u in %u out %u apn %u\n", r.mbim_opens, r.mbim_open, r.mbim_commands, r.radio_sets,
@@ -1561,7 +1561,7 @@ int main(int argc, char **argv)
         ims_network(p, &r, &ims_start); /* (the start's answer is not waited for; another request may go in between) */
         CHECK(ims_start.on && modem.dcm_count == 1 && qrtr.client == MDM_QRTR_CLIENT);
         for (int turn = 0; turn < 50 && !ims_wait(p, &ims_start); turn++)
-            pump();
+            run_host_events();
         CHECK(!ims_start.on && !ims_wait(p, &ims_start) && !qrtr.later.waiting);
         CHECK(!dcm.activate && modem.ims_starts == 1 && modem.asked[1][0x20] == before + 1 && qrtr.client == MDM_QRTR_CLIENT);
         CHECK(modem.dcm_count == 2 && modem.dcm_n[1] == sizeof(want_ind) && memcmp(modem.dcm_got[1], want_ind, sizeof(want_ind)) == 0);
@@ -1608,7 +1608,7 @@ int main(int argc, char **argv)
             mdm_qrtr_packet(&qrtr, pk, 16 + ((sizeof(drop) + 3) & ~3u));
             CHECK(modem.dcm_count == 6 && dcm.close && !dcm.activate);
             for (int turn = 0; turn < 50 && !ims_wait(p, &ims_start); turn++)
-                pump();
+                run_host_events();
             CHECK(!ims_start.on && ims_start.handle == 0x77000001u && modem.dcm_count == 6 && dcm.close);
             ims_close(p, &ims_start);
             CHECK(modem.ims_stops == 2 && !modem.ims_up && modem.dcm_count == 7 && memcmp(modem.dcm_got[6], want_closed, sizeof(want_closed)) == 0);
@@ -1620,7 +1620,7 @@ int main(int argc, char **argv)
             CHECK(modem.dcm_count == 5 && dcm.activate);
             ims_network(p, &r, &ims_start);
             for (int turn = 0; turn < 50 && !ims_wait(p, &ims_start); turn++)
-                pump();
+                run_host_events();
             CHECK(modem.dcm_count == 6 && modem.dcm_n[5] == sizeof(want_failed) && memcmp(modem.dcm_got[5], want_failed, sizeof(want_failed)) == 0 &&
                   dcm.text[0] == 0 && has(said, said_n, "start of profile 2 1/14 (handle none), settings 1/15: an address of 0 letters"));
             modem.ims_refuse = false;
@@ -1641,7 +1641,7 @@ int main(int argc, char **argv)
             CHECK(modem.dcm_count == 7 && dcm.activate && dcm.family == 1);
             ims_network(p, &r, &ims_start);
             for (int turn = 0; turn < 50 && !ims_wait(p, &ims_start); turn++)
-                pump();
+                run_host_events();
             CHECK(modem.dcm_count == 8 && modem.dcm_n[7] == sizeof(want_six) && memcmp(modem.dcm_got[7], want_six, sizeof(want_six)) == 0 &&
                   has(said, said_n, "family 6 0/0, start of profile 2 0/0 (handle given), settings 0/0: an address of 20 letters"));
             CHECK(!has(said, said_n, "2001:db8"));
@@ -1689,7 +1689,7 @@ int main(int argc, char **argv)
         events_setup(p);
         CHECK(sms.ready && voice_events && modem.told_arrivals && modem.told_calls && modem.told_ussd && modem.asked[5][0x01] == 1 && modem.asked[9][0x03] == 2);
         from_count = 0;
-        CHECK(mbim_poll(p, &r) && (info = w_notified(1, &k)) && k == 24 && le32(info) == 1 && memcmp(from_driver[0] + 20, sms_id, 16) == 0);
+        CHECK(mbim_poll(p, &r) && (info = w_notified(1, &k)) && k == 24 && get_le32(info) == 1 && memcmp(from_driver[0] + 20, sms_id, 16) == 0);
         /* a message handed over by the network (transaction 0x11223344, to be acknowledged): kept with an empty
            service-centre field, acknowledged, Windows told its place, reads it there */
         memset(pk, 0, sizeof(pk));
@@ -1706,14 +1706,14 @@ int main(int argc, char **argv)
         CHECK(modem.ack_n == 1 && memcmp(modem.ack, "\x44\x33\x22\x11\x01\x01", 6) == 0);
         CHECK(!has(qrtr.event, sizeof(qrtr.event), "MSGBODY1") && !has(qrtr.reply, sizeof(qrtr.reply), "MSGBODY1"));
         from_count = 0;
-        CHECK(mbim_poll(p, &r) && (info = w_notified(5, &k)) && k == 8 && le32(info) == 2 && le32(info + 4) == 1);
+        CHECK(mbim_poll(p, &r) && (info = w_notified(5, &k)) && k == 8 && get_le32(info) == 2 && get_le32(info + 4) == 1);
         p32(rq, 0); p32(rq + 4, 1); p32(rq + 8, 1);
         from_count = 0;
         w_send(3, 2, 0, rq, 12);
         memcpy(to_driver[(to_head - 1) % 8] + 20, sms_id, 16);
-        CHECK(mbim_poll(p, &r) && from_count == 1 && le32(from_driver[0] + 40) == 0 && le32(from_driver[0] + 48 + 4) == 1);
-        at = 48 + le32(from_driver[0] + 48 + 8);
-        CHECK(le32(from_driver[0] + at) == 1 && le32(from_driver[0] + at + 12) == sizeof(tpdu) + 1 && from_driver[0][at + 16] == 0 &&
+        CHECK(mbim_poll(p, &r) && from_count == 1 && get_le32(from_driver[0] + 40) == 0 && get_le32(from_driver[0] + 48 + 4) == 1);
+        at = 48 + get_le32(from_driver[0] + 48 + 8);
+        CHECK(get_le32(from_driver[0] + at) == 1 && get_le32(from_driver[0] + at + 12) == sizeof(tpdu) + 1 && from_driver[0][at + 16] == 0 &&
               memcmp(from_driver[0] + at + 17, tpdu, sizeof(tpdu)) == 0);
         /* the same with no room (all places hold messages Windows has not read): not kept, and then not acknowledged either */
         for (uint32_t i = 0; i < MDM_SMS_SLOTS; i++)
@@ -1748,13 +1748,13 @@ int main(int argc, char **argv)
         from_count = 0;
         w_send(3, 3, 1, rq, 12 + 1 + sizeof(tpdu));
         memcpy(to_driver[(to_head - 1) % 8] + 20, sms_id, 16);
-        CHECK(mbim_poll(p, &r) && le32(from_driver[0] + 40) == 0 && le32(from_driver[0] + 44) == 4 && le32(from_driver[0] + 48) == 0x2a);
+        CHECK(mbim_poll(p, &r) && get_le32(from_driver[0] + 40) == 0 && get_le32(from_driver[0] + 44) == 4 && get_le32(from_driver[0] + 48) == 0x2a);
         CHECK(modem.sms_sent_n == 1 + sizeof(tpdu) && modem.sms_sent[0] == 0 && memcmp(modem.sms_sent + 1, tpdu, sizeof(tpdu)) == 0 && sms.out == 1);
         modem.sms_refuse = 0x38;
         from_count = 0;
         w_send(3, 3, 1, rq, 12 + 1 + sizeof(tpdu));
         memcpy(to_driver[(to_head - 1) % 8] + 20, sms_id, 16);
-        CHECK(mbim_poll(p, &r) && le32(from_driver[0] + 40) == 2 && sms.unsent == 1 && has(said, said_n, "from Windows, by the cellular network: result 1 error 56"));
+        CHECK(mbim_poll(p, &r) && get_le32(from_driver[0] + 40) == 2 && sms.unsent == 1 && has(said, said_n, "from Windows, by the cellular network: result 1 error 56"));
         modem.sms_refuse = 0;
         /* no cellular network, IMS on Wi-Fi: sent by IMS, and one that came by IMS acknowledged by it */
         {
@@ -1765,14 +1765,14 @@ int main(int argc, char **argv)
             from_count = 0;
             w_send(3, 3, 1, rq, 12 + 1 + sizeof(tpdu));
             memcpy(to_driver[(to_head - 1) % 8] + 20, sms_id, 16);
-            CHECK(mbim_poll(p, &r) && le32(from_driver[0] + 40) == 7 && sms.unsent == 1); /* (without IMS: not registered) */
+            CHECK(mbim_poll(p, &r) && get_le32(from_driver[0] + 40) == 7 && sms.unsent == 1); /* (without IMS: not registered) */
             modem.ims_up = modem.sms_on_ims = true;
             ims_state(p);
             CHECK(cell.sms_ims);
             from_count = 0;
             w_send(3, 3, 1, rq, 12 + 1 + sizeof(tpdu));
             memcpy(to_driver[(to_head - 1) % 8] + 20, sms_id, 16);
-            CHECK(mbim_poll(p, &r) && le32(from_driver[0] + 40) == 0 && sms.out == 2 && has(said, said_n, "by IMS over Wi-Fi: result 0 error 0"));
+            CHECK(mbim_poll(p, &r) && get_le32(from_driver[0] + 40) == 0 && sms.out == 2 && has(said, said_n, "by IMS over Wi-Fi: result 0 error 0"));
             memset(sms.slot, 0, sizeof(sms.slot));
             size = 7 + 3 + 8 + sizeof(tpdu) + 4;
             p32(pk + 4, size); pk[21] = (uint8_t)(3 + 8 + sizeof(tpdu) + 4); pk[23] = 0x11; pk[24] = (uint8_t)(8 + sizeof(tpdu));
@@ -2032,16 +2032,16 @@ int main(int argc, char **argv)
             rest_wanted = true; clock_ns += 5000000000ull; rest_step(&q, false); CHECK(!resting.held);
             /* the pump: rings only, everything once a second */
             run.p = &q; ring_polls = looks = 0; resting.look_at = 0;
-            pump(); CHECK(looks == 1 && ring_polls == 0);
-            for (unsigned i = 0; i < 9; i++) { clock_ns += 100000000; pump(); }
+            run_host_events(); CHECK(looks == 1 && ring_polls == 0);
+            for (unsigned i = 0; i < 9; i++) { clock_ns += 100000000; run_host_events(); }
             CHECK(looks == 1 && ring_polls == 9);
             /* asleep: looked at every second, its doorbells left alone for 30 s, and rung when something is unsent */
-            state_now = HK_MHI_STATE_M2; clock_ns += 200000000; pump(); CHECK(looks == 1 && resting.looks == 2 && resting.asleep == 1);
-            clock_ns += 1000000000; sending = true; pump(); CHECK(looks == 2); sending = false;
-            clock_ns += 1000000000; pump(); CHECK(looks == 2); clock_ns += 30000000000ull; pump(); CHECK(looks == 3);
+            state_now = HK_MHI_STATE_M2; clock_ns += 200000000; run_host_events(); CHECK(looks == 1 && resting.looks == 2 && resting.asleep == 1);
+            clock_ns += 1000000000; sending = true; run_host_events(); CHECK(looks == 2); sending = false;
+            clock_ns += 1000000000; run_host_events(); CHECK(looks == 2); clock_ns += 30000000000ull; run_host_events(); CHECK(looks == 3);
             /* the screen dark: looked at every 10 s */
             { uint32_t n = resting.looks; screen_dark = true; q.dark = is_dark; q.screen = light; calls_n = 0;
-              CHECK(!quiet_step(&q) && resting.quiet); for (unsigned i = 0; i < 25; i++) { clock_ns += 1000000000; quiet_step(&q); pump(); }
+              CHECK(!quiet_step(&q) && resting.quiet); for (unsigned i = 0; i < 25; i++) { clock_ns += 1000000000; quiet_step(&q); run_host_events(); }
               CHECK(resting.looks == n + 2 && resting.dark_looks == 2 && resting.dark_asleep == 2 && lights == 0);
               /* a call that comes in: lit once, everything looked at again; the screen put out while it rings stays out */
               calls_n = 1; calls[0].state = 2; calls[0].direction = 2; CHECK(quiet_step(&q) && lights == 1 && !resting.quiet);
@@ -2051,7 +2051,7 @@ int main(int argc, char **argv)
               calls_n = 0; screen_dark = false; quiet_step(&q); CHECK(!resting.quiet); calls_n = 1; calls[0].state = 2; quiet_step(&q); CHECK(lights == 2);
               calls_n = 0; q.dark = NULL; quiet_step(&q); memset(&calls[0], 0, sizeof(calls[0])); }
             state_now = HK_MHI_STATE_M0;
-            { unsigned n = looks, m = ring_polls; resting.on = false; pump(); pump(); CHECK(looks == n + 2 && ring_polls == m); }
+            { unsigned n = looks, m = ring_polls; resting.on = false; run_host_events(); run_host_events(); CHECK(looks == n + 2 && ring_polls == m); }
             run.p = p;
             mhi.rested_ns = 7000000; mhi.rests = 3; mhi.wake_us_max = 900;
             rest_tell(&q);
@@ -2081,10 +2081,10 @@ int main(int argc, char **argv)
             cell.activation = MDM_ACT_DEACTIVATED;
             modem.mode = 0; modem.searches = 0;
             slot_one = true;
-            poll(p, &r2);
+            poll_modem(p, &r2);
             CHECK(cell.slot == 1 && cell.slot_state[0] == 5 && cell.slot_state[1] == 3 && modem.releases == 0);
             modem.card2 = true;
-            poll(p, &r2);
+            poll_modem(p, &r2);
             CHECK(cell.slot == 1 && cell.slot_state[1] == 5 && modem.releases == 0 && cell.iccid[0]);
             struct mdm_result *run_was = run.r;
             const struct mdm_platform *run_p_was = run.p;
@@ -2093,54 +2093,54 @@ int main(int argc, char **argv)
             CHECK(op_slot(NULL, 2) == EBUSY && slot_want == 0 && modem.releases == 0);
             phone.calls = 0;
             CHECK(op_slot(NULL, 2) == 0 && slot_kept == 18 && cell.slot == 2 && !cell.iccid[0] && !cell.subscriber_id[0]);
-            poll(p, &r2);
+            poll_modem(p, &r2);
             CHECK(modem.releases == 1 && !modem.bound);
-            poll(p, &r2);
-            poll(p, &r2);
+            poll_modem(p, &r2);
+            poll_modem(p, &r2);
             CHECK(modem.bound && modem.bound_slot == 1 && modem.provisions == provisions + 1 && cell.slot == 2 && cell.iccid[0] && cell.subscriber_id[0] &&
                   cell.ready == MDM_READY_INITIALIZED);
-            poll(p, &r2);
+            poll_modem(p, &r2);
             CHECK(modem.releases == 1 && modem.provisions == provisions + 1);
             /* 5G */
             CHECK(cell.data_class == MDM_CLASS_LTE && cell.classes == MDM_CLASS_LTE && cell.nr_rsrp == MDM_RSRP_UNKNOWN);
-            modem.offered = 1; poll(p, &r2);
+            modem.offered = 1; poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_LTE && cell.classes == (MDM_CLASS_LTE | MDM_CLASS_NSA));
-            modem.kept = 1; poll(p, &r2);
+            modem.kept = 1; poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_LTE && cell.classes == MDM_CLASS_LTE);
-            modem.kept = 0; modem.nr = -95; poll(p, &r2);
+            modem.kept = 0; modem.nr = -95; poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_NSA && cell.nr_rsrp == 62 && cell.nr_snr == (125 + 230) / 5 + 1);
-            modem.radio = 12; poll(p, &r2);
+            modem.radio = 12; poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_SA && cell.classes == MDM_CLASS_SA && cell.nr_rsrp == 62);
             modem.radio = 0; modem.nr = 0; modem.offered = 0;
             /* the second card pulled: the subscription went with it, the first card is taken again */
             modem.card2 = false; modem.bound = false; modem.app_state = 1;
-            poll(p, &r2); poll(p, &r2); poll(p, &r2);
+            poll_modem(p, &r2); poll_modem(p, &r2); poll_modem(p, &r2);
             CHECK(cell.slot == 1 && modem.bound && modem.bound_slot == 0 && cell.slot_state[1] == 3 && modem.releases == 1 && cell.ready == MDM_READY_INITIALIZED);
             slot_want = 0; slot_kept = 0; slot_one = false;
             /* two at once: a modem that takes no second subscription is asked three times, and then the choice still works */
             modem.card2 = true;
             for (int i = 0; i < 5; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(!modem.second && session_tries[MDM_SIM_TAKE_SECOND] == 3 && cell.slot == 1 && !second_stands() && modem.binds2 == 0);
             CHECK(op_slot(NULL, 2) == 0);
             for (int i = 0; i < 3; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(modem.bound_slot == 1 && cell.slot == 2 && modem.releases == 2);
             modem.card2 = false; modem.bound = false; modem.app_state = 1; slot_want = 0;
             for (int i = 0; i < 3; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(cell.slot == 1 && modem.bound_slot == 0 && modem.bound && session_tries[MDM_SIM_TAKE_SECOND] == 0);
             /* one that takes it: both stand; the second's client is told whose it is; without a network of its own the first stays
                Windows' card; the first refused by its network and the second registered: the second is, after three looks */
             modem.dual = true; modem.card2 = true; modem.reg2 = 2;
             for (int i = 0; i < 3; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(modem.binds1 == 3 && two.first_voice && two.first_wms);
             CHECK(modem.second && modem.binds2 == 31 && two.events && two.sms && cell.slot == 1 && modem.releases == 2 && two.reg[1] == 2);
             CHECK(cell.serving_id[0] == '0' && cell.serving_id[4] == '1');
             modem.reg2 = 1;
             for (int i = 0; i < 5; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(two.reg[0] == 1 && two.reg[1] == 1 && two.service[1] == 2 && cell.slot == 1 && slot_auto == 0);
             {
                 uint32_t node, port;
@@ -2159,32 +2159,32 @@ int main(int argc, char **argv)
             }
             modem.searches = 1000;
             for (int i = 0; i < 5; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(slot_auto == 2 && cell.slot == 2 && card.session == 2 && modem.second && modem.bound && modem.bound_slot == 0 && modem.releases == 2);
             CHECK(cell.reg == MDM_REG_HOME && cell.serving_id[4] == '2' && cell.iccid[0] && cell.subscriber_id[0] && cell.home_id[4] == '2' &&
                   cell.ready == MDM_READY_INITIALIZED && card_port() == MDM_QRTR_SECOND && slot_port(1) == MDM_QRTR_CLIENT);
-            modem.nr = -95; modem.offered = 1; poll(p, &r2);
+            modem.nr = -95; modem.offered = 1; poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_NSA && cell.nr_rsrp == 62);
             modem.nr = 0; modem.offered = 0;
             CHECK(modem.dds == 2 && data_sub == 2); /* data carried by the second subscription */
-            poll(p, &r2);
+            poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_NSA && cell.nr_rsrp == MDM_RSRP_UNKNOWN); /* (5G stays shown for 30 s) */
-            nr[0].at -= nr[0].at > 30000 ? 30000 : nr[0].at; poll(p, &r2);
+            nr[0].at -= nr[0].at > 30000 ? 30000 : nr[0].at; poll_modem(p, &r2);
             CHECK(cell.data_class == MDM_CLASS_LTE);
             {   /* data by the second card; the slot changed: its session ends by its own client, the cards stay as they are */
                 static struct mdm_connect con;
                 uint32_t starts = modem.starts;
                 CHECK(op_connect(NULL, &con) == 0 && modem.starts2 == 1 && modem.starts == starts && data_port == MDM_QRTR_SECOND &&
                       cell.activation == MDM_ACT_ACTIVATED && qrtr.client == MDM_QRTR_CLIENT);
-                poll(p, &r2);
+                poll_modem(p, &r2);
                 CHECK(cell.activation == MDM_ACT_ACTIVATED);
                 CHECK(op_slot(NULL, 1) == 0 && modem.stops2 == 1 && cell.slot == 1 && cell.activation == MDM_ACT_DEACTIVATED && slot_kept == 1);
-                poll(p, &r2);
+                poll_modem(p, &r2);
                 CHECK(modem.second && modem.bound && modem.releases == 2 && cell.reg == MDM_REG_SEARCHING && modem.dds == 1);
                 CHECK(op_slot(NULL, 2) == 0 && slot_kept == 2);
                 calls_n = 1; data_card(p); calls_n = 0;
                 CHECK(modem.dds == 1); /* (not during a call) */
-                poll(p, &r2);
+                poll_modem(p, &r2);
                 CHECK(cell.slot == 2 && cell.reg == MDM_REG_HOME && modem.second && modem.dds == 2);
             }
             {   /* the second interface: the other card, here the first
@@ -2204,61 +2204,61 @@ int main(int argc, char **argv)
                 host_platform.other_take = w2_take;
                 host_platform.other_give = w2_give;
                 memcpy(w2_in, open, 16); w2_n = 16; w2_count = 0;
-                CHECK(mbim_poll(p, &r2) && w2_count == 1 && le32(w2_out[0]) == 0x80000001u && le32(w2_out[0] + 12) != 0); /* (too early: refused) */
+                CHECK(mbim_poll(p, &r2) && w2_count == 1 && get_le32(w2_out[0]) == 0x80000001u && get_le32(w2_out[0] + 12) != 0); /* (too early: refused) */
                 modem.one_device = true;
-                poll(p, &r2); poll(p, &r2);
+                poll_modem(p, &r2); poll_modem(p, &r2);
                 CHECK(!more.shown && more.device_tries == 2 && !other.device_id[0]);
                 modem.one_device = false;
-                poll(p, &r2); poll(p, &r2);
+                poll_modem(p, &r2); poll_modem(p, &r2);
                 CHECK(more.shown && !strcmp(other.device_id, "490154203237526") && !strcmp(cell.device_id, ID_DEVICE) && modem.device_of == 2);
                 CHECK(other.ready == MDM_READY_INITIALIZED && other.iccid[0] && other.subscriber_id[0] && strcmp(other.iccid, cell.iccid) != 0 &&
                       other.home_id[4] == '1' && cell.home_id[4] == '2' && other.reg == MDM_REG_SEARCHING && other.packet == MDM_PACKET_DETACHED &&
                       other.slot_state[0] == cell.slot_state[0] && qrtr.client == MDM_QRTR_CLIENT);
                 memcpy(w2_in, open, 16); w2_n = 16; w2_count = 0;
-                CHECK(mbim_poll(p, &r2) && w2_count == 1 && le32(w2_out[0]) == 0x80000001u && le32(w2_out[0] + 12) == 0);
+                CHECK(mbim_poll(p, &r2) && w2_count == 1 && get_le32(w2_out[0]) == 0x80000001u && get_le32(w2_out[0] + 12) == 0);
                 /* the extensions: a modem of its own with one slot */
                 CHECK(w2_ask(ex, 15, 0, "\0\1\0\2", 4, &i2, &n2, &r2) == 0 && mbim_other.ex2);
-                CHECK(w2_ask(ex, 5, 0, sub1, 0, &i2, &n2, &r2) == 0 && n2 == 20 && le32(i2 + 4) == 1 && le32(i2 + 8) == 1 && le32(i2 + 12) == 2);
-                CHECK(w2_ask(ex, 7, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2 + 12) == 0);
+                CHECK(w2_ask(ex, 5, 0, sub1, 0, &i2, &n2, &r2) == 0 && n2 == 20 && get_le32(i2 + 4) == 1 && get_le32(i2 + 8) == 1 && get_le32(i2 + 12) == 2);
+                CHECK(w2_ask(ex, 7, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2 + 12) == 0);
                 CHECK(w2_ask(ex, 7, 1, map, 16, &i2, &n2, &r2) == 0 && cell.slot == 2);
                 map[12] = 1;
                 CHECK(w2_ask(ex, 7, 1, map, 16, &i2, &n2, &r2) != 0 && cell.slot == 2);
-                CHECK(w2_ask(ex, 8, 0, sub1, 4, &i2, &n2, &r2) == 0 && le32(i2 + 4) == cell.slot_state[0] && w2_ask(ex, 8, 0, slot1, 4, &i2, &n2, &r2) != 0);
+                CHECK(w2_ask(ex, 8, 0, sub1, 4, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == cell.slot_state[0] && w2_ask(ex, 8, 0, slot1, 4, &i2, &n2, &r2) != 0);
                 /* no messages and no stored context through it; a session is refused, nothing is asked of the modem */
-                CHECK(w2_ask(basic, 1, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2 + 20) == 0);
-                CHECK(w2_ask(basic, 13, 0, sub1, 0, &i2, &n2, &r2) == 0 && n2 == 4 && le32(i2) == 0);
+                CHECK(w2_ask(basic, 1, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2 + 20) == 0);
+                CHECK(w2_ask(basic, 13, 0, sub1, 0, &i2, &n2, &r2) == 0 && n2 == 4 && get_le32(i2) == 0);
                 CHECK(w2_ask(basic, 12, 1, con, 60, &i2, &n2, &r2) != 0 && modem.starts + modem.starts2 == starts);
                 /* its signal and its name: Wi-Fi calling is told as the name, the registration stays what it is */
-                CHECK(w2_ask(basic, 11, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2) == other.rssi && other.rssi != 99);
-                CHECK(!other.wifi_calls && w2_ask(basic, 9, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2 + 4) == MDM_REG_SEARCHING && le32(i2 + 32) == 0);
+                CHECK(w2_ask(basic, 11, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2) == other.rssi && other.rssi != 99);
+                CHECK(!other.wifi_calls && w2_ask(basic, 9, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == MDM_REG_SEARCHING && get_le32(i2 + 32) == 0);
                 two.wifi[0] = true;
-                poll(p, &r2);
+                poll_modem(p, &r2);
                 w2_count = 0;
-                CHECK(other.wifi_calls && !cell.wifi_calls && mbim_poll(p, &r2) && w2_count >= 1 && le32(w2_out[0]) == 0x80000007u && le32(w2_out[0] + 36) == 9);
+                CHECK(other.wifi_calls && !cell.wifi_calls && mbim_poll(p, &r2) && w2_count >= 1 && get_le32(w2_out[0]) == 0x80000007u && get_le32(w2_out[0] + 36) == 9);
                 CHECK(w2_ask(basic, 6, 0, sub1, 0, &i2, &n2, &r2) == 0);
-                at = le32(i2 + 12);
-                n = le32(i2 + 16) / 2;
+                at = get_le32(i2 + 12);
+                n = get_le32(i2 + 16) / 2;
                 CHECK(n > 10 && n <= 20 && i2[at] == (uint8_t)other.home_name[0]);
                 for (uint32_t i = 0; i < 10; i++)
                     CHECK(i2[at + 2 * (n - 10 + i)] == (uint8_t)" Wifi Call"[i]);
                 w2_count = 0;
                 mbim_poll(p, &r2);
                 CHECK(w2_count == 0); /* (said once) */
-                CHECK(w2_ask(basic, 9, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2 + 4) == MDM_REG_SEARCHING && le32(i2 + 24) == 0);
-                at = le32(i2 + 28);
-                n = le32(i2 + 32) / 2;
+                CHECK(w2_ask(basic, 9, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == MDM_REG_SEARCHING && get_le32(i2 + 24) == 0);
+                at = get_le32(i2 + 28);
+                n = get_le32(i2 + 32) / 2;
                 CHECK(n > 10 && n <= 20 && i2[at] == (uint8_t)other.home_name[0]);
                 for (uint32_t i = 0; i < 10; i++)
                     CHECK(i2[at + 2 * (n - 10 + i)] == (uint8_t)" Wifi Call"[i] && i2[at + 2 * (n - 10 + i) + 1] == 0);
                 /* its switch: only what it shows; the first interface and the modem stay as they are */
-                CHECK(w2_ask(basic, 3, 1, off, 4, &i2, &n2, &r2) == 0 && le32(i2 + 4) == 0 && other.reg == MDM_REG_DEREGISTERED && modem.mode == 0 && !cell.data_off);
-                poll(p, &r2);
+                CHECK(w2_ask(basic, 3, 1, off, 4, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == 0 && other.reg == MDM_REG_DEREGISTERED && modem.mode == 0 && !cell.data_off);
+                poll_modem(p, &r2);
                 CHECK(other.reg == MDM_REG_DEREGISTERED && other.rssi == 99 && cell.reg == MDM_REG_HOME && two.reg[1] == 1);
-                CHECK(w2_ask(basic, 3, 1, on, 4, &i2, &n2, &r2) == 0 && le32(i2 + 4) == 1);
+                CHECK(w2_ask(basic, 3, 1, on, 4, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == 1);
                 /* the first interface's switch off (data): this one shows nothing either */
-                cell.data_off = true; poll(p, &r2);
+                cell.data_off = true; poll_modem(p, &r2);
                 CHECK(other.data_off && other.reg == MDM_REG_DEREGISTERED);
-                cell.data_off = false; poll(p, &r2);
+                cell.data_off = false; poll_modem(p, &r2);
                 CHECK(!other.data_off && other.reg == MDM_REG_SEARCHING && more.shown);
                 /* the other card becomes Windows' card: the two change places, each with its own card's numbers */
                 {
@@ -2268,15 +2268,15 @@ int main(int argc, char **argv)
                     modem.voice2 = 0;
                     CHECK(op_slot(NULL, 1) == 0);
                     two.ims_at = 0;
-                    poll(p, &r2);
+                    poll_modem(p, &r2);
                     CHECK(cell.slot == 1 && !strcmp(cell.iccid, its) && !strcmp(other.iccid, was) && other.reg == MDM_REG_HOME && other.home_id[4] == '2' &&
                           other.packet == MDM_PACKET_DETACHED && other.data_class == MDM_CLASS_LTE && other.wifi_calls && cell.wifi_calls);
-                    CHECK(w2_ask(basic, 10, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2 + 4) == MDM_PACKET_DETACHED);
-                    CHECK(w2_ask(basic, 9, 0, sub1, 0, &i2, &n2, &r2) == 0 && le32(i2 + 4) == MDM_REG_HOME && le32(i2 + 24) == 10);
+                    CHECK(w2_ask(basic, 10, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == MDM_PACKET_DETACHED);
+                    CHECK(w2_ask(basic, 9, 0, sub1, 0, &i2, &n2, &r2) == 0 && get_le32(i2 + 4) == MDM_REG_HOME && get_le32(i2 + 24) == 10);
                     modem.voice2 = 1;
                     CHECK(op_slot(NULL, 2) == 0);
                     two.ims_at = 0;
-                    poll(p, &r2);
+                    poll_modem(p, &r2);
                     CHECK(cell.slot == 2 && !strcmp(cell.iccid, was) && !strcmp(other.iccid, its) && !cell.wifi_calls && other.wifi_calls);
                 }
                 two.wifi[0] = false;
@@ -2367,7 +2367,7 @@ int main(int argc, char **argv)
                 ims_network(p, &r2, &ims_second);
                 CHECK(ims_second.on && (modem.binds2 & 32) && qrtr.client == MDM_QRTR_CLIENT);
                 for (int i = 0; i < 100 && ims_second.on; i++) {
-                    pump();
+                    run_host_events();
                     ims_wait(p, &ims_second);
                 }
                 CHECK(!ims_second.on && modem.ims2 == 1 && modem.dcm_count == count + 2 && ims_second.handle == 0x88000002u && dcm2.text[0]);
@@ -2397,7 +2397,7 @@ int main(int argc, char **argv)
             modem.card2 = modem.second = modem.dual = false;
             modem.searches = 0; slot_want = 0; slot_kept = 0;
             for (int i = 0; i < 3; i++)
-                poll(p, &r2);
+                poll_modem(p, &r2);
             CHECK(cell.slot == 1 && card_port() == MDM_QRTR_CLIENT && two.reg[1] == 0 && cell.reg == MDM_REG_HOME && slot_auto == 0);
             CHECK(other.ready == MDM_READY_NO_SIM && !other.iccid[0] && !other.subscriber_id[0] && !other.home_id[0] && other.reg == MDM_REG_DEREGISTERED);
             modem.provisions = provisions; modem.files = files; phone.calls = calls_were; modem.bound = bound_was; modem.app_state = state_was;
@@ -3076,7 +3076,7 @@ int main(int argc, char **argv)
         w_send(3, 3, 1, rq2, 4);
         w_send(3, 11, 0, NULL, 0);
         CHECK(qmi_at(p, 3, 0x0024, NULL, 0, 1200, false) == ETIMEDOUT && from_count == 2 && windows[0].held_n == 52 && to_head - to_tail == 1);
-        CHECK(le32(from_driver[0] + 8) == tid - 3 && le32(from_driver[1] + 8) == tid - 2 && le32(from_driver[0] + 40) == 0);
+        CHECK(get_le32(from_driver[0] + 8) == tid - 3 && get_le32(from_driver[1] + 8) == tid - 2 && get_le32(from_driver[0] + 40) == 0);
         CHECK(has(said, said_n, "qmi: service 3 message 0x0024: no answer after 12"));
     }
     modem.silent = false;
@@ -3087,8 +3087,8 @@ int main(int argc, char **argv)
         /* both answered; the question behind the command may come first: it is answered while the command is carried out */
         unsigned set = 0, question = 0;
         for (uint32_t i = 0; i < from_count; i++) {
-            set += le32(from_driver[i]) == 0x80000003u && le32(from_driver[i] + 8) == tid - 1 && le32(from_driver[i] + 36) == 3;
-            question += le32(from_driver[i]) == 0x80000003u && le32(from_driver[i] + 8) == tid && le32(from_driver[i] + 36) == 11;
+            set += get_le32(from_driver[i]) == 0x80000003u && get_le32(from_driver[i] + 8) == tid - 1 && get_le32(from_driver[i] + 36) == 3;
+            question += get_le32(from_driver[i]) == 0x80000003u && get_le32(from_driver[i] + 8) == tid && get_le32(from_driver[i] + 36) == 11;
         }
         CHECK(set == 1 && question == 1);
     }
@@ -3102,7 +3102,7 @@ int main(int argc, char **argv)
     w_send(1, 0, 0, NULL, 0);
     from_count = 0;
     mdm_idle(&r, p);
-    CHECK(from_count == 1 && le32(from_driver[0]) == 0x80000001u && le32(from_driver[0] + 12) == 2 && r.mbim_opens == 1 && r.mbim_open == 0);
+    CHECK(from_count == 1 && get_le32(from_driver[0]) == 0x80000001u && get_le32(from_driver[0] + 12) == 2 && r.mbim_opens == 1 && r.mbim_open == 0);
     printf("PASS test_cell (%u QMI card-file reads, %u provisions, %u starts, %u stops)\n", modem.files, modem.provisions, modem.starts, modem.stops);
     return 0;
 }

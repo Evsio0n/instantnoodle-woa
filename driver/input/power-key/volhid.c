@@ -14,7 +14,7 @@ static const UCHAR Descriptor[] = {
 typedef struct { VOLUME *volume; } TIMER_CONTEXT;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(TIMER_CONTEXT, TimerContext);
 
-static BOOLEAN Tell(VOLUME *v, UCHAR held)
+static BOOLEAN ReportKeys(VOLUME *v, UCHAR held)
 {
     HID_XFER_PACKET packet = {&held, sizeof(held), 0};
     if (held == v->told)
@@ -35,12 +35,12 @@ static VOID KeepAwake(VOLUME *v, BOOLEAN on)
         WdfDeviceResumeIdle(v->device);
     }
 }
-static EVT_WDF_TIMER Look;
-static VOID Look(WDFTIMER timer)
+static EVT_WDF_TIMER PollKeys;
+static VOID PollKeys(WDFTIMER timer)
 {
     VOLUME *v = TimerContext(timer)->volume;
     UCHAR held = VolumeBusPressed(&v->bus);
-    BOOLEAN told = Tell(v, held);
+    BOOLEAN told = ReportKeys(v, held);
     KeepAwake(v, held != 0);
     if (held || !told)
         WdfTimerStart(timer, WDF_REL_TIMEOUT_IN_MS(HELD_MS));
@@ -53,7 +53,7 @@ VOID VolumeCreate(VOLUME *v, WDFDEVICE device)
     VHF_CONFIG hc;
     v->device = device;
     ExInitializeFastMutex(&v->bus.busy);
-    WDF_TIMER_CONFIG_INIT(&tc, Look);
+    WDF_TIMER_CONFIG_INIT(&tc, PollKeys);
     tc.AutomaticSerialization = FALSE;
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&ta, TIMER_CONTEXT);
     ta.ParentObject = device;
@@ -87,7 +87,7 @@ VOID VolumeSuspend(VOLUME *v)
 {
     if (v->timer)
         WdfTimerStop(v->timer, TRUE);
-    Tell(v, 0);
+    ReportKeys(v, 0);
     KeepAwake(v, FALSE);
 }
 VOID VolumeArm(VOLUME *v)

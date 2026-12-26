@@ -12,8 +12,8 @@
 static struct { ULONG v[0x400]; ULONG running; int writes; ULONG active[0x400]; } M; /* running: a bit for each source that runs */
 static ULONG ModelRead(ULONG o);
 static void ModelWrite(ULONG o, ULONG v);
-#define DpRd(p, o)    ((void)(p), ModelRead(o))
-#define DpWr(p, o, v) ((void)(p), ModelWrite((o), (v)))
+#define ReadDispReg(p, o)    ((void)(p), ModelRead(o))
+#define WriteDispReg(p, o, v) ((void)(p), ModelWrite((o), (v)))
 #define DpStall(us)   ((void)(us))
 #include "../src/PEP_DpClock.c"
 

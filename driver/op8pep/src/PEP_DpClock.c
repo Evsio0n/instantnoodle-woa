@@ -19,38 +19,38 @@
 #define DP_CBCR_OFF   0x80000000u
 
 #ifndef OP8_HOST_TEST
-#define DpRd(p, o)    READ_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)))
-#define DpWr(p, o, v) WRITE_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)), (v))
+#define ReadDispReg(p, o)    READ_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)))
+#define WriteDispReg(p, o, v) WRITE_REGISTER_ULONG((volatile ULONG *)((PUCHAR)(p) + (o)), (v))
 #define DpStall(us)   KeStallExecutionProcessor(us)
 #endif
 
 static BOOLEAN DpWait(PVOID Page, ULONG Offset, ULONG Bit, ULONG Limit)
 {
     ULONG i;
-    for (i = 0; i < Limit && (DpRd(Page, Offset) & Bit); i++)
+    for (i = 0; i < Limit && (ReadDispReg(Page, Offset) & Bit); i++)
         DpStall(1);
-    return !(DpRd(Page, Offset) & Bit);
+    return !(ReadDispReg(Page, Offset) & Bit);
 }
 
 /* Branch 0: the firmware keeps the clock's branches on. */
 BOOLEAN Op8DpClockSet(PVOID Page, ULONG Rcg, ULONG Branch, const OP8_DP_CLOCK *Ask)
 {
-    ULONG before = DpRd(Page, Rcg + DP_RCG_CFG), source = Ask->Source & 7;
+    ULONG before = ReadDispReg(Page, Rcg + DP_RCG_CFG), source = Ask->Source & 7;
     BOOLEAN counter = Branch && Ask->M && Ask->M < Ask->N;
     ULONG cfg = source << 8 | (Ask->Div2x ? (Ask->Div2x - 1) & 0x1f : 0) | (counter ? DP_RCG_DUAL : 0);
     if (counter) {
-        DpWr(Page, Rcg + DP_RCG_M, Ask->M & 0xffff);
-        DpWr(Page, Rcg + DP_RCG_N, ~(Ask->N - Ask->M) & 0xffff);
-        DpWr(Page, Rcg + DP_RCG_D, ~Ask->N & 0xffff);
+        WriteDispReg(Page, Rcg + DP_RCG_M, Ask->M & 0xffff);
+        WriteDispReg(Page, Rcg + DP_RCG_N, ~(Ask->N - Ask->M) & 0xffff);
+        WriteDispReg(Page, Rcg + DP_RCG_D, ~Ask->N & 0xffff);
     }
-    DpWr(Page, Rcg + DP_RCG_CFG, cfg);
-    DpWr(Page, Rcg, DpRd(Page, Rcg) | DP_RCG_UPDATE);
+    WriteDispReg(Page, Rcg + DP_RCG_CFG, cfg);
+    WriteDispReg(Page, Rcg, ReadDispReg(Page, Rcg) | DP_RCG_UPDATE);
     if (!DpWait(Page, Rcg, DP_RCG_UPDATE, 500)) {
-        DpWr(Page, Rcg + DP_RCG_CFG, before);
+        WriteDispReg(Page, Rcg + DP_RCG_CFG, before);
         return FALSE;
     }
     if (!Branch || !source)
         return TRUE;
-    DpWr(Page, Branch, DpRd(Page, Branch) | DP_CBCR_EN);
+    WriteDispReg(Page, Branch, ReadDispReg(Page, Branch) | DP_CBCR_EN);
     return DpWait(Page, Branch, DP_CBCR_OFF, 200);
 }

@@ -14,7 +14,7 @@ typedef struct {
 
 static p4_u16 le16(const p4_u8 *p) { return (p4_u16)(p[0] | p[1] << 8); }
 static p4_u32 le32(const p4_u8 *p) { return (p4_u32)p[0] | (p4_u32)p[1] << 8 | (p4_u32)p[2] << 16 | (p4_u32)p[3] << 24; }
-static int same(const p4_u8 *a, const char *b, p4_u32 n) { for (p4_u32 i = 0; i < n; i++) if (a[i] != (p4_u8)b[i]) return 0; return 1; }
+static int p4_same_bytes(const p4_u8 *a, const char *b, p4_u32 n) { for (p4_u32 i = 0; i < n; i++) if (a[i] != (p4_u8)b[i]) return 0; return 1; }
 
 static int fs_read(p4_fs *f, p4_u64 off, void *buf, p4_u32 len)
 {
@@ -108,7 +108,7 @@ static int dir_lookup(p4_fs *f, p4_u32 dir, const char *name, p4_u32 namelen, p4
         while (pos + 8 <= f->bs) {
             p4_u32 inum = le32(f->blk + pos); p4_u16 rec = le16(f->blk + pos + 4); p4_u8 nl = f->blk[pos + 6];
             if (rec < 8 || pos + rec > f->bs || 8u + nl > rec) break;
-            if (inum && nl == namelen && same(f->blk + pos + 8, name, nl)) { *found = inum; return 0; }
+            if (inum && nl == namelen && p4_same_bytes(f->blk + pos + 8, name, nl)) { *found = inum; return 0; }
             pos += rec;
         }
     }
@@ -165,7 +165,7 @@ int p4_read_file(p4_read_fn rd, void *ctx, p4_u64 part_len, const char *path,
     return 0;
 }
 
-static int hexval(p4_u8 c)
+static int p4_hex_digit(p4_u8 c)
 {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -173,7 +173,7 @@ static int hexval(p4_u8 c)
     return -1;
 }
 
-static int unicast(const p4_u8 *m)
+static int p4_is_unicast(const p4_u8 *m)
 {
     int zero = 1, ff = 1;
     for (int i = 0; i < 6; i++) { if (m[i]) zero = 0; if (m[i] != 0xFF) ff = 0; }
@@ -189,16 +189,16 @@ int p4_wlan_provision(const p4_u8 *txt, p4_u32 len, p4_u8 *item, p4_u32 itemmax,
         p4_u32 end = pos;
         while (end < len && txt[end] != '\n') end++;
         /* "Intf" digit "MacAddress=" 12 hex */
-        if (end - pos >= 4 + 1 + 11 + 12 && same(txt + pos, "Intf", 4) && txt[pos + 4] >= '0' && txt[pos + 4] <= '3' &&
-            same(txt + pos + 5, key, 11)) {
+        if (end - pos >= 4 + 1 + 11 + 12 && p4_same_bytes(txt + pos, "Intf", 4) && txt[pos + 4] >= '0' && txt[pos + 4] <= '3' &&
+            p4_same_bytes(txt + pos + 5, key, 11)) {
             p4_u32 idx = (p4_u32)(txt[pos + 4] - '0'); const p4_u8 *h = txt + pos + 16; int ok = 1;
             p4_u8 candidate[6];
             for (int b = 0; b < 6; b++) {
-                int hi = hexval(h[2 * b]), lo = hexval(h[2 * b + 1]);
+                int hi = p4_hex_digit(h[2 * b]), lo = p4_hex_digit(h[2 * b + 1]);
                 if (hi < 0 || lo < 0) { ok = 0; break; }
                 candidate[b] = (p4_u8)(hi << 4 | lo);
             }
-            if (ok && unicast(candidate)) {
+            if (ok && p4_is_unicast(candidate)) {
                 for (int b = 0; b < 6; b++) mac[idx][b] = candidate[b];
                 have |= 1u << idx;
             }

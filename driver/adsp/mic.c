@@ -35,17 +35,17 @@ static MBLOCK MTx = { 0x03220000, 0x1000, NULL, "tx" }, MVa = { 0x03370000, 0x10
               MSlew = { 0x0355a000, 0x1000, NULL, "slew" }, MRst = { 0x0f500000 + 0x1000 * 32, 0x1000, NULL, "gpio32" };
 static BOOLEAN MicBroken;
 static ULONG MicWrites;
-static volatile UCHAR *MB(MBLOCK *b) { if (!b->base) b->base = MapRw(b->phys, b->size); return b->base; }
-static ULONG MGet(MBLOCK *b, ULONG off) { return MB(b) ? Rd(b->base, off) : 0; }
-static BOOLEAN MPut(MBLOCK *b, ULONG off, ULONG v, ULONG check)
+static volatile UCHAR *MapMicBlock(MBLOCK *b) { if (!b->base) b->base = MapRegisters(b->phys, b->size); return b->base; }
+static ULONG ReadMicReg(MBLOCK *b, ULONG off) { return MapMicBlock(b) ? ReadReg(b->base, off) : 0; }
+static BOOLEAN WriteMicReg(MBLOCK *b, ULONG off, ULONG v, ULONG check)
 {
-    if (MicBroken || !MB(b)) return FALSE;
-    Wr(b->base, off, v); MicWrites++;
-    ULONG back = Rd(b->base, off);
-    if ((back & check) != (v & check)) { Say("mic: %s +%#lx <- %#lx reads %#lx: STOP\n", b->name, off, v, back); MicBroken = TRUE; return FALSE; }
+    if (MicBroken || !MapMicBlock(b)) return FALSE;
+    WriteReg(b->base, off, v); MicWrites++;
+    ULONG back = ReadReg(b->base, off);
+    if ((back & check) != (v & check)) { LogPrint("mic: %s +%#lx <- %#lx reads %#lx: STOP\n", b->name, off, v, back); MicBroken = TRUE; return FALSE; }
     return TRUE;
 }
-static BOOLEAN MBits(MBLOCK *b, ULONG off, ULONG mask, ULONG v) { return MPut(b, off, (MGet(b, off) & ~mask) | (v & mask), mask); }
+static BOOLEAN ChangeMicBits(MBLOCK *b, ULONG off, ULONG mask, ULONG v) { return WriteMicReg(b, off, (ReadMicReg(b, off) & ~mask) | (v & mask), mask); }
 
 /* ---- DSP votes and clocks ---- */
 static ULONG VoteHandle[5]; static BOOLEAN Voted[5];
@@ -55,10 +55,10 @@ static BOOLEAN MicVote(ULONG block, PCSTR client)
     ULONG st = 0;
     for (ULONG i = 0; i < 7 && client[i]; i++) req.client[i] = client[i];
     if (!AprCallEx(APR_SVC_AFE, 0, AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST, &req, sizeof(req), AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST, &st)) {
-        Say("mic: vote for block %lu refused (%#lx)\n", block, st); return FALSE;
+        LogPrint("mic: vote for block %lu refused (%#lx)\n", block, st); return FALSE;
     }
     VoteHandle[block] = LastWords[0]; Voted[block] = TRUE;
-    Say("mic: vote for block %lu (%s): handle %lu\n", block, client, VoteHandle[block]);
+    LogPrint("mic: vote for block %lu (%s): handle %lu\n", block, client, VoteHandle[block]);
     return TRUE;
 }
 static VOID MicDevote(ULONG block)
@@ -79,31 +79,31 @@ static BOOLEAN MicClock(ULONG id, BOOLEAN on)
 static ULONG RstCfg, RstIo, SwrPinCfg[3], SwrPinDir[3], SlewFound; static BOOLEAN RstTaken, SwrPinsTaken, TxClkTaken, MasterTaken;
 static BOOLEAN MicReset(VOID)
 {
-    RstCfg = MGet(&MRst, 0); RstIo = MGet(&MRst, 4); RstTaken = TRUE;
-    if (!MPut(&MRst, 4, 0, 2) || !MPut(&MRst, 0, 0x3c0, 0x3ff)) return FALSE;   /* GPIO, 16 mA, no pull, output low */
+    RstCfg = ReadMicReg(&MRst, 0); RstIo = ReadMicReg(&MRst, 4); RstTaken = TRUE;
+    if (!WriteMicReg(&MRst, 4, 0, 2) || !WriteMicReg(&MRst, 0, 0x3c0, 0x3ff)) return FALSE;   /* GPIO, 16 mA, no pull, output low */
     KeStallExecutionProcessor(30);
-    if (!MPut(&MRst, 4, 2, 2)) return FALSE;                                     /* high: the codec out of reset */
+    if (!WriteMicReg(&MRst, 4, 2, 2)) return FALSE;                                     /* high: the codec out of reset */
     KeStallExecutionProcessor(30);
     return TRUE;
 }
 static BOOLEAN MicSwrPins(VOID)
 {
     static const ULONG pin[3] = { 0, 1, 2 }, slewBit[3] = { 0, 2, 4 }, pull[3] = { 0, 2, 2 };
-    for (ULONG i = 0; i < 3; i++) { SwrPinCfg[i] = MGet(&MLpi, 0x1000 * pin[i]); SwrPinDir[i] = MGet(&MLpi, 0x1000 * pin[i] + 4); }
-    SlewFound = MGet(&MSlew, 0); SwrPinsTaken = TRUE;
+    for (ULONG i = 0; i < 3; i++) { SwrPinCfg[i] = ReadMicReg(&MLpi, 0x1000 * pin[i]); SwrPinDir[i] = ReadMicReg(&MLpi, 0x1000 * pin[i] + 4); }
+    SlewFound = ReadMicReg(&MSlew, 0); SwrPinsTaken = TRUE;
     ULONG slew = SlewFound;
     for (ULONG i = 0; i < 3; i++) slew = (slew & ~(3u << slewBit[i])) | (1u << slewBit[i]);
-    if (!MPut(&MSlew, 0, slew, 0xff)) return FALSE;
+    if (!WriteMicReg(&MSlew, 0, slew, 0xff)) return FALSE;
     for (ULONG i = 0; i < 3; i++)
-        if (!MPut(&MLpi, 0x1000 * pin[i], (SwrPinCfg[i] & ~0x3ffu) | pull[i] | 1u << 2, 0x3ff) || !MPut(&MLpi, 0x1000 * pin[i] + 4, 0, 2)) return FALSE;
+        if (!WriteMicReg(&MLpi, 0x1000 * pin[i], (SwrPinCfg[i] & ~0x3ffu) | pull[i] | 1u << 2, 0x3ff) || !WriteMicReg(&MLpi, 0x1000 * pin[i] + 4, 0, 2)) return FALSE;
     return TRUE;
 }
 static BOOLEAN MicTxClocks(VOID)
 {
     TxClkTaken = TRUE;
-    return MBits(&MVa, 0x000, 0x01, 0x01) && MBits(&MVa, 0x004, 0x03, 0x03) && MBits(&MVa, 0x004, 0x03, 0x01) && MBits(&MVa, 0x080, 0x02, 0x02) &&
-           MPut(&MTx, 0x090, 1, 0) && MBits(&MTx, 0x000, 0x01, 0x01) && MBits(&MTx, 0x004, 0x01, 0x01) &&
-           MBits(&MTx, 0x008, 0x02, 0x02) && MBits(&MTx, 0x008, 0x01, 0x01) && MBits(&MTx, 0x008, 0x02, 0x00);
+    return ChangeMicBits(&MVa, 0x000, 0x01, 0x01) && ChangeMicBits(&MVa, 0x004, 0x03, 0x03) && ChangeMicBits(&MVa, 0x004, 0x03, 0x01) && ChangeMicBits(&MVa, 0x080, 0x02, 0x02) &&
+           WriteMicReg(&MTx, 0x090, 1, 0) && ChangeMicBits(&MTx, 0x000, 0x01, 0x01) && ChangeMicBits(&MTx, 0x004, 0x01, 0x01) &&
+           ChangeMicBits(&MTx, 0x008, 0x02, 0x02) && ChangeMicBits(&MTx, 0x008, 0x01, 0x01) && ChangeMicBits(&MTx, 0x008, 0x02, 0x00);
 }
 #define SWRM_COMP_CFG 0x0004
 #define SWRM_COMP_SW_RESET 0x0008
@@ -126,77 +126,77 @@ static BOOLEAN MicMaster(VOID)
 {
     ULONG ssp = 9600000u * 2 / (50 * 2 * 4000), cfg; BOOLEAN linked = FALSE;
     MasterTaken = TRUE;
-    if (!MPut(&MSwr, SWRM_COMP_SW_RESET, 1, 0) || !MPut(&MSwr, SWRM_COMP_SW_RESET, 1, 0) || !MPut(&MSwr, SWRM_MCP_BUS_CTRL, 1, 0)) return FALSE;
-    cfg = (MGet(&MSwr, SWRM_MCP_CFG) & ~0x3e0000u) | 0x1fu << 17;
-    if (!MPut(&MSwr, SWRM_MCP_FRAME_CTRL_BANK0, 1u << 3 | (ssp - 1) << 16, 0xffffffff) || !MPut(&MSwr, SWRM_ENUMERATOR_CFG, 1, 1) ||
-        !MPut(&MSwr, SWRM_MCP_CFG, cfg, 0x3e0000) || !MPut(&MSwr, SWRM_CMD_FIFO_CFG, 3, 0xff) || !MPut(&MSwr, SWRM_MCP_BUS_CTRL, 2, 0) ||
-        !MPut(&MSwr, SWRM_COMP_CFG, 2, 0) || !MPut(&MSwr, SWRM_INTERRUPT_CLEAR, 0xffffffff, 0) ||
-        !MPut(&MSwr, SWRM_INTERRUPT_EN, SWRM_INTERRUPT_STATUS_MASK, 0) || !MPut(&MSwr, SWRM_CPU1_INTERRUPT_EN, SWRM_INTERRUPT_STATUS_MASK, 0) ||
-        !MPut(&MSwr, SWRM_COMP_CFG, 3, 0)) return FALSE;
-    for (ULONG i = 0; i < 100 && !linked; i++) { linked = (MGet(&MSwr, SWRM_COMP_STATUS) & 1) != 0; if (!linked) KeStallExecutionProcessor(510); }
-    Say("mic: SoundWire link %s (COMP_STATUS %#lx)\n", linked ? "up" : "DID NOT COME UP", MGet(&MSwr, SWRM_COMP_STATUS));
-    return linked && MPut(&MSwr, SWRM_CMD_FIFO_CFG, MGet(&MSwr, SWRM_CMD_FIFO_CFG) | 0x80000000u, 0);
+    if (!WriteMicReg(&MSwr, SWRM_COMP_SW_RESET, 1, 0) || !WriteMicReg(&MSwr, SWRM_COMP_SW_RESET, 1, 0) || !WriteMicReg(&MSwr, SWRM_MCP_BUS_CTRL, 1, 0)) return FALSE;
+    cfg = (ReadMicReg(&MSwr, SWRM_MCP_CFG) & ~0x3e0000u) | 0x1fu << 17;
+    if (!WriteMicReg(&MSwr, SWRM_MCP_FRAME_CTRL_BANK0, 1u << 3 | (ssp - 1) << 16, 0xffffffff) || !WriteMicReg(&MSwr, SWRM_ENUMERATOR_CFG, 1, 1) ||
+        !WriteMicReg(&MSwr, SWRM_MCP_CFG, cfg, 0x3e0000) || !WriteMicReg(&MSwr, SWRM_CMD_FIFO_CFG, 3, 0xff) || !WriteMicReg(&MSwr, SWRM_MCP_BUS_CTRL, 2, 0) ||
+        !WriteMicReg(&MSwr, SWRM_COMP_CFG, 2, 0) || !WriteMicReg(&MSwr, SWRM_INTERRUPT_CLEAR, 0xffffffff, 0) ||
+        !WriteMicReg(&MSwr, SWRM_INTERRUPT_EN, SWRM_INTERRUPT_STATUS_MASK, 0) || !WriteMicReg(&MSwr, SWRM_CPU1_INTERRUPT_EN, SWRM_INTERRUPT_STATUS_MASK, 0) ||
+        !WriteMicReg(&MSwr, SWRM_COMP_CFG, 3, 0)) return FALSE;
+    for (ULONG i = 0; i < 100 && !linked; i++) { linked = (ReadMicReg(&MSwr, SWRM_COMP_STATUS) & 1) != 0; if (!linked) KeStallExecutionProcessor(510); }
+    LogPrint("mic: SoundWire link %s (COMP_STATUS %#lx)\n", linked ? "up" : "DID NOT COME UP", ReadMicReg(&MSwr, SWRM_COMP_STATUS));
+    return linked && WriteMicReg(&MSwr, SWRM_CMD_FIFO_CFG, ReadMicReg(&MSwr, SWRM_CMD_FIFO_CFG) | 0x80000000u, 0);
 }
 static UCHAR SwrReadId, SwrWriteId, CodecDev;
 static VOID SwrWrite(UCHAR dev, USHORT reg, UCHAR v, UCHAR id)
 {
-    for (ULONG i = 0; i < 20 && ((MGet(&MSwr, SWRM_CMD_FIFO_STATUS) >> 8) & 0x1f) >= 16; i++) KeStallExecutionProcessor(500);
-    Wr(MSwr.base, SWRM_CMD_FIFO_WR_CMD, reg | (ULONG)id << 16 | (ULONG)dev << 20 | (ULONG)v << 24);
+    for (ULONG i = 0; i < 20 && ((ReadMicReg(&MSwr, SWRM_CMD_FIFO_STATUS) >> 8) & 0x1f) >= 16; i++) KeStallExecutionProcessor(500);
+    WriteReg(MSwr.base, SWRM_CMD_FIFO_WR_CMD, reg | (ULONG)id << 16 | (ULONG)dev << 20 | (ULONG)v << 24);
     KeStallExecutionProcessor(155);
 }
 static BOOLEAN SwrRead(UCHAR dev, USHORT reg, UCHAR *v)
 {
     ULONG ans = 0;
     SwrReadId = SwrReadId < 14 ? SwrReadId + 1 : 0;
-    Wr(MSwr.base, SWRM_CMD_FIFO_RD_CMD, reg | (ULONG)SwrReadId << 16 | (ULONG)dev << 20 | 1u << 24);
+    WriteReg(MSwr.base, SWRM_CMD_FIFO_RD_CMD, reg | (ULONG)SwrReadId << 16 | (ULONG)dev << 20 | 1u << 24);
     KeStallExecutionProcessor(255);
     for (ULONG tries = 0; tries < 4; tries++) {
-        for (ULONG i = 0; i < 20 && ((MGet(&MSwr, SWRM_CMD_FIFO_STATUS) >> 16) & 0x1f) == 0; i++) KeStallExecutionProcessor(500);
-        ans = MGet(&MSwr, SWRM_CMD_FIFO_RD_FIFO);
+        for (ULONG i = 0; i < 20 && ((ReadMicReg(&MSwr, SWRM_CMD_FIFO_STATUS) >> 16) & 0x1f) == 0; i++) KeStallExecutionProcessor(500);
+        ans = ReadMicReg(&MSwr, SWRM_CMD_FIFO_RD_FIFO);
         if (((ans >> 8) & 0xf) == SwrReadId) { *v = (UCHAR)ans; return TRUE; }
         KeStallExecutionProcessor(505);
     }
-    Say("mic: SoundWire dev %u reg %#x: no answer (fifo %#lx, last %#lx)\n", dev, reg, MGet(&MSwr, SWRM_CMD_FIFO_STATUS), ans);
+    LogPrint("mic: SoundWire dev %u reg %#x: no answer (fifo %#lx, last %#lx)\n", dev, reg, ReadMicReg(&MSwr, SWRM_CMD_FIFO_STATUS), ans);
     return FALSE;
 }
 static UCHAR CodecWait(VOID)
 {
     for (ULONG w = 0; w < 200; w++) {
         for (UCHAR d = 1; d <= 11; d++) {
-            ULONG64 id = (ULONG64)MGet(&MSwr, 0x0534 + 8 * d) << 32 | MGet(&MSwr, 0x0530 + 8 * d);
-            ULONG st = (MGet(&MSwr, SWRM_MCP_SLV_STATUS) >> (2 * d)) & 3;
-            if ((id & 0xffffffffffffull) == 0x000d01170223ull && (st == 1 || st == 2)) { Say("mic: codec TX device is %u after %lu ms\n", d, w); return d; }
+            ULONG64 id = (ULONG64)ReadMicReg(&MSwr, 0x0534 + 8 * d) << 32 | ReadMicReg(&MSwr, 0x0530 + 8 * d);
+            ULONG st = (ReadMicReg(&MSwr, SWRM_MCP_SLV_STATUS) >> (2 * d)) & 3;
+            if ((id & 0xffffffffffffull) == 0x000d01170223ull && (st == 1 || st == 2)) { LogPrint("mic: codec TX device is %u after %lu ms\n", d, w); return d; }
         }
         Sleep(1000);
     }
-    Say("mic: the codec's TX device did not show up; slave status %#lx\n", MGet(&MSwr, SWRM_MCP_SLV_STATUS));
+    LogPrint("mic: the codec's TX device did not show up; slave status %#lx\n", ReadMicReg(&MSwr, SWRM_MCP_SLV_STATUS));
     for (UCHAR d = 1; d <= 11; d++) {
-        ULONG lo = MGet(&MSwr, 0x0530 + 8 * d), hi = MGet(&MSwr, 0x0534 + 8 * d);
-        if (lo || hi) Say("mic:   device %u: ID %#lx%08lx\n", d, hi, lo);
+        ULONG lo = ReadMicReg(&MSwr, 0x0530 + 8 * d), hi = ReadMicReg(&MSwr, 0x0534 + 8 * d);
+        if (lo || hi) LogPrint("mic:   device %u: ID %#lx%08lx\n", d, hi, lo);
     }
     return 0;
 }
-static BOOLEAN CPut(USHORT reg, UCHAR v, UCHAR check)
+static BOOLEAN WriteCodecReg(USHORT reg, UCHAR v, UCHAR check)
 {
     UCHAR back = 0;
     if (MicBroken) return FALSE;
     SwrWriteId = SwrWriteId < 14 ? SwrWriteId + 1 : 0;
     SwrWrite(CodecDev, reg, v, SwrWriteId);
     if (!check) return TRUE;
-    if (!SwrRead(CodecDev, reg, &back) || (back & check) != (v & check)) { Say("mic: codec %#x <- %#x reads %#x: STOP\n", reg, v, back); MicBroken = TRUE; return FALSE; }
+    if (!SwrRead(CodecDev, reg, &back) || (back & check) != (v & check)) { LogPrint("mic: codec %#x <- %#x reads %#x: STOP\n", reg, v, back); MicBroken = TRUE; return FALSE; }
     return TRUE;
 }
 static BOOLEAN CBits(USHORT reg, UCHAR mask, UCHAR v)
 {
     UCHAR now = 0;
     if (MicBroken || !SwrRead(CodecDev, reg, &now)) { MicBroken = TRUE; return FALSE; }
-    return (now & mask) == (v & mask) || CPut(reg, (UCHAR)((now & ~mask) | (v & mask)), mask);
+    return (now & mask) == (v & mask) || WriteCodecReg(reg, (UCHAR)((now & ~mask) | (v & mask)), mask);
 }
 static BOOLEAN CodecInit(VOID)   /* wcd938x_init_reg(); the OnePlus 8's biases 1800/2700/1800/1800 mV */
 {
     UCHAR efuse = 0;
     const UCHAR v1 = (1800 - 1000) / 50, v2 = (2700 - 1000) / 50, v34 = (1800 - 1000) / 50;
-    if (!CPut(0x3474, 0, 0xff) || !CPut(0x3475, 0, 0xff) || !CPut(0x3476, 0, 0xff) ||
+    if (!WriteCodecReg(0x3474, 0, 0xff) || !WriteCodecReg(0x3475, 0, 0xff) || !WriteCodecReg(0x3476, 0, 0xff) ||
         !CBits(0x3022, 0x3f, v1) || !CBits(0x3023, 0x3f, v2) || !CBits(0x3025, 0x3f, v34) || !CBits(0x3026, 0x3f, v34) ||
         !CBits(0x3103, 0x0e, 0x0e) || !CBits(0x3103, 0x80, 0x80)) return FALSE;
     Sleep(1000);
@@ -210,7 +210,7 @@ static BOOLEAN CodecInit(VOID)   /* wcd938x_init_reg(); the OnePlus 8's biases 1
         !CBits(0x34d4, 0xff, 0x00) || !CBits(0x306b, 0xe0, 0xe0) || !CBits(0x306e, 0xe0, 0xe0) || !CBits(0x3071, 0xe0, 0xe0) ||
         !CBits(0x3074, 0xe0, 0xe0) || !CBits(0x308f, 0x01, 0x00) || !SwrRead(CodecDev, 0x34ce, &efuse) ||
         !CBits(0x3103, 0x0e, (UCHAR)((efuse & 7) << 1)) || !CBits(0x30e2, 0xc0, 0x00)) return FALSE;
-    Say("mic: codec set up (efuse 30 %#x)\n", efuse);
+    LogPrint("mic: codec set up (efuse 30 %#x)\n", efuse);
     return TRUE;
 }
 static BOOLEAN MicBiasOn;
@@ -226,31 +226,31 @@ static ULONG DmicPin[2][2], DmicRegs[6], VaDmic[2]; static BOOLEAN DmicTaken; st
 static const ULONG DmicRegOff[6] = { 0x110, 0x114, 0x500, 0x504, 0x50c, 0x518 };
 static BOOLEAN DmicOn(VOID)
 {
-    for (ULONG i = 0; i < 2; i++) { DmicPin[i][0] = MGet(&MLpi, 0x1000 * (6 + i)); DmicPin[i][1] = MGet(&MLpi, 0x1000 * (6 + i) + 4); }
-    for (ULONG i = 0; i < 6; i++) DmicRegs[i] = MGet(&MTx, DmicRegOff[i]);
-    VaDmic[0] = MGet(&MVa, 0x084); VaDmic[1] = MGet(&MVa, 0x094);
+    for (ULONG i = 0; i < 2; i++) { DmicPin[i][0] = ReadMicReg(&MLpi, 0x1000 * (6 + i)); DmicPin[i][1] = ReadMicReg(&MLpi, 0x1000 * (6 + i) + 4); }
+    for (ULONG i = 0; i < 6; i++) DmicRegs[i] = ReadMicReg(&MTx, DmicRegOff[i]);
+    VaDmic[0] = ReadMicReg(&MVa, 0x084); VaDmic[1] = ReadMicReg(&MVa, 0x094);
     DmicTaken = TRUE;
-    if (!MPut(&MLpi, 0x1000 * 6 + 4, 2, 2)) return FALSE;
+    if (!WriteMicReg(&MLpi, 0x1000 * 6 + 4, 2, 2)) return FALSE;
     for (ULONG i = 0; i < 2; i++)
-        if (!MPut(&MLpi, 0x1000 * (6 + i), (DmicPin[i][0] & ~0x3fcu) | 1u << 2 | 3u << 6 | (i == 0 ? 1u << 9 : 0), 0x3ff)) return FALSE;
-    if (!MBits(&MVa, 0x094, 0x80, 0x00) || !MBits(&MVa, 0x084, 0x0e, 2u << 1) || !MBits(&MVa, 0x084, 0x01, 0x01) ||
-        !MBits(&MTx, 0x504, 0x80, 0x80) || !MBits(&MTx, 0x110, 0xf0, 2u << 4) || !MBits(&MTx, 0x114, 0x03, 0x00) ||
-        !MBits(&MTx, 0x500, 0x0f, 0x04) || !MBits(&MTx, 0x504, 0x06, 0x00) || !MBits(&MTx, 0x500, 0x10, 0x10) ||
-        !MBits(&MTx, 0x500, 0x20, 0x20) || !MBits(&MTx, 0x518, 0x01, 0x00)) return FALSE;
-    HpfCut = (MGet(&MTx, 0x504) & 0x60) >> 5;
+        if (!WriteMicReg(&MLpi, 0x1000 * (6 + i), (DmicPin[i][0] & ~0x3fcu) | 1u << 2 | 3u << 6 | (i == 0 ? 1u << 9 : 0), 0x3ff)) return FALSE;
+    if (!ChangeMicBits(&MVa, 0x094, 0x80, 0x00) || !ChangeMicBits(&MVa, 0x084, 0x0e, 2u << 1) || !ChangeMicBits(&MVa, 0x084, 0x01, 0x01) ||
+        !ChangeMicBits(&MTx, 0x504, 0x80, 0x80) || !ChangeMicBits(&MTx, 0x110, 0xf0, 2u << 4) || !ChangeMicBits(&MTx, 0x114, 0x03, 0x00) ||
+        !ChangeMicBits(&MTx, 0x500, 0x0f, 0x04) || !ChangeMicBits(&MTx, 0x504, 0x06, 0x00) || !ChangeMicBits(&MTx, 0x500, 0x10, 0x10) ||
+        !ChangeMicBits(&MTx, 0x500, 0x20, 0x20) || !ChangeMicBits(&MTx, 0x518, 0x01, 0x00)) return FALSE;
+    HpfCut = (ReadMicReg(&MTx, 0x504) & 0x60) >> 5;
     if (HpfCut != 2) {
-        if (!MBits(&MTx, 0x504, 0x60, 2u << 5) || !MBits(&MTx, 0x518, 0x03, 0x02)) return FALSE;
+        if (!ChangeMicBits(&MTx, 0x504, 0x60, 2u << 5) || !ChangeMicBits(&MTx, 0x518, 0x03, 0x02)) return FALSE;
         Sleep(6000);
-        if (!MBits(&MTx, 0x518, 0x03, 0x00)) return FALSE;
+        if (!ChangeMicBits(&MTx, 0x518, 0x03, 0x00)) return FALSE;
     }
-    return MPut(&MTx, 0x50c, 12, 0xff);   /* +12 dB decimator gain */
+    return WriteMicReg(&MTx, 0x50c, 12, 0xff);   /* +12 dB decimator gain */
 }
-BOOLEAN DmicUnmute(VOID) { return MBits(&MTx, 0x500, 0x10, 0x00); }
+BOOLEAN DmicUnmute(VOID) { return ChangeMicBits(&MTx, 0x500, 0x10, 0x00); }
 BOOLEAN DmicSettled(VOID)
 {
-    if (!MBits(&MTx, 0x504, 0x60, HpfCut << 5) || !MBits(&MTx, 0x518, 0x03, 0x02)) return FALSE;
+    if (!ChangeMicBits(&MTx, 0x504, 0x60, HpfCut << 5) || !ChangeMicBits(&MTx, 0x518, 0x03, 0x02)) return FALSE;
     KeStallExecutionProcessor(21);
-    return MBits(&MTx, 0x518, 0x03, 0x01);
+    return ChangeMicBits(&MTx, 0x518, 0x03, 0x01);
 }
 
 /* ---- the DSP side ---- */
@@ -277,11 +277,11 @@ static BOOLEAN MicDspPath(ULONG *st)
     MicStreamOpen = TRUE;
     if (!AprCallEx(APR_SVC_ASM, MIC_STREAM_PORT, ASM_STREAM_CMD_SET_ENCDEC_PARAM, &enc, sizeof(enc), 0, st)) return FALSE;
     if (!AprCallEx(APR_SVC_ADM, MIC_PORT, ADM_CMD_DEVICE_OPEN_V5, &open, sizeof(open), ADM_CMDRSP_DEVICE_OPEN_V5, st)) return FALSE;
-    if (LastWords[0]) { *st = LastWords[0]; Say("mic: ADM open refused %#lx\n", LastWords[0]); return FALSE; }
+    if (LastWords[0]) { *st = LastWords[0]; LogPrint("mic: ADM open refused %#lx\n", LastWords[0]); return FALSE; }
     MicCoppOpen = TRUE; MicCopp = LastWords[1] & 0xffff;
     struct { ULONG matrix, sessions; USHORT session, copps; USHORT copp[2]; } route = { 1, 1, 2, 1, { (USHORT)MicCopp, 0 } };
     if (!AprCallEx(APR_SVC_ADM, 0, ADM_CMD_MATRIX_MAP_ROUTINGS_V5, &route, sizeof(route), 0, st)) return FALSE;
-    Say("[%6lu ms] mic: stream 2 open for reading, COPP %lu from port 0xb037, routed\n", Ms(), MicCopp);
+    LogPrint("[%6lu ms] mic: stream 2 open for reading, COPP %lu from port 0xb037, routed\n", ElapsedMs(), MicCopp);
     return TRUE;
 }
 static BOOLEAN MicDspPort(ULONG *st)
@@ -311,31 +311,31 @@ VOID MicDown(VOID)
     if (MicMapped) { AprCallEx(APR_SVC_ASM, 0, ASM_CMD_SHARED_MEM_UNMAP_REGIONS, &h, sizeof(h), 0, &st); MicMapped = FALSE; }
     MicBroken = FALSE;   /* Allow restoration attempts after a failed setup. */
     if (DmicTaken) {
-        MBits(&MTx, 0x500, 0x10, 0x10); MBits(&MTx, 0x500, 0x20, 0x00);
-        for (ULONG i = 0; i < 6; i++) MPut(&MTx, DmicRegOff[i], DmicRegs[i], 0);
-        for (ULONG i = 0; i < 2; i++) { MPut(&MLpi, 0x1000 * (6 + i), DmicPin[i][0], 0); MPut(&MLpi, 0x1000 * (6 + i) + 4, DmicPin[i][1], 0); }
-        MPut(&MVa, 0x084, VaDmic[0], 0); MPut(&MVa, 0x094, VaDmic[1], 0);
+        ChangeMicBits(&MTx, 0x500, 0x10, 0x10); ChangeMicBits(&MTx, 0x500, 0x20, 0x00);
+        for (ULONG i = 0; i < 6; i++) WriteMicReg(&MTx, DmicRegOff[i], DmicRegs[i], 0);
+        for (ULONG i = 0; i < 2; i++) { WriteMicReg(&MLpi, 0x1000 * (6 + i), DmicPin[i][0], 0); WriteMicReg(&MLpi, 0x1000 * (6 + i) + 4, DmicPin[i][1], 0); }
+        WriteMicReg(&MVa, 0x084, VaDmic[0], 0); WriteMicReg(&MVa, 0x094, VaDmic[1], 0);
         DmicTaken = FALSE;
     }
     if (MicBiasOn && CodecDev) { CBits(0x3022, 0xc0, 0x00); MicBiasOn = FALSE; }
     if (MasterTaken) {
-        MPut(&MSwr, SWRM_COMP_CFG, 0, 0); MPut(&MSwr, SWRM_INTERRUPT_EN, 0, 0); MPut(&MSwr, SWRM_CPU1_INTERRUPT_EN, 0, 0); MPut(&MSwr, SWRM_COMP_SW_RESET, 1, 0);
+        WriteMicReg(&MSwr, SWRM_COMP_CFG, 0, 0); WriteMicReg(&MSwr, SWRM_INTERRUPT_EN, 0, 0); WriteMicReg(&MSwr, SWRM_CPU1_INTERRUPT_EN, 0, 0); WriteMicReg(&MSwr, SWRM_COMP_SW_RESET, 1, 0);
         MasterTaken = FALSE;
     }
     if (TxClkTaken) {
-        MBits(&MTx, 0x008, 0x01, 0x00); MBits(&MTx, 0x004, 0x01, 0x00); MBits(&MTx, 0x000, 0x01, 0x00); MPut(&MTx, 0x090, 0, 0);
-        MBits(&MVa, 0x080, 0x02, 0x00); MBits(&MVa, 0x004, 0x03, 0x00); MBits(&MVa, 0x000, 0x01, 0x00);
+        ChangeMicBits(&MTx, 0x008, 0x01, 0x00); ChangeMicBits(&MTx, 0x004, 0x01, 0x00); ChangeMicBits(&MTx, 0x000, 0x01, 0x00); WriteMicReg(&MTx, 0x090, 0, 0);
+        ChangeMicBits(&MVa, 0x080, 0x02, 0x00); ChangeMicBits(&MVa, 0x004, 0x03, 0x00); ChangeMicBits(&MVa, 0x000, 0x01, 0x00);
         TxClkTaken = FALSE;
     }
     if (SwrPinsTaken) {
-        for (ULONG i = 0; i < 3; i++) { MPut(&MLpi, 0x1000 * i, SwrPinCfg[i], 0); MPut(&MLpi, 0x1000 * i + 4, SwrPinDir[i], 0); }
-        MPut(&MSlew, 0, SlewFound, 0); SwrPinsTaken = FALSE;
+        for (ULONG i = 0; i < 3; i++) { WriteMicReg(&MLpi, 0x1000 * i, SwrPinCfg[i], 0); WriteMicReg(&MLpi, 0x1000 * i + 4, SwrPinDir[i], 0); }
+        WriteMicReg(&MSlew, 0, SlewFound, 0); SwrPinsTaken = FALSE;
     }
-    if (RstTaken) { MPut(&MRst, 4, 0, 0); MPut(&MRst, 0, RstCfg, 0); MPut(&MRst, 4, RstIo & 2, 0); RstTaken = FALSE; }
+    if (RstTaken) { WriteMicReg(&MRst, 4, 0, 0); WriteMicReg(&MRst, 0, RstCfg, 0); WriteMicReg(&MRst, 4, RstIo & 2, 0); RstTaken = FALSE; }
     CodecDev = 0;
     if (MicClocksOn) { MicClock(0x30d, FALSE); MicClock(0x30c, FALSE); MicClocksOn = FALSE; }
     MicDevote(4); MicDevote(3);
-    Say("[%6lu ms] mic: all down (%lu register writes)\n", Ms(), MicWrites);
+    LogPrint("[%6lu ms] mic: all down (%lu register writes)\n", ElapsedMs(), MicWrites);
 }
 ULONG MicUp(ULONG *st)   /* 10 means ready for ASM_SESSION_CMD_RUN_V2 */
 {
@@ -343,16 +343,16 @@ ULONG MicUp(ULONG *st)   /* 10 means ready for ASM_SESSION_CMD_RUN_V2 */
     if (!MicVote(3, "LPASS_HW_MACRO") || !MicVote(4, "LPASS_HW_DCODEC")) return 1;
     if (!MicClock(0x30c, TRUE) || !MicClock(0x30d, TRUE)) return 2;
     MicClocksOn = TRUE;
-    Say("[%6lu ms] mic: votes and TX clocks given\n", Ms());
+    LogPrint("[%6lu ms] mic: votes and TX clocks given\n", ElapsedMs());
     if (!RouteAudio()) return 3;
     if (!MicReset() || !MicSwrPins() || !MicTxClocks() || !MicMaster()) return 4;
     Sleep(5000);
     if (!(CodecDev = CodecWait())) return 5;
     SwrWrite(0xf, 0x41, 0x04, 0xf);   /* SCP_INT_STATUS_MASK_1, broadcast */
     Sleep(10000);
-    { UCHAR a = 0, b = 0; SwrRead(CodecDev, 0x3401, &a); SwrRead(CodecDev, 0x3402, &b); Say("mic: codec chip id %#x %#x\n", a, b); }
-    ULONG id0 = MGet(&MVa, 0x0c0) & 0xff, id1 = MGet(&MVa, 0x0c4) & 0xff;
-    Say("mic: bolero core id %#lx %#lx\n", id0, id1);
+    { UCHAR a = 0, b = 0; SwrRead(CodecDev, 0x3401, &a); SwrRead(CodecDev, 0x3402, &b); LogPrint("mic: codec chip id %#x %#x\n", a, b); }
+    ULONG id0 = ReadMicReg(&MVa, 0x0c0) & 0xff, id1 = ReadMicReg(&MVa, 0x0c4) & 0xff;
+    LogPrint("mic: bolero core id %#lx %#lx\n", id0, id1);
     if (!CodecInit()) return 6;
     if (!MicDspPath(st) || !MicDspPort(st)) return 7;
     if (!MicBias1()) return 8;
@@ -371,34 +371,34 @@ VOID MicCapStop(VOID)
     ExSetTimerResolution(0, FALSE);
     MicOn = FALSE;
     RingRelease(&MicShared);
-    Put(L"MicReads", MicReadsDone); Put(L"MicErrors", MicReadErrors);
-    Say("[%6lu ms] mic endpoint: stopped (%lu reads, %lu errors)\n", Ms(), MicReadsDone, MicReadErrors);
+    SaveValue(L"MicReads", MicReadsDone); SaveValue(L"MicErrors", MicReadErrors);
+    LogPrint("[%6lu ms] mic endpoint: stopped (%lu reads, %lu errors)\n", ElapsedMs(), MicReadsDone, MicReadErrors);
     LogFlush();
 }
 static BOOLEAN MicCapStart(VOID)
 {
-    OP8_AUDIO_SHARED *s = MicShared; ULONG st = 0, run[3] = { 0, 0, 0 }, t0 = Ms(), step;
+    OP8_AUDIO_SHARED *s = MicShared; ULONG st = 0, run[3] = { 0, 0, 0 }, t0 = ElapsedMs(), step;
     if (!s) return FALSE;
     step = MicUp(&st);
     if (step != 10) goto failed;
     MicReady = 0; MicReadsDone = 0; MicReadErrors = 0;
     if (!AprCallEx(APR_SVC_ASM, MIC_STREAM_PORT, ASM_SESSION_CMD_RUN_V2, run, sizeof(run), 0, &st)) goto failed;
     for (ULONG p = 0; p < MIC_PERIODS; p++) if (!MicRead(p)) { step = 11; st = ~0u; goto failed; }
-    MicOn = TRUE; MicUnmuted = MicSettled = FALSE; MicT0 = Ms(); MicNext = 0; MicRuns++;
+    MicOn = TRUE; MicUnmuted = MicSettled = FALSE; MicT0 = ElapsedMs(); MicNext = 0; MicRuns++;
     ExSetTimerResolution(5000, TRUE);
-    Put(L"MicRuns", MicRuns); Put(L"MicErr", 0); Put(L"MicStartMs", Ms() - t0);
-    Say("[%6lu ms] mic endpoint: streaming after %lu ms\n", Ms(), Ms() - t0);
+    SaveValue(L"MicRuns", MicRuns); SaveValue(L"MicErr", 0); SaveValue(L"MicStartMs", ElapsedMs() - t0);
+    LogPrint("[%6lu ms] mic endpoint: streaming after %lu ms\n", ElapsedMs(), ElapsedMs() - t0);
     return TRUE;
 failed:
-    Say("[%6lu ms] mic endpoint: could not start (step %lu, DSP status %#lx)\n", Ms(), step, st);
-    MicDown(); s->Error = (LONG)step; Put(L"MicErr", step);
+    LogPrint("[%6lu ms] mic endpoint: could not start (step %lu, DSP status %#lx)\n", ElapsedMs(), step, st);
+    MicDown(); s->Error = (LONG)step; SaveValue(L"MicErr", step);
     RingRelease(&MicShared);
     return FALSE;
 }
 static VOID MicPump(VOID)
 {
     OP8_AUDIO_SHARED *s = MicShared;
-    ULONG el = Ms() - MicT0;
+    ULONG el = ElapsedMs() - MicT0;
     if (!MicUnmuted && el >= 50) MicUnmuted = DmicUnmute();
     if (!MicSettled && el >= 300) MicSettled = DmicSettled();
     GlPump();

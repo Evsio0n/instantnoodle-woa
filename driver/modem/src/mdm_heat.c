@@ -4,7 +4,7 @@
 #include "mdm_heat.h"
 
 /* a TLV of an answer, or NULL */
-static const uint8_t *find(const uint8_t *b, uint32_t n, uint8_t type, uint32_t *size)
+static const uint8_t *find_tlv(const uint8_t *b, uint32_t n, uint8_t type, uint32_t *size)
 {
     for (uint32_t at = 0; at + 3 <= n; at += 3 + *size) {
         *size = (uint32_t)(b[at + 1] | b[at + 2] << 8);
@@ -27,7 +27,7 @@ static bool name_good(const uint8_t *c, uint32_t n)
     return true;
 }
 
-static void names(struct mdm_heat *h, const uint8_t *v, uint32_t size)
+static void read_sensor_names(struct mdm_heat *h, const uint8_t *v, uint32_t size)
 {
     uint32_t count = size ? v[0] : 0, at = 1;
     for (uint32_t i = 0; i < count && at < size; i++) {
@@ -51,10 +51,10 @@ void mdm_heat_list(struct mdm_heat *h, const uint8_t *b, uint32_t n)
     uint32_t size = 0;
     const uint8_t *v;
     memset(h, 0, sizeof(*h));
-    if ((v = find(b, n, 0x10, &size)) != NULL)
-        names(h, v, size);
-    if ((v = find(b, n, 0x11, &size)) != NULL)
-        names(h, v, size);
+    if ((v = find_tlv(b, n, 0x10, &size)) != NULL)
+        read_sensor_names(h, v, size);
+    if ((v = find_tlv(b, n, 0x11, &size)) != NULL)
+        read_sensor_names(h, v, size);
 }
 
 uint32_t mdm_heat_ask(uint8_t *t, const char *name)
@@ -78,7 +78,7 @@ int mdm_heat_report(struct mdm_heat *h, const uint8_t *b, uint32_t n)
 {
     uint32_t size = 0, bits, exponent;
     int32_t c = 0;
-    const uint8_t *v = find(b, n, 0x01, &size), *t;
+    const uint8_t *v = find_tlv(b, n, 0x01, &size), *t;
     if (!v || size < 2 || v[0] != size - 1)
         return -1;
     for (uint32_t i = 0; i < h->sensors; i++) {
@@ -87,7 +87,7 @@ int mdm_heat_report(struct mdm_heat *h, const uint8_t *b, uint32_t n)
             k++;
         if (k != v[0] || memcmp(h->sensor[i].name, v + 1, k) != 0)
             continue;
-        if (!(t = find(b, n, 0x10, &size)) || size != 4)
+        if (!(t = find_tlv(b, n, 0x10, &size)) || size != 4)
             return -1;
         /* a float: the kernel has none, so its whole part is taken by hand */
         bits = (uint32_t)t[0] | (uint32_t)t[1] << 8 | (uint32_t)t[2] << 16 | (uint32_t)t[3] << 24;

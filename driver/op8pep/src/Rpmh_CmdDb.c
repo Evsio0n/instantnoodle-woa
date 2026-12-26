@@ -14,14 +14,14 @@
 #define DB_DATA    144u
 #define DB_ENTRY   24u
 
-static ULONG Db16(const UCHAR *p)
+static ULONG ReadLe16(const UCHAR *p)
 {
     return (ULONG)p[0] | (ULONG)p[1] << 8;
 }
 
-static ULONG Db32(const UCHAR *p)
+static ULONG ReadLe32(const UCHAR *p)
 {
-    return Db16(p) | Db16(p + 2) << 16;
+    return ReadLe16(p) | ReadLe16(p + 2) << 16;
 }
 
 static BOOLEAN DbSameName(const UCHAR *id, const char *name)
@@ -42,18 +42,18 @@ BOOLEAN Op8CmdDbFind(const UCHAR *Db, ULONG Bytes, const char *Name, ULONG Slave
     ULONG s, i, b;
     BOOLEAN found = FALSE;
     RtlZeroMemory(Out, sizeof(*Out));
-    if (Bytes < DB_DATA || Db32(Db + 4) != 0x0c0330dbu)
+    if (Bytes < DB_DATA || ReadLe32(Db + 4) != 0x0c0330dbu)
         return FALSE;
     for (s = 0; s < DB_SLAVES; s++) {
         const UCHAR *h = Db + DB_HEADERS + 16 * s;
-        ULONG entries = DB_DATA + Db16(h + 2), data = DB_DATA + Db16(h + 4), count = Db16(h + 6);
-        if (Db16(h) != Slave)
+        ULONG entries = DB_DATA + ReadLe16(h + 2), data = DB_DATA + ReadLe16(h + 4), count = ReadLe16(h + 6);
+        if (ReadLe16(h) != Slave)
             continue;
         if (entries > Bytes || count > (Bytes - entries) / DB_ENTRY)
             return FALSE;
         for (i = 0; i < count; i++) {
             const UCHAR *e = Db + entries + DB_ENTRY * i;
-            ULONG addr = Db32(e + 16), len = Db16(e + 20), at = data + Db16(e + 22);
+            ULONG addr = ReadLe32(e + 16), len = ReadLe16(e + 20), at = data + ReadLe16(e + 22);
             if (!DbSameName(e, Name))
                 continue;
             if ((addr >> 16 & 0xfu) != Slave || len > OP8_RPMH_AUX_MAX || at > Bytes || len > Bytes - at)
@@ -82,10 +82,10 @@ BOOLEAN Op8CmdDbRail(const UCHAR *Db, ULONG Bytes, const char *Name, OP8_RAIL_TA
     if (!Op8CmdDbFind(Db, Bytes, Name, OP8_RPMH_ARC, &e) || (e.AuxBytes & 1))
         return FALSE;
     for (i = 0; i < e.AuxBytes / 2; i++) {
-        ULONG level = Db16(e.Aux + 2 * i);
+        ULONG level = ReadLe16(e.Aux + 2 * i);
         if (i && !level) {
             for (; i < e.AuxBytes / 2; i++)
-                if (Db16(e.Aux + 2 * i))
+                if (ReadLe16(e.Aux + 2 * i))
                     return FALSE;
             break;
         }

@@ -15,9 +15,9 @@
 extern volatile UCHAR *Smem, *Mutex, *Ipcc;
 extern ULONG Part, PartSize, Theirs;
 extern BOOLEAN Agreed;
-ULONG S32(ULONG off);
-USHORT S16(ULONG off);
-VOID SW(ULONG off, ULONG v);
+ULONG ReadSmem32(ULONG off);
+USHORT ReadSmem16(ULONG off);
+VOID WriteSmem32(ULONG off, ULONG v);
 ULONG PartFind(USHORT a, USHORT b, ULONG *size);
 VOID PartList(ULONG p, ULONG size, PCSTR what);
 ULONG ItemFind(ULONG p, ULONG size, USHORT want, ULONG *bytes);

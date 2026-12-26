@@ -9,11 +9,11 @@ static CHAR Log[16384];
 static SIZE_T At;
 static BOOLEAN Fresh = TRUE;
 
-ULONG Now(VOID) { return (ULONG)(KeQueryInterruptTime() / 10000); }
+ULONG NowMs(VOID) { return (ULONG)(KeQueryInterruptTime() / 10000); }
 
-VOID Put(PCWSTR name, ULONG value) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &value, sizeof(value)); }
+VOID SaveValue(PCWSTR name, ULONG value) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, Key.Buffer, name, REG_DWORD, &value, sizeof(value)); }
 
-ULONG Get(PCWSTR name, ULONG otherwise)
+ULONG ReadValue(PCWSTR name, ULONG otherwise)
 {
     ULONG value = otherwise, none = otherwise;
     RTL_QUERY_REGISTRY_TABLE q[2];
@@ -29,7 +29,7 @@ ULONG Get(PCWSTR name, ULONG otherwise)
 }
 
 
-VOID Say(PCSTR format, ...)
+VOID LogPrint(PCSTR format, ...)
 {
     va_list a;
     size_t left = sizeof(Log) - At;
@@ -39,7 +39,7 @@ VOID Say(PCSTR format, ...)
     At = sizeof(Log) - left;
 }
 
-VOID LogOut(VOID)
+VOID LogFlush(VOID)
 {
     UNICODE_STRING name;
     OBJECT_ATTRIBUTES oa;
@@ -59,14 +59,14 @@ VOID LogOut(VOID)
     At = 0;
 }
 
-volatile UCHAR *Map(ULONGLONG physical, SIZE_T bytes)
+volatile UCHAR *MapRegisters(ULONGLONG physical, SIZE_T bytes)
 {
     PHYSICAL_ADDRESS a;
     a.QuadPart = (LONGLONG)physical;
     return MmMapIoSpaceEx(a, bytes, PAGE_READWRITE | PAGE_NOCACHE);
 }
-ULONG Rd(volatile UCHAR *base, ULONG offset) { return READ_REGISTER_ULONG((volatile ULONG *)(base + offset)); }
-VOID Wr(volatile UCHAR *base, ULONG offset, ULONG value)
+ULONG ReadReg(volatile UCHAR *base, ULONG offset) { return READ_REGISTER_ULONG((volatile ULONG *)(base + offset)); }
+VOID WriteReg(volatile UCHAR *base, ULONG offset, ULONG value)
 {
     WRITE_REGISTER_ULONG((volatile ULONG *)(base + offset), value);
     __asm__ volatile("dsb sy" ::: "memory");
@@ -88,11 +88,11 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING path)
     RtlCopyMemory(Key.Buffer, path->Buffer, path->Length);
     Key.Length = path->Length;
     Key.MaximumLength = path->Length + sizeof(WCHAR);
-    T0 = Now();
+    T0 = NowMs();
     s = KeeperStart();
     if (!NT_SUCCESS(s)) {
-        Put(L"Err", (ULONG)s);
-        LogOut();
+        SaveValue(L"Err", (ULONG)s);
+        LogFlush();
         ExFreePoolWithTag(Key.Buffer, 'pd8o');
         return s;
     }

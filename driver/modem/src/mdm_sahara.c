@@ -24,7 +24,7 @@ static const struct { uint32_t id; const char *file; } images[] = {
 /* the EFS images are the phone's own mdm1m9kefs partitions (image/sdx55m/efs*.bin are 512-byte stubs) */
 static int efs_part(uint32_t id) { return id == 16 ? MDM_PART_EFS1 : id == 17 ? MDM_PART_EFS2 : id == 20 ? MDM_PART_EFS3 : -1; }
 
-static uint32_t rd32(const uint8_t *p, uint32_t i)
+static uint32_t get_word(const uint8_t *p, uint32_t i)
 {
     uint32_t v;
     memcpy(&v, p + 4 * i, 4);
@@ -134,28 +134,28 @@ void mdm_sahara_packet(struct mdm_sahara *s, const uint8_t *p, uint32_t length)
 
     if (length < 8)
         return;
-    cmd = rd32(p, 0);
+    cmd = get_word(p, 0);
     switch (cmd) {
     case SAHARA_HELLO: {
         /* version 2, compatible 1, status 0, the mode it asked for, six reserved words: 0x30 bytes */
-        uint32_t reply[10] = {2, 1, 0, length >= 24 ? rd32(p, 5) : 0, 0, 0, 0, 0, 0, 0};
-        mdm_say(s->p, "sahara: HELLO: version %u, mode %u", length >= 12 ? rd32(p, 2) : 0, reply[3]);
+        uint32_t reply[10] = {2, 1, 0, length >= 24 ? get_word(p, 5) : 0, 0, 0, 0, 0, 0, 0};
+        mdm_say(s->p, "sahara: HELLO: version %u, mode %u", length >= 12 ? get_word(p, 2) : 0, reply[3]);
         send_words(s, SBL_UL, SAHARA_HELLO_RESP, reply, 10);
         break;
     }
     case SAHARA_READ_DATA:
         if (length >= 20)
-            read_data(s, rd32(p, 2), rd32(p, 3), rd32(p, 4));
+            read_data(s, get_word(p, 2), get_word(p, 3), get_word(p, 4));
         break;
     case SAHARA_READ_DATA64:
         if (length >= 32)
-            read_data(s, rd32(p, 2), (uint64_t)rd32(p, 5) << 32 | rd32(p, 4), (uint64_t)rd32(p, 7) << 32 | rd32(p, 6));
+            read_data(s, get_word(p, 2), (uint64_t)get_word(p, 5) << 32 | get_word(p, 4), (uint64_t)get_word(p, 7) << 32 | get_word(p, 6));
         break;
     case SAHARA_END_IMAGE_TX:
         if (length < 16)
             break;
-        mdm_say(s->p, "sahara: image %u ends with status %u", rd32(p, 2), rd32(p, 3));
-        if (rd32(p, 3) == 0) {
+        mdm_say(s->p, "sahara: image %u ends with status %u", get_word(p, 2), get_word(p, 3));
+        if (get_word(p, 3) == 0) {
             s->images++;
             send_words(s, SBL_UL, SAHARA_DONE, NULL, 0);
         } else {
@@ -165,8 +165,8 @@ void mdm_sahara_packet(struct mdm_sahara *s, const uint8_t *p, uint32_t length)
     case SAHARA_DONE_RESP:
         if (length < 12)
             break;
-        mdm_say(s->p, "sahara: DONE answered: %u (0 more images, 1 complete)", rd32(p, 2));
-        if (rd32(p, 2) != 0)
+        mdm_say(s->p, "sahara: DONE answered: %u (0 more images, 1 complete)", get_word(p, 2));
+        if (get_word(p, 2) != 0)
             s->finished = true;
         break;
     case SAHARA_CMD_READY: {
@@ -251,8 +251,8 @@ void mdm_efs_packet(struct mdm_sahara *s, const uint8_t *p, uint32_t length)
                     memcpy(&s->efs.base[i], e + 8, 8);
                     memcpy(&s->efs.length[i], e + 16, 8);
                 } else {
-                    s->efs.base[i] = rd32(e, 1);
-                    s->efs.length[i] = rd32(e, 2);
+                    s->efs.base[i] = get_word(e, 1);
+                    s->efs.length[i] = get_word(e, 2);
                 }
                 if (s->efs.length[i] > (16u << 20))
                     s->efs.length[i] = 0; /* (not one of the EFS images: not read) */
@@ -272,22 +272,22 @@ void mdm_efs_packet(struct mdm_sahara *s, const uint8_t *p, uint32_t length)
         return;
     if (s->efs.logged < 20) {
         s->efs.logged++;
-        mdm_say(s->p, "efs: command %u, %u bytes", rd32(p, 0), length);
+        mdm_say(s->p, "efs: command %u, %u bytes", get_word(p, 0), length);
     }
-    switch (rd32(p, 0)) {
+    switch (get_word(p, 0)) {
     case SAHARA_HELLO: {
-        uint32_t reply[10] = {2, 1, 0, length >= 24 ? rd32(p, 5) : 0, 0, 0, 0, 0, 0, 0};
+        uint32_t reply[10] = {2, 1, 0, length >= 24 ? get_word(p, 5) : 0, 0, 0, 0, 0, 0, 0};
         send_words(s, EFS_UL, SAHARA_HELLO_RESP, reply, 10);
         break;
     }
     case SAHARA_MEM_DEBUG:
     case SAHARA_64BIT_MEM_DEBUG: {
         uint64_t address, table;
-        s->efs.is64 = rd32(p, 0) == SAHARA_64BIT_MEM_DEBUG;
+        s->efs.is64 = get_word(p, 0) == SAHARA_64BIT_MEM_DEBUG;
         if (length < (s->efs.is64 ? 24u : 16u))
             break;
-        address = s->efs.is64 ? ((uint64_t)rd32(p, 3) << 32 | rd32(p, 2)) : rd32(p, 2);
-        table = s->efs.is64 ? ((uint64_t)rd32(p, 5) << 32 | rd32(p, 4)) : rd32(p, 3);
+        address = s->efs.is64 ? ((uint64_t)get_word(p, 3) << 32 | get_word(p, 2)) : get_word(p, 2);
+        table = s->efs.is64 ? ((uint64_t)get_word(p, 5) << 32 | get_word(p, 4)) : get_word(p, 3);
         s->efs.table_length = table > sizeof(s->efs.table) ? (uint32_t)sizeof(s->efs.table) : (uint32_t)table;
         s->efs.want = s->efs.table_length;
         s->efs.got = 0;

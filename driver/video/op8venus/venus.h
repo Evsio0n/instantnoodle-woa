@@ -108,7 +108,7 @@ SRV_REQ *SrvNext(CTX *c);                                /* wait for the next re
 void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status);
 
 void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes);
-void MarkR(VD4_RESULT *r, ULONG stage, BOOLEAN flush);
+void SetResultProgress(VD4_RESULT *r, ULONG stage, BOOLEAN flush);
 
 #ifdef _KERNEL_MODE
 void PowerGate(VD4_RESULT *r);
@@ -119,17 +119,17 @@ enum { PumpDone, PumpTimeout, PumpFatal, PumpExpired };
 ULONG64 NowUs(void);
 void SleepMs(LONG ms);
 ULONG Since(CTX *c);
-void Mark(CTX *c, ULONG stage, BOOLEAN flush);
+void SetProgress(CTX *c, ULONG stage, BOOLEAN flush);
 ULONG StepBegin(CTX *c, ULONG id, BOOLEAN flush);
 ULONG StepEnd(CTX *c, ULONG i, ULONG status, ULONG detail);
 void StepSkip(CTX *c, ULONG id, ULONG detail);
-ULONG VR(VENUS_IO *io, ULONG off);
-void VW(VENUS_IO *io, ULONG off, ULONG value);
-ULONG Pump(CTX *c, ULONG ms, ULONG flagsMask, ULONG flags2Mask);
-ULONG Send(CTX *c, BOOLEAN sync);
+ULONG ReadVenusReg(VENUS_IO *io, ULONG off);
+void WriteVenusReg(VENUS_IO *io, ULONG off, ULONG value);
+ULONG WaitForEvents(CTX *c, ULONG ms, ULONG flagsMask, ULONG flags2Mask);
+ULONG SendPacket(CTX *c, BOOLEAN sync);
 ULONG Request(CTX *c, ULONG want, ULONG ms);
 BOOLEAN Stopped(CTX *c);
-ULONG Prop(CTX *c, ULONG ptype, const uint32_t *payload, ULONG words);
+ULONG SetProperty(CTX *c, ULONG ptype, const uint32_t *payload, ULONG words);
 void SysInit(CTX *c);
 void SysProps(CTX *c);
 

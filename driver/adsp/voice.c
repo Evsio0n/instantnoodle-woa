@@ -45,29 +45,29 @@ static ULONG VoiceOf, VoiceCvsOf;   /* the subscription the path is up for; the 
 static ULONG VoiceRun, MailboxRun, MailboxNext, VoiceStatus, VoiceCalls;
 static PUCHAR Mailbox; static ULONG64 MailboxPa;
 
-static VOID VoiceWait(ULONG ms) { for (ULONG until = Ms() + ms; Ms() < until && !GlBroken();) { RingOrLinkPump(); Sleep(1000); } }
+static VOID VoiceWait(ULONG ms) { for (ULONG until = ElapsedMs() + ms; ElapsedMs() < until && !GlBroken();) { RingOrLinkPump(); Sleep(1000); } }
 
 /* One command and its result; the DSP says "accepted" first (0x100be), which is passed over. `handle': the session made. */
 static BOOLEAN VoiceCmd(PCSTR what, UCHAR svc, USHORT port, ULONG opcode, const VOID *payload, ULONG plen, USHORT *handle)
 {
     ULONG token = AprBegin(), status; USHORT from;
-    for (ULONG until = Ms() + 1000; !AprSend(svc, port, token, opcode, payload, plen); ) {
-        if (Ms() > until || GlBroken()) { VoiceStatus = ~0u; Say("[%6lu ms] voice: %s: not sent\n", Ms(), what); return FALSE; }
+    for (ULONG until = ElapsedMs() + 1000; !AprSend(svc, port, token, opcode, payload, plen); ) {
+        if (ElapsedMs() > until || GlBroken()) { VoiceStatus = ~0u; LogPrint("[%6lu ms] voice: %s: not sent\n", ElapsedMs(), what); return FALSE; }
         RingOrLinkPump(); Sleep(2000);
     }
-    for (ULONG until = Ms() + 2000; Ms() < until && !GlBroken();) {
+    for (ULONG until = ElapsedMs() + 2000; ElapsedMs() < until && !GlBroken();) {
         RingOrLinkPump();
         if (AprAnswered(token, opcode, &status, &from)) {
             VoiceStatus = status;
-            if (status) { Say("[%6lu ms] voice: %s: REFUSED, status %#lx\n", Ms(), what, status); return FALSE; }
+            if (status) { LogPrint("[%6lu ms] voice: %s: REFUSED, status %#lx\n", ElapsedMs(), what, status); return FALSE; }
             if (handle) *handle = from;
-            Say("[%6lu ms] voice: %s: done%s\n", Ms(), what, handle ? " (a handle)" : "");
+            LogPrint("[%6lu ms] voice: %s: done%s\n", ElapsedMs(), what, handle ? " (a handle)" : "");
             return TRUE;
         }
         Sleep(1000);
     }
     VoiceStatus = ~0u;
-    Say("[%6lu ms] voice: %s: no answer\n", Ms(), what);
+    LogPrint("[%6lu ms] voice: %s: no answer\n", ElapsedMs(), what);
     return FALSE;
 }
 /* a parameter of the vocproc, in the command: no memory handle, no address, the size, the module, the parameter, its data */
@@ -86,8 +86,8 @@ static BOOLEAN VoiceParam(PCSTR what, ULONG param, const VOID *data, USHORT size
 static VOID VoiceStop(VOID)
 {
     USHORT cvp = VoiceCvp;
-    Say("[%6lu ms] voice: the sound's path down\n", Ms());
-    if (!GlBroken() && GlUp()) {
+    LogPrint("[%6lu ms] voice: the sound's path down\n", ElapsedMs());
+    if (!GlBroken() && GlinkIsUp()) {
         if (VoiceMvm) {
             VoiceCmd("stop voice", APR_SVC_MVM, VoiceMvm, 0x00011192u, NULL, 0, NULL);
             if (VoiceCvp) VoiceCmd("CVP detached", APR_SVC_MVM, VoiceMvm, 0x0001123Fu, &cvp, sizeof(cvp), NULL);
@@ -105,7 +105,7 @@ static VOID VoiceStop(VOID)
                 if (tries) VoiceWait(500);
                 gone = VoiceCmd("CVS destroyed", APR_SVC_CVS, VoiceCvs, 0x0001003Cu, NULL, 0, NULL);
             }
-            if (gone) VoiceCvs = 0; else Say("[%6lu ms] voice: the CVS session stays, for the next call\n", Ms());
+            if (gone) VoiceCvs = 0; else LogPrint("[%6lu ms] voice: the CVS session stays, for the next call\n", ElapsedMs());
         }
         if (VoiceMvm) VoiceCmd("MVM destroyed", APR_SVC_MVM, VoiceMvm, 0x0001003Cu, NULL, 0, NULL);
     }
@@ -119,7 +119,7 @@ static VOID VoiceStop(VOID)
 }
 static BOOLEAN VoiceFail(ULONG step, ULONG status)
 {
-    Say("[%6lu ms] voice: NO CALL SOUND: stopped at step %lu, status %#lx\n", Ms(), step, status);
+    LogPrint("[%6lu ms] voice: NO CALL SOUND: stopped at step %lu, status %#lx\n", ElapsedMs(), step, status);
     VoiceStop();
     VoiceFailed = TRUE;   /* (not again for this call) */
     PubStep = step; PubStatus = status; PubSound = 3;
@@ -136,12 +136,12 @@ static BOOLEAN VoiceStart(ULONG of)
     struct { ULONG channels, bits; UCHAR map[8]; } info;
     static const CHAR names[2][20] = { "11C05000", "11DC5000" };
     CHAR name[20];
-    USHORT one = 1, cvp; ULONG st = 0, tty = 0, step, t0 = Ms();
+    USHORT one = 1, cvp; ULONG st = 0, tty = 0, step, t0 = ElapsedMs();
     ULONG route = WantSpeaker && HandsfreeCan() ? ROUTE_HANDSFREE : ROUTE_EARPIECE;
 
     RtlCopyMemory(name, names[of == 2], sizeof(name));
     VoiceOf = of;
-    Say("[%6lu ms] voice: a call (%lu) of subscription %lu: the sound's path up\n", Ms(), ++VoiceCalls, of);
+    LogPrint("[%6lu ms] voice: a call (%lu) of subscription %lu: the sound's path up\n", ElapsedMs(), ++VoiceCalls, of);
     VoiceUp = TRUE; PubSound = 1; PubStep = 0; PubStatus = 0; VoiceStatus = 0;
     /* the earpiece, or hands-free when asked and possible (before the first set-up of the amplifiers it is not known:
        VoiceStep() then switches once they are); the port, the stream and the amplifier kept up as if Windows were playing */
@@ -196,7 +196,7 @@ static BOOLEAN VoiceStart(ULONG of)
     VoiceCmd("volume step", APR_SVC_CVP, VoiceCvp, 0x000112C2u, &volume, sizeof(volume), NULL);
     if (!VoiceCmd("START VOICE", APR_SVC_MVM, VoiceMvm, 0x00011190u, NULL, 0, NULL)) return VoiceFail(10, VoiceStatus);
     PubSound = 2;
-    Say("[%6lu ms] voice: THE SOUND'S PATH IS UP (%lu ms)\n", Ms(), Ms() - t0);
+    LogPrint("[%6lu ms] voice: THE SOUND'S PATH IS UP (%lu ms)\n", ElapsedMs(), ElapsedMs() - t0);
     LogFlush();
     return TRUE;
 }
@@ -204,11 +204,11 @@ static BOOLEAN VoiceStart(ULONG of)
 static VOID VoiceRoute(ULONG want)
 {
     VoiceRouteAsked = want;
-    if (want == ROUTE_HANDSFREE && !HandsfreeCan()) { Say("[%6lu ms] voice: no hands-free with this amplifier set-up: the earpiece stays\n", Ms()); return; }
+    if (want == ROUTE_HANDSFREE && !HandsfreeCan()) { LogPrint("[%6lu ms] voice: no hands-free with this amplifier set-up: the earpiece stays\n", ElapsedMs()); return; }
     AmpSwitch(want);
     if (!AmpRouteIs(want)) { VoiceFail(2, 0); return; }
     PubRoute = want;
-    Say("[%6lu ms] voice: the call's sound is now on %s\n", Ms(), want == ROUTE_HANDSFREE ? "both speakers (hands-free)" : "the earpiece");
+    LogPrint("[%6lu ms] voice: the call's sound is now on %s\n", ElapsedMs(), want == ROUTE_HANDSFREE ? "both speakers (hands-free)" : "the earpiece");
     LogFlush();
 }
 /* The mailbox, for this run of the modem. Its memory is never given back: the DSP and the modem know where it is. */
@@ -221,41 +221,41 @@ static VOID MailboxTell(ULONG run)
     if (!Mailbox) {
         PHYSICAL_ADDRESS lo, hi, bd = {0}; lo.QuadPart = 0x80000000LL; hi.QuadPart = 0xF7FFFFFFLL;
         Mailbox = MmAllocateContiguousMemorySpecifyCache(VOICE_MAILBOX_BYTES, lo, hi, bd, MmNonCached);
-        if (!Mailbox) { Say("[%6lu ms] voice: no memory for the mailbox\n", Ms()); return; }
+        if (!Mailbox) { LogPrint("[%6lu ms] voice: no memory for the mailbox\n", ElapsedMs()); return; }
         RtlZeroMemory(Mailbox, VOICE_MAILBOX_BYTES);
         __asm__ volatile("dsb sy" ::: "memory");
         MailboxPa = (ULONG64)MmGetPhysicalAddress(Mailbox).QuadPart;
     }
-    if (!RouteAudio()) { Say("[%6lu ms] voice: the DSP's route is not the firmware's: the mailbox is not told\n", Ms()); return; }
+    if (!RouteAudio()) { LogPrint("[%6lu ms] voice: the DSP's route is not the firmware's: the mailbox is not told\n", ElapsedMs()); return; }
     config.adsp = MailboxPa | 1ull << 32; config.pcie = MailboxPa; config.size = VOICE_MAILBOX_BYTES;
     if (AprCallEx(APR_SVC_MVM, 0, VSS_SET_MAILBOX_MEMORY, &config, sizeof(config), 0, &st)) { MailboxRun = run; PubMailbox = run; }
-    Say("[%6lu ms] voice: the mailbox (%u KB at %#llx) for this run of the modem: the DSP says %#lx\n", Ms(), VOICE_MAILBOX_BYTES / 1024, MailboxPa, st);
+    LogPrint("[%6lu ms] voice: the mailbox (%u KB at %#llx) for this run of the modem: the DSP says %#lx\n", ElapsedMs(), VOICE_MAILBOX_BYTES / 1024, MailboxPa, st);
     LogFlush();
 }
 /* The serve loop, every 100 ms. */
 VOID VoiceStep(VOID)
 {
-    ULONG run = WantRun, call = WantCall, at = WantAt, now = Ms(), st = 0;
+    ULONG run = WantRun, call = WantCall, at = WantAt, now = ElapsedMs(), st = 0;
     if (!VoiceArmed) return;
     SatConfirm();
     if ((LONG)(now - at) > 3000) run = call = 0;   /* the modem's driver has not spoken for 3 s: as if the modem were gone */
-    if (!GlUp() || AdspReady != 1) return;
+    if (!GlinkIsUp() || AdspReady != 1) return;
     if (!VoiceVersion) {
         VoiceVersion = TRUE;
         if (AprCallEx(APR_SVC_MVM, 0, VSS_IVERSION_CMD_GET, NULL, 0, VSS_IVERSION_RSP_GET, &st)) {
             CHAR v[17] = {0}; RtlCopyMemory(v, LastWords, 16);
             for (ULONG i = 0; i < 16; i++) if (v[i] && (v[i] < 0x20 || v[i] > 0x7e)) v[i] = '?';
-            Say("[%6lu ms] voice: the DSP's voice service answers: version \"%s\"\n", Ms(), v);
-        } else Say("[%6lu ms] voice: no version from the DSP's voice service (status %#lx)\n", Ms(), st);
+            LogPrint("[%6lu ms] voice: the DSP's voice service answers: version \"%s\"\n", ElapsedMs(), v);
+        } else LogPrint("[%6lu ms] voice: no version from the DSP's voice service (status %#lx)\n", ElapsedMs(), st);
     }
     if (run != VoiceRun) {
         /* another run of the modem (or none): the old address of the mailbox means nothing to it, and no CVS session
            is left to keep */
-        Say("[%6lu ms] voice: the modem %s\n", Ms(), run ? "is up: a new run" : "is gone");
+        LogPrint("[%6lu ms] voice: the modem %s\n", ElapsedMs(), run ? "is up: a new run" : "is gone");
         if (VoiceUp) VoiceStop();
         VoiceRun = run; VoiceCvs = 0; MailboxRun = 0; PubMailbox = 0; MailboxNext = 0; VoiceFailed = FALSE;
     }
-    if (run && MailboxRun != run && Ms() >= MailboxNext) { MailboxNext = Ms() + 5000; MailboxTell(run); }
+    if (run && MailboxRun != run && ElapsedMs() >= MailboxNext) { MailboxNext = ElapsedMs() + 5000; MailboxTell(run); }
     if (!call) { VoiceFailed = FALSE; if (PubSound == 3) PubSound = 0; }
     if (call && !VoiceUp && !VoiceFailed && run && MailboxRun == run) VoiceStart(call == 2 ? 2 : 1);
     else if (VoiceUp && (!call || (call == 2 ? 2u : 1u) != VoiceOf)) VoiceStop();   /* (the other card's call: up again at the next step) */

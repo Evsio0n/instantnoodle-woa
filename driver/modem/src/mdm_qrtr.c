@@ -13,7 +13,7 @@ enum { QRTR_DATA = 1, QRTR_HELLO, QRTR_BYE, QRTR_NEW_SERVER, QRTR_DEL_SERVER, QR
 
 #define PACKET_MAX 0x2000u
 
-static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static uint32_t get_le32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
 void mdm_qrtr_init(struct mdm_qrtr *q, const struct mdm_platform *p, struct hk_mhi *mhi, unsigned ul)
 {
@@ -25,7 +25,7 @@ void mdm_qrtr_init(struct mdm_qrtr *q, const struct mdm_platform *p, struct hk_m
     q->client = MDM_QRTR_CLIENT;
 }
 
-static int send(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t to_node, uint32_t to_port, bool confirm,
+static int send_packet(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t to_node, uint32_t to_port, bool confirm,
                 const void *data, uint32_t length)
 {
     static uint8_t packet[32 + PACKET_MAX]; /* (one sender: mdm_run's thread) */
@@ -59,15 +59,15 @@ static int send(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t 
     return hk_mhi_send(q->mhi, q->ul, packet, header + padded);
 }
 
-static int control(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t to_node, const uint32_t w[5])
+static int send_control(struct mdm_qrtr *q, uint32_t type, uint32_t from_port, uint32_t to_node, const uint32_t w[5])
 {
-    return send(q, type, from_port, to_node, MDM_QRTR_CONTROL, false, w, 20);
+    return send_packet(q, type, from_port, to_node, MDM_QRTR_CONTROL, false, w, 20);
 }
 
 int mdm_qrtr_send_data(struct mdm_qrtr *q, uint32_t from_port, uint32_t node, uint32_t port, const void *data,
                        uint32_t length)
 {
-    return send(q, QRTR_DATA, from_port, node, port, false, data, length);
+    return send_packet(q, QRTR_DATA, from_port, node, port, false, data, length);
 }
 
 /* Our TFTP server to the modem's router: the eleven NEW_SERVER entries of the XNU path, which worked on this phone
@@ -79,7 +79,7 @@ static void announce_tftp(struct mdm_qrtr *q, uint32_t node)
         return;
     for (uint32_t i = 0; i < 11; i++) {
         uint32_t w[5] = {QRTR_NEW_SERVER, MDM_TFTP_SERVICE, i < 5 ? 1u | i << 8 : i - 5, MDM_QRTR_NODE, MDM_TFTP_PORT};
-        int r = control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, node, w);
+        int r = send_control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, node, w);
         e = e ? e : r;
     }
     if (q->tftp_announced++ < 4)
@@ -95,7 +95,7 @@ static void announce_dcm(struct mdm_qrtr *q, uint32_t node)
         return;
     for (uint32_t i = 0; i < 2; i++) {
         uint32_t w[5] = {QRTR_NEW_SERVER, MDM_DCM_SERVICE, 1u | i << 8, MDM_QRTR_NODE, i ? MDM_DCM_PORT2 : MDM_DCM_PORT};
-        int r = control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, node, w);
+        int r = send_control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, node, w);
         e = e ? e : r;
     }
     if (q->dcm_announced++ < 4)
@@ -106,8 +106,8 @@ static void announce_dcm(struct mdm_qrtr *q, uint32_t node)
 int mdm_qrtr_hello(struct mdm_qrtr *q)
 {
     uint32_t hello[5] = {QRTR_HELLO, 0, 0, 0, 0}, lookup[5] = {QRTR_NEW_LOOKUP, 0, 0, 0, 0};
-    int e1 = control(q, QRTR_HELLO, MDM_QRTR_CONTROL, q->node ? q->node : 0xffffffffu, hello);
-    int e2 = control(q, QRTR_NEW_LOOKUP, MDM_QRTR_CLIENT, q->node ? q->node : 2, lookup);
+    int e1 = send_control(q, QRTR_HELLO, MDM_QRTR_CONTROL, q->node ? q->node : 0xffffffffu, hello);
+    int e2 = send_control(q, QRTR_NEW_LOOKUP, MDM_QRTR_CLIENT, q->node ? q->node : 2, lookup);
     return e1 ? e1 : e2;
 }
 
@@ -132,8 +132,8 @@ static void control_packet(struct mdm_qrtr *q, uint32_t from_node, const uint8_t
         uint32_t hello[5] = {QRTR_HELLO, w[1], w[2], 0, 0}, lookup[5] = {QRTR_NEW_LOOKUP, 0, 0, 0, 0};
         q->hellos++;
         mdm_say(q->p, "qrtr: HELLO from node %u: ours %d, lookup %d", from_node,
-                control(q, QRTR_HELLO, MDM_QRTR_CONTROL, from_node, hello),
-                control(q, QRTR_NEW_LOOKUP, MDM_QRTR_CLIENT, from_node, lookup));
+                send_control(q, QRTR_HELLO, MDM_QRTR_CONTROL, from_node, hello),
+                send_control(q, QRTR_NEW_LOOKUP, MDM_QRTR_CLIENT, from_node, lookup));
         announce_tftp(q, from_node);
         announce_dcm(q, from_node);
         break;
@@ -181,7 +181,7 @@ static void control_packet(struct mdm_qrtr *q, uint32_t from_node, const uint8_t
             announce_tftp(q, from_node);
         if (dcm)
             announce_dcm(q, from_node);
-        control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, from_node, end);
+        send_control(q, QRTR_NEW_SERVER, MDM_QRTR_CONTROL, from_node, end);
         break;
     }
     case QRTR_DEL_CLIENT:
@@ -193,7 +193,7 @@ static void control_packet(struct mdm_qrtr *q, uint32_t from_node, const uint8_t
     }
 }
 
-static void later(struct mdm_qrtr *q, const uint8_t *t, uint32_t n)
+static void take_late_answer(struct mdm_qrtr *q, const uint8_t *t, uint32_t n)
 {
     q->later.waiting = false;
     q->later.answered = true;
@@ -218,11 +218,11 @@ void mdm_qrtr_packet(struct mdm_qrtr *q, const uint8_t *d, uint32_t length)
     uint32_t type, confirm, size, from_node, from_port, to_port, at;
 
     if (length >= 32 && d[0] == 1) {
-        type = rd32(d + 4); from_node = rd32(d + 8); from_port = rd32(d + 12); confirm = rd32(d + 16);
-        size = rd32(d + 20); to_port = rd32(d + 28);
+        type = get_le32(d + 4); from_node = get_le32(d + 8); from_port = get_le32(d + 12); confirm = get_le32(d + 16);
+        size = get_le32(d + 20); to_port = get_le32(d + 28);
         at = 32;
     } else if (length >= 16 && d[0] == 3) {
-        type = d[1]; confirm = d[2] & 1; size = rd32(d + 4);
+        type = d[1]; confirm = d[2] & 1; size = get_le32(d + 4);
         from_node = (uint32_t)(d[8] | d[9] << 8);
         from_port = (uint32_t)(d[10] | d[11] << 8);
         to_port = (uint32_t)(d[14] | d[15] << 8);
@@ -247,10 +247,10 @@ void mdm_qrtr_packet(struct mdm_qrtr *q, const uint8_t *d, uint32_t length)
     }
     if (confirm) {
         uint32_t resume[5] = {QRTR_RESUME_TX, MDM_QRTR_NODE, to_port, 0, 0};
-        send(q, QRTR_RESUME_TX, to_port, from_node, from_port, false, resume, 20);
+        send_packet(q, QRTR_RESUME_TX, to_port, from_node, from_port, false, resume, 20);
         /* (XNU path: the router that forwards another node's packets counts them against us too) */
         if (from_node != q->node)
-            send(q, QRTR_RESUME_TX, to_port, q->node, from_port, false, resume, 20);
+            send_packet(q, QRTR_RESUME_TX, to_port, q->node, from_port, false, resume, 20);
         q->resumes++;
     }
     if (type == QRTR_RESUME_TX)
@@ -287,7 +287,7 @@ void mdm_qrtr_packet(struct mdm_qrtr *q, const uint8_t *d, uint32_t length)
         if (m[0] == 2 && q->later.waiting && to_port == q->later.client && txn == q->later.txn && 7 + tl <= size) {
             uint32_t node, port;
             if (mdm_qrtr_find(q, q->later.service, &node, &port) && node == from_node && port == from_port)
-                later(q, m + 7, tl);
+                take_late_answer(q, m + 7, tl);
         }
         /* an indication (type 4): kept for mdm_run with the service it came from. One too long to keep, or more than
            the slots hold, is dropped and counted. */
@@ -434,7 +434,7 @@ static bool wifi_up_allowed(const uint8_t *t, uint32_t n)
     return true;
 }
 
-static bool allowed(bool q_carry, uint32_t service, uint16_t message, const uint8_t *tlvs, uint32_t n)
+static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const uint8_t *tlvs, uint32_t n)
 {
     /* which subscription a client's requests are about (0 or 1; WDS counts from 1); it lasts
        as long as the client */
@@ -602,7 +602,7 @@ int mdm_qmi_request(struct mdm_qrtr *q, uint32_t service, uint16_t message, cons
     uint32_t node, port;
     int e;
 
-    if (!(q->door && mdm_try_allowed(service, message)) && !allowed(q->carry, service, message, tlvs, tlv_length))
+    if (!(q->door && mdm_try_allowed(service, message)) && !is_allowed(q->carry, service, message, tlvs, tlv_length))
         return EINVAL;
     if (tlv_length > sizeof(m) - 7)
         return EMSGSIZE;
@@ -622,7 +622,7 @@ int mdm_qmi_request(struct mdm_qrtr *q, uint32_t service, uint16_t message, cons
     q->answered = false;
     q->waiting = true;
     q->reply_length = 0;
-    e = send(q, QRTR_DATA, q->client, node, port, false, m, 7 + tlv_length);
+    e = send_packet(q, QRTR_DATA, q->client, node, port, false, m, 7 + tlv_length);
     memset(m, 0, sizeof(m)); /* (a session's start carries what Windows gave for the access point) */
     return e;
 }

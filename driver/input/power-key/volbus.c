@@ -11,21 +11,21 @@ enum { PIN_TYPE = 0x04, PIN_LEVEL = 0x10, SET_EDGE = 0x11, ON_HIGH = 0x12, ON_LO
 #define TRIES 8u
 static const USHORT Part[VOLUME_KEYS] = {0x0c5, 0x0c6}; /* slave 0, GPIO 6 and GPIO 7 */
 
-static volatile UCHAR *Map(ULONGLONG pa, SIZE_T bytes)
+static volatile UCHAR *MapRegisters(ULONGLONG pa, SIZE_T bytes)
 {
     PHYSICAL_ADDRESS a;
     a.QuadPart = (LONGLONG)pa;
     return MmMapIoSpaceEx(a, bytes, PAGE_READWRITE | PAGE_NOCACHE);
 }
-static ULONG Rd(volatile UCHAR *b, ULONG o) { return READ_REGISTER_ULONG((volatile ULONG *)(b + o)); }
-static VOID Wr(volatile UCHAR *b, ULONG o, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(b + o), v); }
+static ULONG ReadReg(volatile UCHAR *b, ULONG o) { return READ_REGISTER_ULONG((volatile ULONG *)(b + o)); }
+static VOID WriteReg(volatile UCHAR *b, ULONG o, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(b + o), v); }
 
-static BOOLEAN Command(volatile UCHAR *page, ULONG command)
+static BOOLEAN RunSpmiCommand(volatile UCHAR *page, ULONG command)
 {
     ULONG k, st;
-    Wr(page, CMD, command);
+    WriteReg(page, CMD, command);
     for (k = 0; k < 2000; k++) {
-        st = Rd(page, STATUS);
+        st = ReadReg(page, STATUS);
         if (st & 1)
             return !(st & 0xe);
         KeStallExecutionProcessor(1);
@@ -33,16 +33,16 @@ static BOOLEAN Command(volatile UCHAR *page, ULONG command)
     return FALSE;
 }
 /* About 1 in 200 transfers is dropped or wrong on this phone: a value counts when two reads in a row agree. */
-static BOOLEAN Read(volatile UCHAR *page, UCHAR reg, UCHAR *value)
+static BOOLEAN ReadPmicReg(volatile UCHAR *page, UCHAR reg, UCHAR *value)
 {
     ULONG k, good = 0;
     UCHAR last = 0, now;
     for (k = 0; k < 2 * TRIES; k++) {
-        if (!Command(page, 1u << 27 | (ULONG)reg << 4)) {
+        if (!RunSpmiCommand(page, 1u << 27 | (ULONG)reg << 4)) {
             good = 0;
             continue;
         }
-        now = (UCHAR)Rd(page, RDATA);
+        now = (UCHAR)ReadReg(page, RDATA);
         if (good && now == last) {
             *value = now;
             return TRUE;
@@ -53,40 +53,40 @@ static BOOLEAN Read(volatile UCHAR *page, UCHAR reg, UCHAR *value)
     return FALSE;
 }
 /* Every register written here is a plain 1, or a "write 1 to do it" bit: doing it twice changes nothing. */
-static BOOLEAN WriteOne(volatile UCHAR *page, UCHAR reg)
+static BOOLEAN WritePmicOne(volatile UCHAR *page, UCHAR reg)
 {
     ULONG k;
     for (k = 0; k < TRIES; k++) {
-        Wr(page, WDATA, 1);
-        if (Command(page, (ULONG)reg << 4))
+        WriteReg(page, WDATA, 1);
+        if (RunSpmiCommand(page, (ULONG)reg << 4))
             return TRUE;
     }
     return FALSE;
 }
-static BOOLEAN Is(volatile UCHAR *page, UCHAR reg, UCHAR mask, UCHAR want)
+static BOOLEAN PmicRegIs(volatile UCHAR *page, UCHAR reg, UCHAR mask, UCHAR want)
 {
     UCHAR v;
-    return Read(page, reg, &v) && (v & mask) == want;
+    return ReadPmicReg(page, reg, &v) && (v & mask) == want;
 }
 
 NTSTATUS VolumeBusOpen(VOLUME_BUS *b)
 {
-    volatile UCHAR *core = Map(SPMI_CORE, 0x2000), *cnfg = Map(SPMI_CNFG, 0x1000);
+    volatile UCHAR *core = MapRegisters(SPMI_CORE, 0x2000), *cnfg = MapRegisters(SPMI_CNFG, 0x1000);
     ULONG k, n;
-    if (core && cnfg && Rd(core, 0) >> 28 == 5)
+    if (core && cnfg && ReadReg(core, 0) >> 28 == 5)
         for (n = 0; n < 512; n++) {
-            ULONG map = Rd(core, 0x900 + 4 * n);
+            ULONG map = ReadReg(core, 0x900 + 4 * n);
             for (k = 0; map && k < VOLUME_KEYS; k++)
-                if ((map >> 8 & 0xfff) == Part[k] && !(Rd(cnfg, 0x700 + 4 * n) & 7) && !b->page[k])
-                    b->page[k] = Map(SPMI_CHNLS + 0x10000ULL * n, 0x1000);
+                if ((map >> 8 & 0xfff) == Part[k] && !(ReadReg(cnfg, 0x700 + 4 * n) & 7) && !b->page[k])
+                    b->page[k] = MapRegisters(SPMI_CHNLS + 0x10000ULL * n, 0x1000);
         }
     if (core)
         MmUnmapIoSpace((PVOID)core, 0x2000);
     if (cnfg)
         MmUnmapIoSpace((PVOID)cnfg, 0x1000);
     for (k = 0; k < VOLUME_KEYS; k++)
-        if (!b->page[k] || !Is(b->page[k], PIN_TYPE, 0xff, 0x10) || !Is(b->page[k], PIN_MODE, 3, 0) ||
-            !Is(b->page[k], PIN_ENABLE, 0x80, 0x80)) {
+        if (!b->page[k] || !PmicRegIs(b->page[k], PIN_TYPE, 0xff, 0x10) || !PmicRegIs(b->page[k], PIN_MODE, 3, 0) ||
+            !PmicRegIs(b->page[k], PIN_ENABLE, 0x80, 0x80)) {
             NTSTATUS why = b->page[k] ? STATUS_DEVICE_CONFIGURATION_ERROR : STATUS_NOT_FOUND;
             VolumeBusClose(b);
             return why;
@@ -106,10 +106,10 @@ VOID VolumeBusClose(VOLUME_BUS *b)
     ExReleaseFastMutex(&b->busy);
 }
 /* The gate is a register of the arbiter itself, so closing it cannot be dropped: it always silences the key. */
-static VOID Shut(VOLUME_BUS *b, ULONG k)
+static VOID DisarmKey(VOLUME_BUS *b, ULONG k)
 {
-    Wr(b->page[k], GATE, 0);
-    WriteOne(b->page[k], IRQ_OFF);
+    WriteReg(b->page[k], GATE, 0);
+    WritePmicOne(b->page[k], IRQ_OFF);
     b->armed[k] = FALSE;
 }
 BOOLEAN VolumeBusArm(VOLUME_BUS *b)
@@ -123,14 +123,14 @@ BOOLEAN VolumeBusArm(VOLUME_BUS *b)
             all = all && p;
             continue;
         }
-        if (WriteOne(p, SET_EDGE) && WriteOne(p, ON_HIGH) && WriteOne(p, ON_LOW) && WriteOne(p, LATCH_CLEAR) && WriteOne(p, IRQ_ON) &&
-            Is(p, SET_EDGE, 1, 1) && Is(p, ON_HIGH, 1, 1) && Is(p, ON_LOW, 1, 1) && Is(p, IRQ_ON, 1, 1)) {
-            Wr(p, CLEAR, Rd(p, PENDING));
-            Wr(p, GATE, 1);
-            b->armed[k] = Rd(p, GATE) & 1;
+        if (WritePmicOne(p, SET_EDGE) && WritePmicOne(p, ON_HIGH) && WritePmicOne(p, ON_LOW) && WritePmicOne(p, LATCH_CLEAR) && WritePmicOne(p, IRQ_ON) &&
+            PmicRegIs(p, SET_EDGE, 1, 1) && PmicRegIs(p, ON_HIGH, 1, 1) && PmicRegIs(p, ON_LOW, 1, 1) && PmicRegIs(p, IRQ_ON, 1, 1)) {
+            WriteReg(p, CLEAR, ReadReg(p, PENDING));
+            WriteReg(p, GATE, 1);
+            b->armed[k] = ReadReg(p, GATE) & 1;
         }
         if (!b->armed[k]) {
-            Shut(b, k);
+            DisarmKey(b, k);
             all = FALSE;
         }
     }
@@ -143,7 +143,7 @@ VOID VolumeBusDisarm(VOLUME_BUS *b)
     ExAcquireFastMutex(&b->busy);
     for (k = 0; k < VOLUME_KEYS; k++)
         if (b->page[k] && b->armed[k])
-            Shut(b, k);
+            DisarmKey(b, k);
     ExReleaseFastMutex(&b->busy);
 }
 BOOLEAN VolumeBusInterrupt(VOLUME_BUS *b)
@@ -153,14 +153,14 @@ BOOLEAN VolumeBusInterrupt(VOLUME_BUS *b)
     ExAcquireFastMutex(&b->busy);
     for (k = 0; k < VOLUME_KEYS; k++) {
         volatile UCHAR *p = b->page[k];
-        ULONG pending = p && b->armed[k] ? Rd(p, PENDING) : 0;
+        ULONG pending = p && b->armed[k] ? ReadReg(p, PENDING) : 0;
         if (!pending)
             continue;
         ours = TRUE;
-        Wr(p, CLEAR, pending); /* first here, then in the power chip: an edge in between is reported again */
-        if (!WriteOne(p, LATCH_CLEAR)) {
+        WriteReg(p, CLEAR, pending); /* first here, then in the power chip: an edge in between is reported again */
+        if (!WritePmicOne(p, LATCH_CLEAR)) {
             /* The interrupt line is shared with the power key and stays high while a source is on. */
-            Shut(b, k);
+            DisarmKey(b, k);
             b->faults++;
         }
     }
@@ -173,7 +173,7 @@ UCHAR VolumeBusPressed(VOLUME_BUS *b)
     UCHAR mask = 0;
     ExAcquireFastMutex(&b->busy);
     for (k = 0; k < VOLUME_KEYS; k++)
-        if (b->page[k] && b->armed[k] && Is(b->page[k], PIN_LEVEL, 1, 0))
+        if (b->page[k] && b->armed[k] && PmicRegIs(b->page[k], PIN_LEVEL, 1, 0))
             mask |= (UCHAR)(1u << k);
     ExReleaseFastMutex(&b->busy);
     return mask;

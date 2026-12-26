@@ -16,7 +16,7 @@ volatile LONG Stop;
 ULONG Stage, Err;
 PDRIVER_OBJECT DrvObj;
 PUNICODE_STRING ServiceKey;
-VOID Put(PCWSTR name, ULONG v)
+VOID SaveValue(PCWSTR name, ULONG v)
 {
     RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, ServiceKey->Buffer, name, REG_DWORD, &v, sizeof(v));
 }
@@ -39,7 +39,7 @@ static VOID MarkerMap(VOID)
     WRITE_REGISTER_ULONG64((volatile ULONG64 *)(m + 8), 0);
     Mark = m;
 }
-VOID Say(PCSTR fmt, ...)
+VOID LogPrint(PCSTR fmt, ...)
 {
     va_list a; size_t left;
     if (!Log || LogAt >= LogCap - 1) return;
@@ -122,30 +122,30 @@ VOID SaveRebind(ULONG phase,NTSTATUS status)
     (void)RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE,ServiceKey->Buffer,L"QrtrRebindReceipt",
                                 REG_BINARY,&Rebind,sizeof(Rebind));
     if (LastRebindRequest==Rebind.Nonce) {
-        Put(L"QrtrRebindStatus",(ULONG)status);
-        Put(L"QrtrRebindAck",Rebind.Nonce);
+        SaveValue(L"QrtrRebindStatus",(ULONG)status);
+        SaveValue(L"QrtrRebindAck",Rebind.Nonce);
     }
 }
 
 /* Stage 21 releases op8qrtr's wait before the registry and log writes. */
-VOID StageIs(ULONG s)
+VOID SetStage(ULONG s)
 {
     Stage = s;
     if (s==21 && QrToken) QrApi.slpi_ready(QrToken);
-    Put(L"Stage", s); SaveSee(); Say("[%6lu ms] stage %lu\n", Ms(), s); LogFlush();
+    SaveValue(L"Stage", s); SaveSee(); LogPrint("[%6lu ms] stage %lu\n", ElapsedMs(), s); LogFlush();
 }
-VOID Fail(ULONG e) { Err = e; Put(L"Err", e); SaveSee(); Say("[%6lu ms] FAILED err %#lx\n", Ms(), e); LogFlush(); }
+VOID SetFailed(ULONG e) { Err = e; SaveValue(L"Err", e); SaveSee(); LogPrint("[%6lu ms] FAILED err %#lx\n", ElapsedMs(), e); LogFlush(); }
 
 NTSYSAPI NTSTATUS NTAPI ZwWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout);
-static VOID Run(PVOID ctx)
+static VOID WorkerThread(PVOID ctx)
 {
     UNREFERENCED_PARAMETER(ctx);
     NTSTATUS status=QrConnect();
     if(!NT_SUCCESS(status)) {
-        Put(L"QrtrConnectStatus",(ULONG)status); Fail(0x71); LogFlush(); PsTerminateSystemThread(status); return;
+        SaveValue(L"QrtrConnectStatus",(ULONG)status); SetFailed(0x71); LogFlush(); PsTerminateSystemThread(status); return;
     }
-    Put(L"QrtrConnectStatus",0);
-    Boot();
+    SaveValue(L"QrtrConnectStatus",0);
+    BootDsp();
     QrDisconnect();
     LogFlush(); PsTerminateSystemThread(STATUS_SUCCESS);
 }
@@ -177,17 +177,17 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     if (mode != 6) return STATUS_INVALID_PARAMETER;
     Log = ExAllocatePool2(POOL_FLAG_NON_PAGED, LogCap, 'ipls');
     MarkerMap();
-    Put(L"Stage", 0); Put(L"Err", 0);
+    SaveValue(L"Stage", 0); SaveValue(L"Err", 0);
     RtlZeroMemory(&SeeReceipt,sizeof(SeeReceipt));
     SeeReceipt.Version=1; SeeReceipt.Bytes=sizeof(SeeReceipt);
     SeeReceipt.RunUtc=SeeUtc(); SeeReceipt.Mode=mode;
     SaveSee();
-    Put(L"QrtrSeeGeneration",0);
+    SaveValue(L"QrtrSeeGeneration",0);
     LastRebindRequest=0;
-    Put(L"QrtrRebindRequest",0);
+    SaveValue(L"QrtrRebindRequest",0);
     Rebind.Version=1;Rebind.Bytes=sizeof(Rebind);Rebind.RunUtc=SeeReceipt.RunUtc;
     SaveRebind(RebindIdle,STATUS_SUCCESS);
 
     OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
-    return PsCreateSystemThread(&Worker, THREAD_ALL_ACCESS, &oa, NULL, NULL, Run, NULL);
+    return PsCreateSystemThread(&Worker, THREAD_ALL_ACCESS, &oa, NULL, NULL, WorkerThread, NULL);
 }

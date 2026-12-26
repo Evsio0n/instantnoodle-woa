@@ -66,7 +66,7 @@ static VOID VoiceCallback(PVOID ctx, PVOID op, PVOID arg)
     } else if ((ULONG_PTR)op == OP8_VOICE_MODEM) {
         OP8_VOICE_STATE *v = (OP8_VOICE_STATE *)arg;
         if (!v || v->Magic != OP8_VOICE_MAGIC) return;
-        WantRun = v->Run; WantCall = v->Call; WantSpeaker = v->Speaker; WantAt = Ms();
+        WantRun = v->Run; WantCall = v->Call; WantSpeaker = v->Speaker; WantAt = ElapsedMs();
         v->DspOpen = PubOpen; v->Mailbox = PubMailbox; v->Sound = PubSound; v->Step = PubStep; v->Status = PubStatus; v->Route = PubRoute;
     }
 }
@@ -105,23 +105,23 @@ VOID SatInit(VOID)
     if (VoiceArmFound == 1) VoiceArmed = ArmWrite(0);
     else if (VoiceArmFound == 2 || VoiceArmFound == 3) {
         VoiceArmed = ArmWrite(VoiceArmFound + 1);
-        if (VoiceArmed) VoiceConfirmAt = Ms() + 30000;
+        if (VoiceArmed) VoiceConfirmAt = ElapsedMs() + 30000;
     }
-    Say("[%6lu ms] voice: the switch VoiceArm was %lu: a call's sound is %s\n", Ms(), VoiceArmFound, VoiceArmed ? "ON" : "off");
+    LogPrint("[%6lu ms] voice: the switch VoiceArm was %lu: a call's sound is %s\n", ElapsedMs(), VoiceArmFound, VoiceArmed ? "ON" : "off");
     if (!VoiceArmed) return;
     KeInitializeSpinLock(&VoiceLock);
     RtlInitUnicodeString(&n, OP8_VOICE_CALLBACK);
     InitializeObjectAttributes(&oa, &n, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);
     s = ExCreateCallback(&VoiceCbObj, &oa, TRUE, TRUE);
     if (NT_SUCCESS(s)) VoiceCbReg = ExRegisterCallback(VoiceCbObj, VoiceCallback, NULL);
-    Say("[%6lu ms] sat: callback %#lx registered %p\n", Ms(), (ULONG)s, VoiceCbReg);
+    LogPrint("[%6lu ms] sat: callback %#lx registered %p\n", ElapsedMs(), (ULONG)s, VoiceCbReg);
 }
 VOID SatConfirm(VOID)
 {
-    if (!VoiceConfirmAt || Ms() < VoiceConfirmAt) return;
+    if (!VoiceConfirmAt || ElapsedMs() < VoiceConfirmAt) return;
     BOOLEAN ok = ArmWrite(2);
     VoiceConfirmAt = 0;
-    Say("[%6lu ms] voice: 30 s of serving: VoiceArm %s\n", Ms(), ok ? "is 2 again" : "could NOT be set back to 2");
+    LogPrint("[%6lu ms] voice: 30 s of serving: VoiceArm %s\n", ElapsedMs(), ok ? "is 2 again" : "could NOT be set back to 2");
 }
 VOID SatDetach(VOID)
 {
@@ -144,7 +144,7 @@ static VOID SatClose(VOID)
     if (St.closing) return;
     St.closing = TRUE; St.up = FALSE; St.closes++;
     SatForget();
-    Say("[%6lu ms] sat: the channel closes (%lu in, %lu out so far)\n", Ms(), St.in, St.out);
+    LogPrint("[%6lu ms] sat: the channel closes (%lu in, %lu out so far)\n", ElapsedMs(), St.in, St.out);
 }
 static VOID SatReopen(VOID)
 {
@@ -164,7 +164,7 @@ BOOLEAN SatFrame(const UCHAR *b, ULONG n)
         if (St.closing) { St.nextOpen = TRUE; St.nextRcid = (USHORT)id; }
         else if (!St.peerOpen || St.rcid == id) { St.peerOpen = TRUE; St.peerAck = FALSE; St.rcid = (USHORT)id; }
         else St.bad++;
-        Say("[%6lu ms] sat: the DSP opens \"%s\" as its channel %lu\n", Ms(), SatName, id);
+        LogPrint("[%6lu ms] sat: the DSP opens \"%s\" as its channel %lu\n", ElapsedMs(), SatName, id);
         return TRUE;
     }
     if (c == 4 || c == 11) {
@@ -199,10 +199,10 @@ BOOLEAN SatFrame(const UCHAR *b, ULONG n)
         St.reqAck = TRUE; St.reqGrant = FALSE;
         for (ULONG i = SAT_FIRST; p && p <= 0x400 && i < SAT_RXN; i++)
             if (St.rx[i].phase == SAT_UNUSED) { St.rx[i].phase = SAT_OFFER; St.reqGrant = TRUE; break; }
-        if (!St.reqGrant) Say("[%6lu ms] sat: the DSP asks for a %lu-byte buffer: none\n", Ms(), p);
+        if (!St.reqGrant) LogPrint("[%6lu ms] sat: the DSP asks for a %lu-byte buffer: none\n", ElapsedMs(), p);
         break;
     case 8:
-        if (!p) { St.reqPending = FALSE; St.retryAt = Ms() + 100; }
+        if (!p) { St.reqPending = FALSE; St.retryAt = ElapsedMs() + 100; }
         break;
     case 9: case 12: {   /* data (12: more of it) into our buffer p */
         ULONG chunk, left, room;
@@ -218,7 +218,7 @@ BOOLEAN SatFrame(const UCHAR *b, ULONG n)
         RtlCopyMemory(St.rx[p - 1].data + St.rx[p - 1].fill, b + 16, chunk);
         St.rx[p - 1].fill += chunk; St.rx[p - 1].left = left;
         St.rx[p - 1].phase = left ? SAT_FILLING : SAT_COMPLETE;
-        St.rx[p - 1].since = Ms();
+        St.rx[p - 1].since = ElapsedMs();
         break; }
     default:
         return FALSE;
@@ -243,7 +243,7 @@ VOID SatTick(VOID)
     if (!St.up) {
         St.up = TRUE; St.ups++;
         for (ULONG i = 0; i < SAT_FIRST; i++) St.rx[i].phase = SAT_OFFER;
-        Say("[%6lu ms] sat: \"%s\" open (ours %u, theirs %u)\n", Ms(), SatName, St.lcid, St.rcid);
+        LogPrint("[%6lu ms] sat: \"%s\" open (ours %u, theirs %u)\n", ElapsedMs(), SatName, St.lcid, St.rcid);
     }
     for (ULONG i = 0; i < SAT_RXN; i++) {
         if (St.rx[i].phase == SAT_COMPLETE) {
@@ -251,8 +251,8 @@ VOID SatTick(VOID)
             RtlCopyMemory(SatUp.Data, St.rx[i].data, St.rx[i].fill);
             if (VoiceCbObj) ExNotifyCallback(VoiceCbObj, (PVOID)(ULONG_PTR)OP8_VOICE_TO_MODEM, &SatUp);
             if (SatUp.Taken) St.in++;
-            else if (Ms() - St.rx[i].since < 2000) continue;
-            else { St.dropped++; Say("[%6lu ms] sat: a message of %lu bytes from the DSP was not taken by the modem's driver: dropped\n", Ms(), St.rx[i].fill); }
+            else if (ElapsedMs() - St.rx[i].since < 2000) continue;
+            else { St.dropped++; LogPrint("[%6lu ms] sat: a message of %lu bytes from the DSP was not taken by the modem's driver: dropped\n", ElapsedMs(), St.rx[i].fill); }
             St.rx[i].phase = SAT_DONE;
         }
         if (St.rx[i].phase == SAT_DONE) {
@@ -276,7 +276,7 @@ VOID SatTick(VOID)
         if (!n) break;
         for (ULONG k = 0; k < SAT_PEERS && slot < 0; k++) if (St.peer[k].present && !St.peer[k].used && St.peer[k].size >= n) slot = (LONG)k;
         if (slot < 0) {
-            if (!St.reqPending && (!St.retryAt || (LONG)(Ms() - St.retryAt) >= 0) && GlEmit(7, St.lcid, n, NULL, 0)) { St.reqPending = TRUE; St.retryAt = 0; }
+            if (!St.reqPending && (!St.retryAt || (LONG)(ElapsedMs() - St.retryAt) >= 0) && GlEmit(7, St.lcid, n, NULL, 0)) { St.reqPending = TRUE; St.retryAt = 0; }
             break;
         }
         RtlCopyMemory(body, &n, 4); RtlCopyMemory(body + 4, &zero, 4);

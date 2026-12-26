@@ -46,20 +46,20 @@ BOOLEAN PortOn;
 static ULONG PinOff(ULONG pin) { return 0x1000u * (pin - 133); }
 static VOID PinsOn(VOID)
 {
-    if (!Tlmm && !(Tlmm = MapRw(TLMM_WEST + 0x1000u * 133, 0x5000))) return;
+    if (!Tlmm && !(Tlmm = MapRegisters(TLMM_WEST + 0x1000u * 133, 0x5000))) return;
     for (ULONG i = 0; i < 4; i++) {
-        if (!MiTaken) { MiSaved[i][0] = Rd(Tlmm, PinOff(MiPins[i].pin)); MiSaved[i][1] = Rd(Tlmm, PinOff(MiPins[i].pin) + 4); }
-        Wr(Tlmm, PinOff(MiPins[i].pin) + 4, 0); Wr(Tlmm, PinOff(MiPins[i].pin), MiPins[i].cfg);
-        Say("  pin %s: cfg %#lx -> %#lx (io was %#lx)\n", MiPins[i].name, MiSaved[i][0], Rd(Tlmm, PinOff(MiPins[i].pin)), MiSaved[i][1]);
+        if (!MiTaken) { MiSaved[i][0] = ReadReg(Tlmm, PinOff(MiPins[i].pin)); MiSaved[i][1] = ReadReg(Tlmm, PinOff(MiPins[i].pin) + 4); }
+        WriteReg(Tlmm, PinOff(MiPins[i].pin) + 4, 0); WriteReg(Tlmm, PinOff(MiPins[i].pin), MiPins[i].cfg);
+        LogPrint("  pin %s: cfg %#lx -> %#lx (io was %#lx)\n", MiPins[i].name, MiSaved[i][0], ReadReg(Tlmm, PinOff(MiPins[i].pin)), MiSaved[i][1]);
     }
     MiTaken = TRUE;
 }
 static VOID PinsBack(VOID)
 {
     if (!Tlmm || !MiTaken) return;
-    for (ULONG i = 0; i < 4; i++) { Wr(Tlmm, PinOff(MiPins[i].pin), MiSaved[i][0]); Wr(Tlmm, PinOff(MiPins[i].pin) + 4, MiSaved[i][1] & 2); }
+    for (ULONG i = 0; i < 4; i++) { WriteReg(Tlmm, PinOff(MiPins[i].pin), MiSaved[i][0]); WriteReg(Tlmm, PinOff(MiPins[i].pin) + 4, MiSaved[i][1] & 2); }
     MiTaken = FALSE;
-    Say("  pins back to cfg %#lx %#lx %#lx %#lx\n", MiSaved[0][0], MiSaved[1][0], MiSaved[2][0], MiSaved[3][0]);
+    LogPrint("  pins back to cfg %#lx %#lx %#lx %#lx\n", MiSaved[0][0], MiSaved[1][0], MiSaved[2][0], MiSaved[3][0]);
 }
 
 /* Serve calls AfeOff on exit. Only when AfeOn was never entered (no playback
@@ -67,16 +67,16 @@ static VOID PinsBack(VOID)
 static BOOLEAN RenderAttempted;
 static ULONG Activity(ULONG pin)
 {
-    if (!Tlmm && !(Tlmm = MapRw(TLMM_WEST + 0x1000u * 133, 0x5000))) return ~0u;
-    ULONG last = Rd(Tlmm, PinOff(pin) + 4) & 1, flips = 0;
-    for (ULONG i = 0; i < 20000; i++) { ULONG now = Rd(Tlmm, PinOff(pin) + 4) & 1; flips += now != last; last = now; }
+    if (!Tlmm && !(Tlmm = MapRegisters(TLMM_WEST + 0x1000u * 133, 0x5000))) return ~0u;
+    ULONG last = ReadReg(Tlmm, PinOff(pin) + 4) & 1, flips = 0;
+    for (ULONG i = 0; i < 20000; i++) { ULONG now = ReadReg(Tlmm, PinOff(pin) + 4) & 1; flips += now != last; last = now; }
     return flips;
 }
 static VOID ShowActivity(PCSTR when)
 {
     ULONG a = Activity(133), b = Activity(135), c = Activity(137);
-    Say("[%6lu ms] pins %s: bit clock %lu, word select %lu, data out %lu transitions in 20000 reads\n", Ms(), when, a, b, c);
-    Put(L"ActBclk", a); Put(L"ActWs", b); Put(L"ActData", c);
+    LogPrint("[%6lu ms] pins %s: bit clock %lu, word select %lu, data out %lu transitions in 20000 reads\n", ElapsedMs(), when, a, b, c);
+    SaveValue(L"ActBclk", a); SaveValue(L"ActWs", b); SaveValue(L"ActData", c);
 }
 
 ULONG AfeOn(ULONG *dspStatus)
@@ -88,11 +88,11 @@ ULONG AfeOn(ULONG *dspStatus)
     RenderAttempted = TRUE;
     PinsOn();
     if (!AfeServiceParam(AFE_MODULE_CLOCK_SET, AFE_PARAM_ID_CLOCK_SET, &clk, (USHORT)sizeof(clk), dspStatus)) return 1;
-    ClockOn = TRUE; Say("[%6lu ms] afe: bit clock 0x104 at 3.072 MHz on\n", Ms());
+    ClockOn = TRUE; LogPrint("[%6lu ms] afe: bit clock 0x104 at 3.072 MHz on\n", ElapsedMs());
     if (!AfePortParam(PORT_TERT_MI2S_RX, AFE_MODULE_AUDIO_DEV_INTERFACE, AFE_PARAM_ID_I2S_CONFIG, &i2s, (USHORT)sizeof(i2s), dspStatus)) return 2;
-    Say("[%6lu ms] afe: port 0x1004 I2S config taken\n", Ms());
+    LogPrint("[%6lu ms] afe: port 0x1004 I2S config taken\n", ElapsedMs());
     if (!AprCall(APR_SVC_AFE, AFE_PORT_CMD_DEVICE_START, start, sizeof(start), dspStatus)) return 3;
-    PortOn = TRUE; Say("[%6lu ms] afe: port 0x1004 started\n", Ms());
+    PortOn = TRUE; LogPrint("[%6lu ms] afe: port 0x1004 started\n", ElapsedMs());
     return 4;
 }
 VOID AfeOff(VOID)
@@ -100,8 +100,8 @@ VOID AfeOff(VOID)
     ULONG st = 0;
     USHORT stop[2] = { PORT_TERT_MI2S_RX, 0 };
     struct { ULONG version, id, hz; USHORT attr, root; ULONG enable; } clk = { 1, CLK_TER_MI2S_IBIT, 48000u * 2 * 32, 1, 0, 0 };
-    if (PortOn) { PortOn = !AprCall(APR_SVC_AFE, AFE_PORT_CMD_DEVICE_STOP, stop, sizeof(stop), &st); Say("[%6lu ms] afe: port stop status %#lx\n", Ms(), st); }
-    if (ClockOn) { ClockOn = !AfeServiceParam(AFE_MODULE_CLOCK_SET, AFE_PARAM_ID_CLOCK_SET, &clk, (USHORT)sizeof(clk), &st); Say("[%6lu ms] afe: clock off status %#lx\n", Ms(), st); }
+    if (PortOn) { PortOn = !AprCall(APR_SVC_AFE, AFE_PORT_CMD_DEVICE_STOP, stop, sizeof(stop), &st); LogPrint("[%6lu ms] afe: port stop status %#lx\n", ElapsedMs(), st); }
+    if (ClockOn) { ClockOn = !AfeServiceParam(AFE_MODULE_CLOCK_SET, AFE_PARAM_ID_CLOCK_SET, &clk, (USHORT)sizeof(clk), &st); LogPrint("[%6lu ms] afe: clock off status %#lx\n", ElapsedMs(), st); }
     if (!RenderAttempted) ShowActivity("after stop");
     PinsBack();
 }

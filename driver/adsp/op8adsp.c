@@ -23,7 +23,7 @@ ULONG Stage, Err, Mode;
 #define MARK_SIZE       0x3000u
 
 PUNICODE_STRING ServiceKey;
-VOID Put(PCWSTR name, ULONG v)
+VOID SaveValue(PCWSTR name, ULONG v)
 {
     RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, ServiceKey->Buffer, name, REG_DWORD, &v, sizeof(v));
 }
@@ -48,7 +48,7 @@ static VOID MarkerMap(VOID)
     WRITE_REGISTER_ULONG64((volatile ULONG64 *)(m + 8), 0);
     Mark = m;
 }
-VOID Say(PCSTR fmt, ...)
+VOID LogPrint(PCSTR fmt, ...)
 {
     va_list a; size_t left;
     if (!Log || LogAt >= LogCap - 1) return;
@@ -104,19 +104,19 @@ VOID LogSync(VOID)
     LogCopy();
 }
 
-VOID StageIs(ULONG s) { Stage = s; Put(L"Stage", s); Say("[%6lu ms] stage %lu\n", Ms(), s); LogFlush(); }
-VOID Fail(ULONG e) { Err = e; Put(L"Err", e); Say("[%6lu ms] FAILED err %#lx\n", Ms(), e); LogFlush(); }
+VOID SetStage(ULONG s) { Stage = s; SaveValue(L"Stage", s); LogPrint("[%6lu ms] stage %lu\n", ElapsedMs(), s); LogFlush(); }
+VOID SetFailed(ULONG e) { Err = e; SaveValue(L"Err", e); LogPrint("[%6lu ms] FAILED err %#lx\n", ElapsedMs(), e); LogFlush(); }
 
-ULONG Rd(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
-VOID Wr(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
-volatile UCHAR *MapRw(ULONGLONG phys, SIZE_T bytes)
+ULONG ReadReg(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
+VOID WriteReg(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
+volatile UCHAR *MapRegisters(ULONGLONG phys, SIZE_T bytes)
 {
     PHYSICAL_ADDRESS pa; pa.QuadPart = (LONGLONG)phys;
     return (volatile UCHAR *)MmMapIoSpaceEx(pa, bytes, PAGE_READWRITE | PAGE_NOCACHE);
 }
 
 ULONG64 T0;
-ULONG Ms(VOID) { return (ULONG)((KeQueryInterruptTime() - T0) / 10000); }
+ULONG ElapsedMs(VOID) { return (ULONG)((KeQueryInterruptTime() - T0) / 10000); }
 VOID Sleep(ULONG us) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)us * 10; KeDelayExecutionThread(KernelMode, FALSE, &t); }
 
 BOOLEAN ReadAll(PCWSTR path, BLOB *b)
@@ -140,15 +140,15 @@ BOOLEAN ReadAll(PCWSTR path, BLOB *b)
 }
 
 NTSYSAPI NTSTATUS NTAPI ZwWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout);
-static VOID Run(PVOID ctx)
+static VOID WorkerThread(PVOID ctx)
 {
     UNREFERENCED_PARAMETER(ctx);
     NTSTATUS status=QrConnect();
     if(!NT_SUCCESS(status)) {
-        Put(L"QrtrConnectStatus",(ULONG)status); Fail(0x71); LogFlush(); PsTerminateSystemThread(status); return;
+        SaveValue(L"QrtrConnectStatus",(ULONG)status); SetFailed(0x71); LogFlush(); PsTerminateSystemThread(status); return;
     }
-    Put(L"QrtrConnectStatus",0);
-    Boot(); SatDetach(); QrEnd();
+    SaveValue(L"QrtrConnectStatus",0);
+    BootDsp(); SatDetach(); QrEnd();
     QrDisconnect();
     LogFlush(); PsTerminateSystemThread(STATUS_SUCCESS);
 }
@@ -179,10 +179,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, keybuf, q, NULL, NULL);
     Log = ExAllocatePool2(POOL_FLAG_NON_PAGED, LogCap, 'psda');
     MarkerMap();
-    Put(L"Stage", 0); Put(L"Err", 0);
+    SaveValue(L"Stage", 0); SaveValue(L"Err", 0);
     /* Disabled service configuration. Leave the driver loaded without a worker. */
-    if (mode != 3) { Say("op8adsp: Mode %lu does nothing (3 enables audio)\n", mode); LogFlush(); return STATUS_SUCCESS; }
+    if (mode != 3) { LogPrint("op8adsp: Mode %lu does nothing (3 enables audio)\n", mode); LogFlush(); return STATUS_SUCCESS; }
     Mode = mode;
     OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
-    return PsCreateSystemThread(&Worker, THREAD_ALL_ACCESS, &oa, NULL, NULL, Run, NULL);
+    return PsCreateSystemThread(&Worker, THREAD_ALL_ACCESS, &oa, NULL, NULL, WorkerThread, NULL);
 }

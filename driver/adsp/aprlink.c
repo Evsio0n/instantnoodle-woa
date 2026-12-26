@@ -41,9 +41,9 @@ static ULONG ItemAny(USHORT want, ULONG *bytes)   /* uncached or cached entry of
 {
     ULONG at = ItemFind(Part, PartSize, want, bytes);
     if (at) return at;
-    ULONG freeC = S32(Part + 16);
+    ULONG freeC = ReadSmem32(Part + 16);
     for (ULONG e = Part + PartSize - 64, k = 0; e > Part + freeC && k < 200; k++) {
-        USHORT canary = S16(e), item = S16(e + 2); ULONG sz = S32(e + 4), pd = S16(e + 8);
+        USHORT canary = ReadSmem16(e), item = ReadSmem16(e + 2); ULONG sz = ReadSmem32(e + 4), pd = ReadSmem16(e + 8);
         if (canary != 0xa5a5 || sz + 64 > e - Part) break;
         if (item == want) { *bytes = sz - pd; return e - sz; }
         e -= sz + 64;
@@ -62,18 +62,18 @@ BOOLEAN GlEmit(ULONG cmd, ULONG p1, ULONG p2, const VOID *body, ULONG n)
     b[0] = (UCHAR)cmd; b[1] = (UCHAR)(cmd >> 8); b[2] = (UCHAR)p1; b[3] = (UCHAR)(p1 >> 8);
     RtlCopyMemory(b + 4, &p2, 4);
     if (n) RtlCopyMemory(b + 8, body, n);
-    ULONG h = S32(LinkDesc + 4), t = S32(LinkDesc);
-    if (!RingOk(LinkTxSize, h, t)) { Say("glink: TX ring indices broken (h %lu t %lu)\n", h, t); G.broken = TRUE; return FALSE; }
+    ULONG h = ReadSmem32(LinkDesc + 4), t = ReadSmem32(LinkDesc);
+    if (!RingOk(LinkTxSize, h, t)) { LogPrint("glink: TX ring indices broken (h %lu t %lu)\n", h, t); G.broken = TRUE; return FALSE; }
     ULONG room = LinkTxSize - RingUsed(LinkTxSize, h, t);
-    if (room < bytes + 16) { Say("glink: TX ring full\n"); return FALSE; }
+    if (room < bytes + 16) { LogPrint("glink: TX ring full\n"); return FALSE; }
     for (ULONG i = 0; i < bytes; i += 4) {
         ULONG w = (ULONG)b[i] | (ULONG)b[i + 1] << 8 | (ULONG)b[i + 2] << 16 | (ULONG)b[i + 3] << 24;
-        SW(LinkTx + (h + i) % LinkTxSize, w);
+        WriteSmem32(LinkTx + (h + i) % LinkTxSize, w);
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    SW(LinkDesc + 4, (h + bytes) % LinkTxSize);
+    WriteSmem32(LinkDesc + 4, (h + bytes) % LinkTxSize);
     IpccSend(IPCC_LPASS, SIG_GLINK);
-    if (G.sent++ < 60) Say("[%6lu ms] glink: TX cmd %lu p1 %lu p2 %lu (%lu bytes)\n", Ms(), cmd, p1, p2, bytes);
+    if (G.sent++ < 60) LogPrint("[%6lu ms] glink: TX cmd %lu p1 %lu p2 %lu (%lu bytes)\n", ElapsedMs(), cmd, p1, p2, bytes);
     return TRUE;
 }
 
@@ -82,7 +82,7 @@ static bool QrEmit(void *p,uint16_t c,uint16_t id,uint32_t arg,const void *body,
     UNREFERENCED_PARAMETER(p);
     /* Keep room for a maximum APR transfer (1000-byte payload) and
        its control/credit frames. Retry QRTR work on the next RX-pump tick. */
-    ULONG h=S32(LinkDesc+4), t=S32(LinkDesc);
+    ULONG h=ReadSmem32(LinkDesc+4), t=ReadSmem32(LinkDesc);
     if (!RingOk(LinkTxSize,h,t) || LinkTxSize-RingUsed(LinkTxSize,h,t)<1152+((8+len+7)&~7u))
         return false;
     return GlEmit(c,id,arg,body,len)!=FALSE;
@@ -91,7 +91,7 @@ static bool QrEmit(void *p,uint16_t c,uint16_t id,uint32_t arg,const void *body,
 static ULONG QrObservedTick;
 static VOID QrObserve(VOID)
 {
-    ULONG now=Ms();
+    ULONG now=ElapsedMs();
     if ((LONG)(now-QrObservedTick)<0) return;
     QrObservedTick=now+1000;
     if(G.broken && Qr.up)aq_close(&Qr);
@@ -124,11 +124,11 @@ static VOID AprRx(const UCHAR *p, ULONG n);
 static VOID GlFrame(const UCHAR *b, ULONG n)
 {
     ULONG c = b[0] | b[1] << 8, p1 = b[2] | b[3] << 8, p2; RtlCopyMemory(&p2, b + 4, 4);
-    if (G.received++ < 60 && c != 9 && c != 12) Say("[%6lu ms] glink: RX cmd %lu p1 %lu p2 %lu (%lu bytes)\n", Ms(), c, p1, p2, n);
+    if (G.received++ < 60 && c != 9 && c != 12) LogPrint("[%6lu ms] glink: RX cmd %lu p1 %lu p2 %lu (%lu bytes)\n", ElapsedMs(), c, p1, p2, n);
     /* A remote id already owned by APR cannot also name IPCRTR. */
     if (c==2 && G.theirOpen && p1==G.rcid && (p2&0xffff)==7 && n>=15 &&
         !memcmp(b+8,"IPCRTR",7)) { ++Qr.invalid; return; }
-    if (aq_frame(&Qr,b,n,Ms())) return;
+    if (aq_frame(&Qr,b,n,ElapsedMs())) return;
     if (SatFrame(b, n)) return;
     /* Other logical channels can close or send a late completion while APR
        is still active. They never own APR receive buffers. */
@@ -141,7 +141,7 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
         break;
     case 1:   /* VERSION_ACK */
         if (!p1 || ++G.rounds > 8) { G.broken = TRUE; return; }
-        if (p1 == 1 && p2 == G.features) { if (!G.agreed) Say("[%6lu ms] glink: negotiated, features %#lx\n", Ms(), G.features); G.agreed = TRUE; }
+        if (p1 == 1 && p2 == G.features) { if (!G.agreed) LogPrint("[%6lu ms] glink: negotiated, features %#lx\n", ElapsedMs(), G.features); G.agreed = TRUE; }
         else { if (p1 == 1) G.features &= p2; GlEmit(0, 1, G.features, NULL, 0); }
         break;
     case 2: { /* OPEN: p1 remote channel id, p2 name length with the NUL */
@@ -151,15 +151,15 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
         for (ULONG i = 0; same && i < sizeof(ApName); i++) same = name[i] == ApName[i];
         if (same) {
             G.rcid = p1; G.theirOpen = TRUE;
-            Say("[%6lu ms] glink: ADSP opens \"%s\" as channel %lu\n", Ms(), name, p1);
+            LogPrint("[%6lu ms] glink: ADSP opens \"%s\" as channel %lu\n", ElapsedMs(), name, p1);
             if (GlEmit(4, p1, 0, NULL, 0)) G.ackSent = TRUE;
-        } else if (G.others++ < 16) Say("[%6lu ms] glink: ADSP opens \"%s\" (channel %lu), left unanswered\n", Ms(), name, p1);
+        } else if (G.others++ < 16) LogPrint("[%6lu ms] glink: ADSP opens \"%s\" (channel %lu), left unanswered\n", ElapsedMs(), name, p1);
         break; }
     case 4:   /* OPEN_ACK of ours */
-        if (p1 == GL_LCID) { G.openAcked = TRUE; Say("[%6lu ms] glink: our OPEN acknowledged\n", Ms()); }
+        if (p1 == GL_LCID) { G.openAcked = TRUE; LogPrint("[%6lu ms] glink: our OPEN acknowledged\n", ElapsedMs()); }
         break;
     case 3:   /* CLOSE */
-        if (p1 == G.rcid && G.rcid) { Say("[%6lu ms] glink: ADSP closes the channel\n", Ms()); GlEmit(11, p1, 0, NULL, 0); G.up = FALSE; G.theirOpen = FALSE; }
+        if (p1 == G.rcid && G.rcid) { LogPrint("[%6lu ms] glink: ADSP closes the channel\n", ElapsedMs()); GlEmit(11, p1, 0, NULL, 0); G.up = FALSE; G.theirOpen = FALSE; }
         break;
     case 5:   /* INTENT: their receive buffers */
         if (p1 != G.rcid) break;
@@ -177,19 +177,19 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
         for (ULONG k = 0; k < 32; k++) if (G.peer[k].present && G.peer[k].id == p2) { G.peer[k].used = FALSE; G.peer[k].present = c == 14; }
         break;
     case 7:   /* RX_INTENT_REQ. APR has a fixed pool of eight receive buffers. */
-        if (p1 == G.rcid) { Say("[%6lu ms] glink: ADSP asks for a %lu-byte intent, denied\n", Ms(), p2); GlEmit(8, GL_LCID, 0, NULL, 0); }
+        if (p1 == G.rcid) { LogPrint("[%6lu ms] glink: ADSP asks for a %lu-byte intent, denied\n", ElapsedMs(), p2); GlEmit(8, GL_LCID, 0, NULL, 0); }
         break;
     case 8:   /* RX_INTENT_REQ_ACK */
-        if (p1 == G.rcid && !p2) { Say("[%6lu ms] glink: ADSP denies our intent request\n", Ms()); G.reqPending = FALSE; }
+        if (p1 == G.rcid && !p2) { LogPrint("[%6lu ms] glink: ADSP denies our intent request\n", ElapsedMs()); G.reqPending = FALSE; }
         break;
     case 9: case 12: { /* TX_DATA (12: continuation) into our intent p2 */
-        if (n < 16) { Say("glink: short data header\n"); G.broken = TRUE; return; }
+        if (n < 16) { LogPrint("glink: short data header\n"); G.broken = TRUE; return; }
         ULONG chunk, left; RtlCopyMemory(&chunk, b + 8, 4); RtlCopyMemory(&left, b + 12, 4);
-        if (p1 != G.rcid || !p2 || p2 > GL_RXN) { Say("glink: data on channel %lu intent %lu\n", p1, p2); G.broken = TRUE; return; }
+        if (p1 != G.rcid || !p2 || p2 > GL_RXN) { LogPrint("glink: data on channel %lu intent %lu\n", p1, p2); G.broken = TRUE; return; }
         ULONG k = p2 - 1;
         if (chunk > n - 16 || chunk > GL_RXSZ - G.rx[k].fill || left > GL_RXSZ - G.rx[k].fill - chunk ||
             (c == 9 && G.rx[k].fill) || (c == 12 && (!G.rx[k].fill || G.rx[k].left != chunk + left))) {
-            Say("glink: invalid fragment (chunk %lu left %lu frame %lu)\n", chunk, left, n); G.broken = TRUE; return;
+            LogPrint("glink: invalid fragment (chunk %lu left %lu frame %lu)\n", chunk, left, n); G.broken = TRUE; return;
         }
         RtlCopyMemory(RxBuf[k] + G.rx[k].fill, b + 16, chunk); G.rx[k].fill += chunk; G.rx[k].left = left;
         if (left) break;
@@ -207,14 +207,14 @@ static VOID GlFrame(const UCHAR *b, ULONG n)
         if (GlEmit(2, GL_LCID, sizeof(ApName), ApName, sizeof(ApName))) G.openSent = TRUE;
     }
     if (!G.up && G.theirOpen && G.ackSent && G.openAcked) {
-        if (GlOffer()) { G.up = TRUE; Say("[%6lu ms] glink: \"%s\" open (ours %u, theirs %lu), intents offered\n", Ms(), ApName, GL_LCID, G.rcid); }
+        if (GlOffer()) { G.up = TRUE; LogPrint("[%6lu ms] glink: \"%s\" open (ours %u, theirs %lu), intents offered\n", ElapsedMs(), ApName, GL_LCID, G.rcid); }
     }
 }
 static LONG GlFrameLength(ULONG tail, ULONG avail)
 {
     UCHAR h[16];
     if (avail < 8) return 0;
-    for (ULONG i = 0; i < 16 && i < avail; i++) { ULONG at = LinkRx + (tail + i) % LinkRxSize; h[i] = (UCHAR)(S32(at & ~3u) >> ((at & 3) * 8)); }
+    for (ULONG i = 0; i < 16 && i < avail; i++) { ULONG at = LinkRx + (tail + i) % LinkRxSize; h[i] = (UCHAR)(ReadSmem32(at & ~3u) >> ((at & 3) * 8)); }
     ULONG c = h[0] | h[1] << 8, p2, n = 8; RtlCopyMemory(&p2, h + 4, 4);
     if (c == 2) { p2 &= 0xffff; if (!p2 || p2 > 32) return -1; n += p2; }
     else if (c == 5) { if (p2 > 64) return -1; n += p2 * 8; }
@@ -225,20 +225,20 @@ static LONG GlFrameLength(ULONG tail, ULONG avail)
 }
 VOID GlPump(VOID)
 {
-    aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms());
+    aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,ElapsedMs());
     SatTick();
     for (ULONG k = 0; k < 64 && !G.broken; k++) {
-        ULONG rt = S32(LinkDesc + 8), rh = S32(LinkDesc + 12);
-        if (!RingOk(LinkRxSize, rh, rt)) { Say("glink: RX ring indices broken (h %lu t %lu)\n", rh, rt); G.broken = TRUE; return; }
+        ULONG rt = ReadSmem32(LinkDesc + 8), rh = ReadSmem32(LinkDesc + 12);
+        if (!RingOk(LinkRxSize, rh, rt)) { LogPrint("glink: RX ring indices broken (h %lu t %lu)\n", rh, rt); G.broken = TRUE; return; }
         ULONG avail = RingUsed(LinkRxSize, rh, rt);
         LONG n = GlFrameLength(rt, avail);
-        if (n < 0) { Say("glink: bad frame at %lu\n", rt); G.broken = TRUE; return; }
+        if (n < 0) { LogPrint("glink: bad frame at %lu\n", rt); G.broken = TRUE; return; }
         if (!n) return;
-        for (LONG i = 0; i < n; i++) { ULONG at = LinkRx + (rt + (ULONG)i) % LinkRxSize; Frame[i] = (UCHAR)(S32(at & ~3u) >> ((at & 3) * 8)); }
-        SW(LinkDesc + 8, (rt + (ULONG)n) % LinkRxSize);
+        for (LONG i = 0; i < n; i++) { ULONG at = LinkRx + (rt + (ULONG)i) % LinkRxSize; Frame[i] = (UCHAR)(ReadSmem32(at & ~3u) >> ((at & 3) * 8)); }
+        WriteSmem32(LinkDesc + 8, (rt + (ULONG)n) % LinkRxSize);
         __asm__ volatile("dsb sy" ::: "memory");
         GlFrame(Frame, (ULONG)n);
-        if (!G.broken) { aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,Ms()); SatTick(); }
+        if (!G.broken) { aq_tick(&Qr,G.agreed!=FALSE,(G.features&1)!=0,ElapsedMs()); SatTick(); }
     }
 }
 static BOOLEAN LinkMake(USHORT id, ULONG bytes)
@@ -246,7 +246,7 @@ static BOOLEAN LinkMake(USHORT id, ULONG bytes)
     ULONG b = 0;
     if (ItemAny(id, &b)) return b == bytes;
     BOOLEAN ok = ItemMake(id, bytes);
-    Say("[%6lu ms] glink: item %u (%lu bytes) %s\n", Ms(), id, bytes, ok ? "made" : "NOT made");
+    LogPrint("[%6lu ms] glink: item %u (%lu bytes) %s\n", ElapsedMs(), id, bytes, ok ? "made" : "NOT made");
     return ok;
 }
 
@@ -278,7 +278,7 @@ BOOLEAN AprSend(UCHAR svc, USHORT port, ULONG token, ULONG opcode, const VOID *p
     if (plen) RtlCopyMemory(p + 32, payload, plen);
     BOOLEAN ok = GlSend(p, 32 + plen);
     if (!ok || !(token & 0x80000000u) || AprTxLogged < 8)
-        Say("[%6lu ms] apr: TX svc %u port %#x opcode %#lx token %#lx %s\n", Ms(), svc, port, opcode, token, ok ? "sent" : "NOT sent (no intent)");
+        LogPrint("[%6lu ms] apr: TX svc %u port %#x opcode %#lx token %#lx %s\n", ElapsedMs(), svc, port, opcode, token, ok ? "sent" : "NOT sent (no intent)");
     if (token & 0x80000000u) AprTxLogged++;
     return ok;
 }
@@ -288,12 +288,12 @@ volatile ULONG MicReady, MicReadsDone, MicReadErrors, MicSizes[8];
 volatile ULONG Returned, WriteDone, WriteErr, Underflows;
 static VOID AprRx(const UCHAR *p, ULONG n)
 {
-    if (n < 32) { Say("[%6lu ms] apr: RX %lu bytes, too short\n", Ms(), n); return; }
+    if (n < 32) { LogPrint("[%6lu ms] apr: RX %lu bytes, too short\n", ElapsedMs(), n); return; }
     USHORT field, size; ULONG token, opcode;
     RtlCopyMemory(&field, p, 2); RtlCopyMemory(&size, p + 2, 2);
     ULONG hl = ((field >> 4) & 0xf) * 4;
     if (hl < 20 || hl > size || size > n) {
-        Say("[%6lu ms] apr: invalid header %lu, packet %u, received %lu\n", Ms(), hl, size, n); return;
+        LogPrint("[%6lu ms] apr: invalid header %lu, packet %u, received %lu\n", ElapsedMs(), hl, size, n); return;
     }
     RtlCopyMemory(&token, p + 12, 4); RtlCopyMemory(&opcode, p + 16, 4);
     ULONG pl = size - hl;
@@ -305,45 +305,45 @@ static VOID AprRx(const UCHAR *p, ULONG n)
         ((opcode == ASM_CMDRSP_SHARED_MEM_MAP_REGIONS || opcode == AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST ||
           opcode == AVCS_CMDRSP_ADSP_EVENT_GET_STATE) && pl < 4) ||
         (opcode == AVCS_CMDRSP_GET_FWK_VERSION && (pl < 20 || w[4] > (pl - 20) / 12))) {
-        Say("[%6lu ms] apr: short payload for %#lx (%lu bytes)\n", Ms(), opcode, pl); return;
+        LogPrint("[%6lu ms] apr: short payload for %#lx (%lu bytes)\n", ElapsedMs(), opcode, pl); return;
     }
     if (opcode == ASM_DATA_EVENT_WRITE_DONE_V2 && (token & 0x80000000u)) {
-        if (w[3]) { if (WriteErr++ < 4) Say("[%6lu ms] asm: write %lu done with status %#lx\n", Ms(), token & 31, w[3]); }
+        if (w[3]) { if (WriteErr++ < 4) LogPrint("[%6lu ms] asm: write %lu done with status %#lx\n", ElapsedMs(), token & 31, w[3]); }
         WriteDone++; Returned |= 1u << (token & 31);
         return;
     }
     if (opcode == APR_BASIC_RSP_RESULT && (token & 0x80000000u)) {   /* a write refused as a command */
-        if (WriteErr++ < 4) Say("[%6lu ms] asm: write %lu refused, status %#lx\n", Ms(), token & 31, w[1]);
+        if (WriteErr++ < 4) LogPrint("[%6lu ms] asm: write %lu refused, status %#lx\n", ElapsedMs(), token & 31, w[1]);
         WriteDone++; Returned |= 1u << (token & 31);
         return;
     }
-    if (opcode == 0x00010C17u) { if (Underflows++ < 4) Say("[%6lu ms] asm: underflow\n", Ms()); return; }   /* ASM_SESSION_EVENT_RX_UNDERFLOW */
+    if (opcode == 0x00010C17u) { if (Underflows++ < 4) LogPrint("[%6lu ms] asm: underflow\n", ElapsedMs()); return; }   /* ASM_SESSION_EVENT_RX_UNDERFLOW */
     if ((token & 0xC0000000u) == 0x40000000u && (token & 0xffff) < 8 && (opcode == ASM_DATA_EVENT_READ_DONE_V2 || opcode == APR_BASIC_RSP_RESULT)) {
         ULONG k = token & 7;   /* ASM_DATA_EVENT_READ_DONE_V2 (or a read refused): the microphone's period k */
-        if (opcode == APR_BASIC_RSP_RESULT || w[0]) { if (MicReadErrors++ < 4) Say("[%6lu ms] mic: read %lu: opcode %#lx status %#lx\n", Ms(), k, opcode, w[opcode == APR_BASIC_RSP_RESULT]); MicSizes[k] = 0; }
+        if (opcode == APR_BASIC_RSP_RESULT || w[0]) { if (MicReadErrors++ < 4) LogPrint("[%6lu ms] mic: read %lu: opcode %#lx status %#lx\n", ElapsedMs(), k, opcode, w[opcode == APR_BASIC_RSP_RESULT]); MicSizes[k] = 0; }
         else MicSizes[k] = w[4];
         MicReadsDone++; InterlockedOr((volatile LONG *)&MicReady, (LONG)(1u << k));
         return;
     }
     if (AprAnswers++ < 40) {
-        Say("[%6lu ms] apr: RX type %lu src %u/%u port %u dest %u/%u port %u token %lu opcode %#lx payload %lu:", Ms(), (field >> 8) & 3,
+        LogPrint("[%6lu ms] apr: RX type %lu src %u/%u port %u dest %u/%u port %u token %lu opcode %#lx payload %lu:", ElapsedMs(), (field >> 8) & 3,
             p[5], p[4], p[6] | p[7] << 8, p[9], p[8], p[10] | p[11] << 8, token, opcode, pl);
-        for (ULONG i = 0; i < pl / 4 && i < 12 && hl + 4 * i + 4 <= n; i++) Say(" %08lx", w[i]);
-        Say("\n");
+        for (ULONG i = 0; i < pl / 4 && i < 12 && hl + 4 * i + 4 <= n; i++) LogPrint(" %08lx", w[i]);
+        LogPrint("\n");
     }
-    Put(L"AprResponses", AprAnswers);
+    SaveValue(L"AprResponses", AprAnswers);
     for (ULONG i = 0; i < 4; i++) LastWords[i] = i * 4 + 4 <= pl ? w[i] : 0;
     LastPort = (USHORT)(p[6] | p[7] << 8);
     LastToken = token; LastOp = opcode == APR_BASIC_RSP_RESULT ? w[0] : opcode;
     LastStatus = opcode == APR_BASIC_RSP_RESULT ? w[1] : 0; Answered = 1;
-    if (Stage < 25) StageIs(25);
-    if (opcode == AVCS_CMDRSP_ADSP_EVENT_GET_STATE) { AdspReady = w[0]; Put(L"AprState", w[0]); }
+    if (Stage < 25) SetStage(25);
+    if (opcode == AVCS_CMDRSP_ADSP_EVENT_GET_STATE) { AdspReady = w[0]; SaveValue(L"AprState", w[0]); }
     else if (opcode == AVCS_CMDRSP_GET_FWK_VERSION) {
-        FwkGot = 1; Put(L"FwkMajor", w[0]); Put(L"FwkMinor", w[1]); Put(L"FwkServices", w[4]);
-        Say("apr: framework build %lu.%lu branch %lu.%lu, %lu services\n", w[0], w[1], w[2], w[3], w[4]);
+        FwkGot = 1; SaveValue(L"FwkMajor", w[0]); SaveValue(L"FwkMinor", w[1]); SaveValue(L"FwkServices", w[4]);
+        LogPrint("apr: framework build %lu.%lu branch %lu.%lu, %lu services\n", w[0], w[1], w[2], w[3], w[4]);
         for (ULONG i = 0; i < w[4] && i < 40 && 20 + 12 * i + 12 <= pl; i++)
-            Say("  service %#lx api version %#lx branch %#lx\n", w[5 + 3 * i], w[6 + 3 * i], w[7 + 3 * i]);
-    } else if (opcode == APR_BASIC_RSP_RESULT) Say("apr: result for %#lx: status %#lx\n", w[0], w[1]);
+            LogPrint("  service %#lx api version %#lx branch %#lx\n", w[5 + 3 * i], w[6 + 3 * i], w[7 + 3 * i]);
+    } else if (opcode == APR_BASIC_RSP_RESULT) LogPrint("apr: result for %#lx: status %#lx\n", w[0], w[1]);
 }
 
 VOID AprLink(VOID)
@@ -352,62 +352,62 @@ VOID AprLink(VOID)
     RtlZeroMemory(&G, sizeof(G)); G.features = 1; AdspReady = ~0u;
     aq_init(&Qr,QrEmit,NULL);
     SatInit();
-    Put(L"QrtrCloseGeneration",0);   /* Clear the service value on each link start. */
+    SaveValue(L"QrtrCloseGeneration",0);   /* Clear the service value on each link start. */
     QrPublish(TRUE);
-    if (!LinkMake(478, 32) || !LinkMake(479, 16384)) { Fail(20); return; }
+    if (!LinkMake(478, 32) || !LinkMake(479, 16384)) { SetFailed(20); return; }
     LinkDesc = ItemAny(478, &b); LinkTx = ItemAny(479, &LinkTxSize);
-    if (!LinkDesc || !LinkTx || LinkTxSize != 16384 || S32(LinkDesc) || S32(LinkDesc + 4) || S32(LinkDesc + 8)) {
-        Say("glink: descriptor %#lx tx %#lx/%lu\n", LinkDesc, LinkTx, LinkTxSize); Fail(20); return;
+    if (!LinkDesc || !LinkTx || LinkTxSize != 16384 || ReadSmem32(LinkDesc) || ReadSmem32(LinkDesc + 4) || ReadSmem32(LinkDesc + 8)) {
+        LogPrint("glink: descriptor %#lx tx %#lx/%lu\n", LinkDesc, LinkTx, LinkTxSize); SetFailed(20); return;
     }
-    StageIs(20);
+    SetStage(20);
     GlEmit(0, 1, G.features, NULL, 0);   /* VERSION 1 */
-    for (ULONG until = Ms() + 5000; Ms() < until && !LinkRx && !Stop;) {
+    for (ULONG until = ElapsedMs() + 5000; ElapsedMs() < until && !LinkRx && !Stop;) {
         Smp2pListen();
         ULONG n = 0, at = ItemAny(480, &n);
         if (at) { LinkRx = at; LinkRxSize = n; } else Sleep(2000);
     }
-    if (!LinkRx || !RingOk(LinkRxSize, 0, 0)) { Say("glink: no RX FIFO from the ADSP (%#lx, %lu bytes)\n", LinkRx, LinkRxSize); Fail(21); return; }
-    Say("glink: descriptor %#lx TX %#lx/%lu RX %#lx/%lu\n", LinkDesc, LinkTx, LinkTxSize, LinkRx, LinkRxSize);
-    StageIs(21);
+    if (!LinkRx || !RingOk(LinkRxSize, 0, 0)) { LogPrint("glink: no RX FIFO from the ADSP (%#lx, %lu bytes)\n", LinkRx, LinkRxSize); SetFailed(21); return; }
+    LogPrint("glink: descriptor %#lx TX %#lx/%lu RX %#lx/%lu\n", LinkDesc, LinkTx, LinkTxSize, LinkRx, LinkRxSize);
+    SetStage(21);
 
     ULONG nextApr = 0, tries = 0, done = 0, beat = 0; BOOLEAN said22 = FALSE, said23 = FALSE;
-    for (ULONG until = Ms() + 20000; Ms() < until && !Stop && !G.broken;) {
+    for (ULONG until = ElapsedMs() + 20000; ElapsedMs() < until && !Stop && !G.broken;) {
         GlPump(); QrObserve();
         Smp2pListen();
         if (Theirs && EntryValue(Theirs, "slave-kernel") != ~0u && (EntryValue(Theirs, "slave-kernel") & 1)) {
-            Say("[%6lu ms] ADSP FATAL during GLINK\n", Ms()); CrashReason(); Fail(0x2f); break;
+            LogPrint("[%6lu ms] ADSP FATAL during GLINK\n", ElapsedMs()); CrashReason(); SetFailed(0x2f); break;
         }
-        if (Ms() >= beat) {
-            Say("[%6lu ms] glink beat: desc %lu/%lu/%lu/%lu agreed %u open %u/%u/%u up %u sent %lu received %lu\n", Ms(), S32(LinkDesc),
-                S32(LinkDesc + 4), S32(LinkDesc + 8), S32(LinkDesc + 12), G.agreed, G.openSent, G.openAcked, G.theirOpen, G.up, G.sent, G.received);
-            beat = Ms() + 1000;
+        if (ElapsedMs() >= beat) {
+            LogPrint("[%6lu ms] glink beat: desc %lu/%lu/%lu/%lu agreed %u open %u/%u/%u up %u sent %lu received %lu\n", ElapsedMs(), ReadSmem32(LinkDesc),
+                ReadSmem32(LinkDesc + 4), ReadSmem32(LinkDesc + 8), ReadSmem32(LinkDesc + 12), G.agreed, G.openSent, G.openAcked, G.theirOpen, G.up, G.sent, G.received);
+            beat = ElapsedMs() + 1000;
         }
-        if (G.agreed && !said22) { said22 = TRUE; StageIs(22); }
-        if (G.up && !said23) { said23 = TRUE; StageIs(23); }
-        if (G.up && Ms() >= nextApr) {
+        if (G.agreed && !said22) { said22 = TRUE; SetStage(22); }
+        if (G.up && !said23) { said23 = TRUE; SetStage(23); }
+        if (G.up && ElapsedMs() >= nextApr) {
             if (AdspReady != 1) {
-                if (tries < 40 && AprCmd(APR_SVC_CORE, AVCS_CMD_ADSP_EVENT_GET_STATE, NULL, 0)) { tries++; if (Stage < 24) StageIs(24); }
-                nextApr = Ms() + 300;
+                if (tries < 40 && AprCmd(APR_SVC_CORE, AVCS_CMD_ADSP_EVENT_GET_STATE, NULL, 0)) { tries++; if (Stage < 24) SetStage(24); }
+                nextApr = ElapsedMs() + 300;
             } else if (!FwkGot && !done) {
-                if (Stage < 26) StageIs(26);
-                if (AprCmd(APR_SVC_CORE, AVCS_CMD_GET_FWK_VERSION, NULL, 0)) done = Ms();
-                nextApr = Ms() + 300;
+                if (Stage < 26) SetStage(26);
+                if (AprCmd(APR_SVC_CORE, AVCS_CMD_GET_FWK_VERSION, NULL, 0)) done = ElapsedMs();
+                nextApr = ElapsedMs() + 300;
             }
         }
-        if (FwkGot) { if (Stage < 27) StageIs(27); break; }
-        if (done && Ms() > done + 3000) break;
+        if (FwkGot) { if (Stage < 27) SetStage(27); break; }
+        if (done && ElapsedMs() > done + 3000) break;
         Sleep(1000);
     }
-    Say("glink: agreed %u open %u/%u/%u up %u broken %u sent %lu received %lu; apr answers %lu ready %#lx fwk %lu\n", G.agreed,
+    LogPrint("glink: agreed %u open %u/%u/%u up %u broken %u sent %lu received %lu; apr answers %lu ready %#lx fwk %lu\n", G.agreed,
         G.openSent, G.openAcked, G.theirOpen, G.up, G.broken, G.sent, G.received, AprAnswers, AdspReady, FwkGot);
-    if (!G.up && !Err) Fail(0x23);
-    else if (AdspReady != 1 && !Err) Fail(0x26);
+    if (!G.up && !Err) SetFailed(0x23);
+    else if (AdspReady != 1 && !Err) SetFailed(0x26);
     LogFlush();
 }
 
 BOOLEAN GlReuse(VOID) { return (G.features & 1) != 0; }
 BOOLEAN GlAgreed(VOID) { return G.agreed; }
-BOOLEAN GlUp(VOID) { return G.up; }
+BOOLEAN GlinkIsUp(VOID) { return G.up; }
 BOOLEAN GlBroken(VOID) { return G.broken; }
 ULONG AprBegin(VOID) { Answered = 0; return AprToken++; }
 BOOLEAN AprAnswered(ULONG token, ULONG opcode, ULONG *status, USHORT *port)
@@ -423,20 +423,20 @@ BOOLEAN AprCallEx(UCHAR svc, USHORT port, ULONG opcode, const VOID *payload, ULO
 {
     ULONG token = AprToken++;
     Answered = 0;
-    for (ULONG until = Ms() + 1000; !AprSend(svc, port, token, opcode, payload, plen); ) {   /* wait for an intent */
-        if (Ms() > until || G.broken) { *status = ~0u; return FALSE; }
+    for (ULONG until = ElapsedMs() + 1000; !AprSend(svc, port, token, opcode, payload, plen); ) {   /* wait for an intent */
+        if (ElapsedMs() > until || G.broken) { *status = ~0u; return FALSE; }
         GlPump(); Sleep(2000);
     }
-    for (ULONG until = Ms() + 1500; Ms() < until && !G.broken;) {
+    for (ULONG until = ElapsedMs() + 1500; ElapsedMs() < until && !G.broken;) {
         GlPump();
         if (Answered && LastToken == token && (LastOp == opcode || (want && LastOp == want))) {
             if (want && LastOp == want) { *status = 0; return TRUE; }
-            *status = LastStatus; if (LastStatus) Say("[%6lu ms] apr: %#lx refused, status %#lx\n", Ms(), opcode, LastStatus);
+            *status = LastStatus; if (LastStatus) LogPrint("[%6lu ms] apr: %#lx refused, status %#lx\n", ElapsedMs(), opcode, LastStatus);
             return LastStatus == 0 && !want;
         }
         Sleep(1000);
     }
-    Say("[%6lu ms] apr: no answer to %#lx\n", Ms(), opcode);
+    LogPrint("[%6lu ms] apr: no answer to %#lx\n", ElapsedMs(), opcode);
     *status = ~0u;
     return FALSE;
 }
@@ -448,27 +448,27 @@ BOOLEAN AprCall(UCHAR svc, ULONG opcode, const VOID *payload, ULONG plen, ULONG 
 VOID Serve(VOID)
 {
     /* Only WaveRT callbacks request audio. */
-    Say("[%6lu ms] serve: ready for playback and capture\n", Ms());
+    LogPrint("[%6lu ms] serve: ready for playback and capture\n", ElapsedMs());
     RingAttach();
     LogFlush();
     ULONG beat = 0, nextPoll = 0, nap = 100000;
     while (!Stop && !G.broken) {
         nap = RingStep();
         { ULONG mn = MicStep(); if (mn < nap) nap = mn; }
-        if (nap < 100000 && Ms() < nextPoll) { Sleep(nap); continue; }   /* Poll link health every 100 ms while streaming. */
-        nextPoll = Ms() + 100;
+        if (nap < 100000 && ElapsedMs() < nextPoll) { Sleep(nap); continue; }   /* Poll link health every 100 ms while streaming. */
+        nextPoll = ElapsedMs() + 100;
         GlPump(); Smp2pListen(); QrObserve();
         if (Theirs && EntryValue(Theirs, "slave-kernel") != ~0u && (EntryValue(Theirs, "slave-kernel") & 1)) {
-            Say("[%6lu ms] ADSP FATAL while serving\n", Ms()); CrashReason(); Fail(0x3f); break;
+            LogPrint("[%6lu ms] ADSP FATAL while serving\n", ElapsedMs()); CrashReason(); SetFailed(0x3f); break;
         }
         VoiceStep();
-        if (Ms() >= beat) { Put(L"ServeMs", Ms()); beat = Ms() + 10000; }
+        if (ElapsedMs() >= beat) { SaveValue(L"ServeMs", ElapsedMs()); beat = ElapsedMs() + 10000; }
         Sleep(nap);
     }
     VoiceEnd();
     RingStop(); MicCapStop(); RingDetach();
     AmpStop(); StreamOff();
     AfeOff();
-    Say("[%6lu ms] serve: ended (stop %ld broken %u)\n", Ms(), Stop, G.broken);
+    LogPrint("[%6lu ms] serve: ended (stop %ld broken %u)\n", ElapsedMs(), Stop, G.broken);
     LogFlush();
 }

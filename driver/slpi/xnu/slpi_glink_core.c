@@ -41,12 +41,12 @@ int sg_ring_bounds(uint32_t size,uint32_t head,uint32_t tail){return size>=1024&
 uint32_t sg_ring_used(uint32_t size,uint32_t head,uint32_t tail){return head>=tail?head-tail:size-tail+head;}
 uint32_t sg_ring_room(uint32_t size,uint32_t head,uint32_t tail){if(!sg_ring_bounds(size,head,tail))return 0;uint32_t free=size-sg_ring_used(size,head,tail);return free<16?0:free-16;}
 
-static void sg16(uint8_t*p,unsigned v){p[0]=v;p[1]=v>>8;}
-static void sg32(uint8_t*p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=v>>(8*i);}
+static void put_le16(uint8_t*p,unsigned v){p[0]=v;p[1]=v>>8;}
+static void put_le32(uint8_t*p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=v>>(8*i);}
 static int sg_fail(struct sg_core*g){g->broken=1;return 0;}
 static int sg_emit(struct sg_core*g,unsigned cmd,unsigned p1,uint32_t p2,const void*body,unsigned n){
  uint8_t b[256];unsigned bytes=(8+n+7)&~7u;if(n>sizeof(b)-8||g->broken)return sg_fail(g);
- for(unsigned i=0;i<bytes;i++)b[i]=0;sg16(b,cmd);sg16(b+2,p1);sg32(b+4,p2);for(unsigned i=0;i<n;i++)b[8+i]=((const uint8_t*)body)[i];
+ for(unsigned i=0;i<bytes;i++)b[i]=0;put_le16(b,cmd);put_le16(b+2,p1);put_le32(b+4,p2);for(unsigned i=0;i<n;i++)b[8+i]=((const uint8_t*)body)[i];
  if(!g->emit(g->ctx,b,bytes))return sg_fail(g);g->sent++;return 1;
 }
 /* Return the frame length, zero for incomplete input or -1 for an invalid frame. */
@@ -181,7 +181,7 @@ static int sg_qrtr(struct sg_core*g,const uint8_t*b,unsigned n){
  }
  return 1;
 }
-static int sg_offer(struct sg_core*g,unsigned i){uint8_t b[8];sg32(b,g->rx[i].size);sg32(b+4,i+1);return sg_emit(g,5,1,1,b,8);}
+static int sg_offer(struct sg_core*g,unsigned i){uint8_t b[8];put_le32(b,g->rx[i].size);put_le32(b+4,i+1);return sg_emit(g,5,1,1,b,8);}
 static int sg_rpc_send_if_ready(struct sg_core *g);
 bool
 sg_registry_reads_done(const struct sg_core *g)
@@ -261,8 +261,8 @@ sg_send_registry_read(struct sg_core *g)
         if(!g->intent_requested){g->intent_requested=1;return sg_emit(g,7,1,payload,NULL,0);}
         return 1;
     }
-    sg32(b,payload);sg32(b+8,1);sg32(b+12,1);sg32(b+16,1);
-    sg32(b+20,g->see_local_port);sg32(b+28,(uint32_t)qmi);sg32(b+32,c->node);sg32(b+36,c->port);
+    put_le32(b,payload);put_le32(b+8,1);put_le32(b+12,1);put_le32(b+16,1);
+    put_le32(b+20,g->see_local_port);put_le32(b+28,(uint32_t)qmi);put_le32(b+32,c->node);put_le32(b+36,c->port);
     if(!sg_emit(g,9,1,g->peer[slot].id,b,40+(unsigned)qmi))return 0;
     g->peer[slot].used=1;
     if(extra)g->ox.sent|=1u<<(txn-OX_TXN);
@@ -308,10 +308,10 @@ int sg_tick(struct sg_core*g){
    for(unsigned i=0;i<64;i++)if(g->peer[i].present&&!g->peer[i].used&&g->peer[i].size>=payload){slot=i;break;}
    if(slot<0){if(!g->intent_requested){g->intent_requested=1;return sg_emit(g,7,1,payload,0,0);}return 1;}
    uint8_t b[8+32+sizeof(sg_lookup_ambient_light_qmi)];for(unsigned i=0;i<sizeof(b);i++)b[i]=0;
-   sg32(b,payload);sg32(b+8,1);sg32(b+12,1);sg32(b+16,1);sg32(b+20,g->see_local_port);
-   sg32(b+28,query_size);sg32(b+32,service->node);sg32(b+36,service->port);
+   put_le32(b,payload);put_le32(b+8,1);put_le32(b+12,1);put_le32(b+16,1);put_le32(b+20,g->see_local_port);
+   put_le32(b+28,query_size);put_le32(b+32,service->node);put_le32(b+36,service->port);
    for(unsigned i=0;i<query_size;i++)b[40+i]=query[i];
-   if(g->lookup==SG_LATE)sg16(b+41,g->query_base+g->lookup_sent+1);
+   if(g->lookup==SG_LATE)put_le16(b+41,g->query_base+g->lookup_sent+1);
    if(!QrApi.bind(QrToken,g->see_local_port,service->node,service->port))return sg_fail(g);
    if(!sg_emit(g,9,1,g->peer[slot].id,b,40+query_size))return 0;
    g->peer[slot].used=1;g->lookup_node=service->node;g->lookup_port=service->port;
@@ -327,7 +327,7 @@ int sg_tick(struct sg_core*g){
  if(!g->qcount){if(!sg_send_registry_read(g))return 0;return sg_rpc_send_if_ready(g);}int intent=-1;
  for(unsigned i=0;i<64;i++)if(g->peer[i].present&&!g->peer[i].used&&g->peer[i].size>=52){intent=i;break;}
  if(intent<0){if(!g->intent_requested){g->intent_requested=1;return sg_emit(g,7,1,52,0,0);}return 1;}
- struct sg_control*c=&g->pending[g->qhead];uint8_t data[60];sg32(data,52);sg32(data+4,0);sg32(data+8,1);sg32(data+12,c->type);sg32(data+16,1);sg32(data+20,c->from_port);sg32(data+24,0);sg32(data+28,20);sg32(data+32,c->node);sg32(data+36,c->to_port);for(unsigned i=0;i<5;i++)sg32(data+40+4*i,c->words[i]);
+ struct sg_control*c=&g->pending[g->qhead];uint8_t data[60];put_le32(data,52);put_le32(data+4,0);put_le32(data+8,1);put_le32(data+12,c->type);put_le32(data+16,1);put_le32(data+20,c->from_port);put_le32(data+24,0);put_le32(data+28,20);put_le32(data+32,c->node);put_le32(data+36,c->to_port);for(unsigned i=0;i<5;i++)put_le32(data+40+4*i,c->words[i]);
  if(!sg_emit(g,9,1,g->peer[intent].id,data,60))return 0;
  if(c->type==6)g->close_published_port=c->from_port;
  g->peer[intent].used=1;g->qhead=(g->qhead+1)%32;g->qcount--;return 1;
@@ -356,7 +356,7 @@ static int sg_foreground_send(struct sg_core *g)
     }
     if (fg->sent || !g->rpc.have_peer || g->rpc_intent_reply!=2) return 1;
     uint8_t body[8+sizeof(fg->message)]={0};
-    sg32(body,sizeof(fg->message));
+    put_le32(body,sizeof(fg->message));
     memcpy(body+8,&fg->message,sizeof(fg->message));
     fg->peer_id=g->rpc.peer_id;
     fg->sent=true;
@@ -407,7 +407,7 @@ static int sg_rpc_send_if_ready(struct sg_core *g)
         return sg_foreground_send(g);
     if (!g->rpc_attach_sent && (!g->hello_received || !op8_qrtr_find(&g->directory,400,1))) return 1;
     uint8_t body[8 + sizeof(call->message)] = {0};
-    sg32(body, sizeof(call->message));
+    put_le32(body, sizeof(call->message));
     memcpy(body + 8, &call->message, sizeof(call->message));
     call->sent = true; /* never retry an ambiguous publication */
     if (!sg_emit(g, 9, 2, call->peer_id, body, sizeof(body))) return 0;
@@ -447,7 +447,7 @@ static int sg_rpc_receive_data(struct sg_core *g, const uint8_t *b, unsigned com
     call->fill = 0;
     if (!sg_emit(g, g->features & 1 ? 14 : 6, 2, 1, NULL, 0)) return 0;
     if (!(g->features & 1)) {
-        uint8_t offer[8];sg32(offer, sizeof(call->response));sg32(offer+4,1);
+        uint8_t offer[8];put_le32(offer, sizeof(call->response));put_le32(offer+4,1);
         return sg_emit(g,5,2,1,offer,sizeof(offer));
     }
     return 1;
@@ -473,7 +473,7 @@ int sg_receive(struct sg_core*g,const uint8_t*b,unsigned n){
  if(g->rpc_requested && c==4 && p1==2){
   g->rpc_ack=1;
   if(!g->rpc.offered){
-   uint8_t offer[8];sg32(offer,sizeof(g->rpc.response));sg32(offer+4,1);
+   uint8_t offer[8];put_le32(offer,sizeof(g->rpc.response));put_le32(offer+4,1);
    if(!g->rpc.prepared || !sg_emit(g,5,2,1,offer,sizeof(offer)))return sg_fail(g);
    g->rpc.offered=true;
   }

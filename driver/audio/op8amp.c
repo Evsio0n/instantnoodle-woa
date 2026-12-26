@@ -77,19 +77,19 @@ static volatile UCHAR *Gcc, *Tlmm, *TlmmN, *Se;
 static UCHAR Addr;   /* Seven-bit address of the selected SE15 amplifier. */
 static ULONG TxWm;
 
-static ULONG Rd(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
-static VOID Wr(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
+static ULONG ReadReg(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
+static VOID WriteReg(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
 static volatile UCHAR *GccAt(ULONG off) { return Gcc + off; }
 static ULONG GccRd(ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)GccAt(off)); }
 static VOID GccWr(ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)GccAt(off), v); KeMemoryBarrier(); }
 static ULONG PinCfgOff(ULONG pin) { return 0x1000u * pin; }
-static ULONG SeRd(ULONG off) { return Rd(Se, off); }
-static VOID SeWr(ULONG off, ULONG v) { Wr(Se, off, v); }
-static VOID Us(ULONG us) { KeStallExecutionProcessor(us); }
-static VOID Ms(ULONG ms) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)ms * 10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
+static ULONG ReadSeReg(ULONG off) { return ReadReg(Se, off); }
+static VOID WriteSeReg(ULONG off, ULONG v) { WriteReg(Se, off, v); }
+static VOID DelayUs(ULONG us) { KeStallExecutionProcessor(us); }
+static VOID SleepMs(ULONG ms) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)ms * 10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
 
 static PUNICODE_STRING ServiceKey;
-static VOID Put(PCWSTR name, ULONG v)
+static VOID SaveValue(PCWSTR name, ULONG v)
 {
     RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, ServiceKey->Buffer, name, REG_DWORD, &v, sizeof(v));
 }
@@ -104,7 +104,7 @@ static BOOLEAN ClocksOn(VOID)
             on &= !(v & (1u << 31)) || (v & (1u << 1));   /* CLK_OFF clear, or under hardware control */
         }
         if (on) return TRUE;
-        Us(10);
+        DelayUs(10);
     }
     return FALSE;
 }
@@ -129,7 +129,7 @@ static LONG ClockLevel(VOID)
     }
     GccWr(RCG + 4, (GccRd(RCG + 4) & ~(0x1fu | 7u << 8 | 3u << 12 | 1u << 20)) | 1u);
     GccWr(RCG, GccRd(RCG) | 1);
-    for (ULONG t = 0; t < 500 && (GccRd(RCG) & 1); t++) Us(2);
+    for (ULONG t = 0; t < 500 && (GccRd(RCG) & 1); t++) DelayUs(2);
     return (GccRd(RCG) & 1) ? -1 : 0;
 }
 
@@ -137,39 +137,39 @@ static LONG ClockLevel(VOID)
 static ULONG Message(BOOLEAN reading, UCHAR *rx, const UCHAR *tx, ULONG len, BOOLEAN stretch)
 {
     ULONG at = 0, seen = 0;
-    SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
-    SeWr(reading ? I2C_RX_TRANS_LEN : I2C_TX_TRANS_LEN, len);
-    SeWr(GENI_M_CMD0, (reading ? OP_I2C_READ : OP_I2C_WRITE) << 27 | (stretch ? STOP_STRETCH : 0) | (ULONG)Addr << SLV_ADDR_SHIFT);
-    if (!reading) SeWr(GENI_TX_WATERMARK, 1);
+    WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(reading ? I2C_RX_TRANS_LEN : I2C_TX_TRANS_LEN, len);
+    WriteSeReg(GENI_M_CMD0, (reading ? OP_I2C_READ : OP_I2C_WRITE) << 27 | (stretch ? STOP_STRETCH : 0) | (ULONG)Addr << SLV_ADDR_SHIFT);
+    if (!reading) WriteSeReg(GENI_TX_WATERMARK, 1);
     for (ULONG t = 0; t < 20000; t++) {           /* 20000 x 20 us = 400 ms */
-        ULONG m = SeRd(GENI_M_IRQ_STATUS), rxs = SeRd(GENI_RX_FIFO_STATUS);
+        ULONG m = ReadSeReg(GENI_M_IRQ_STATUS), rxs = ReadSeReg(GENI_RX_FIFO_STATUS);
         if (reading && (m & (M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST))) {
             for (ULONG j = 0; j < (rxs & 0x01ffffff) && at < len; j++) {
-                ULONG w = SeRd(GENI_RX_FIFO);
+                ULONG w = ReadSeReg(GENI_RX_FIFO);
                 for (ULONG p = 0; p < 4 && at < len; p++, w >>= 8) rx[at++] = (UCHAR)w;
             }
         } else if (!reading && (m & M_TX_FIFO_WATERMARK)) {
             for (ULONG j = 0; j < TxWm && at < len; j++) {
                 ULONG w = 0;
                 for (ULONG p = 0; p < 4 && at < len; p++) w |= (ULONG)tx[at++] << (8 * p);
-                SeWr(GENI_TX_FIFO, w);
+                WriteSeReg(GENI_TX_FIFO, w);
             }
-            if (at == len) SeWr(GENI_TX_WATERMARK, 0);
+            if (at == len) WriteSeReg(GENI_TX_WATERMARK, 0);
         }
-        if (m) SeWr(GENI_M_IRQ_CLEAR, m);
+        if (m) WriteSeReg(GENI_M_IRQ_CLEAR, m);
         seen |= m;
         if (seen & (M_CMD_DONE | M_CMD_CANCEL | M_CMD_ABORT)) break;
-        Us(20);
+        DelayUs(20);
     }
-    SeWr(GENI_TX_WATERMARK, 0);
+    WriteSeReg(GENI_TX_WATERMARK, 0);
     if (!(seen & M_CMD_DONE)) {                    /* cancel, then abort */
-        SeWr(GENI_M_CMD_CTRL, 1u << 2);
-        for (ULONG t = 0; t < 5000 && !(SeRd(GENI_M_IRQ_STATUS) & M_CMD_CANCEL); t++) Us(20);
-        if (!(SeRd(GENI_M_IRQ_STATUS) & M_CMD_CANCEL)) {
-            SeWr(GENI_M_CMD_CTRL, 1u << 1);
-            for (ULONG t = 0; t < 5000 && !(SeRd(GENI_M_IRQ_STATUS) & M_CMD_ABORT); t++) Us(20);
+        WriteSeReg(GENI_M_CMD_CTRL, 1u << 2);
+        for (ULONG t = 0; t < 5000 && !(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_CANCEL); t++) DelayUs(20);
+        if (!(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_CANCEL)) {
+            WriteSeReg(GENI_M_CMD_CTRL, 1u << 1);
+            for (ULONG t = 0; t < 5000 && !(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_ABORT); t++) DelayUs(20);
         }
-        SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
+        WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
         return 3;
     }
     if (seen & M_ERRORS) return (seen & M_ERRORS) == M_GP_IRQ_1 ? 1 : 2;
@@ -194,8 +194,8 @@ static ULONG TfaRead(UCHAR a, UCHAR reg, USHORT *v)
 }
 static VOID ResetPin(volatile UCHAR *tile, ULONG pin, BOOLEAN high)   /* GPIO function, output, 2 mA, no pull */
 {
-    Wr(tile, PinCfgOff(pin) + 4, high ? 2 : 0);
-    Wr(tile, PinCfgOff(pin), 1u << 9);
+    WriteReg(tile, PinCfgOff(pin) + 4, high ? 2 : 0);
+    WriteReg(tile, PinCfgOff(pin), 1u << 9);
 }
 
 /* TFA9874 control registers used by the silent MI2S clock check. */
@@ -236,16 +236,16 @@ static ULONG ProbeClock(UCHAR address, PCWSTR clksName, PCWSTR msName, PCWSTR st
     while (!err && elapsed < 50) {
         err = TfaRead(address, 0x11, &status);
         if (err || (status & TFA_CLKS)) break;
-        Ms(1);
+        SleepMs(1);
         elapsed++;
     }
     if (!err) err = TfaRead(address, 0x14, &state);
     if (!err) err = TfaRead(address, TFA_CONTROL, &control);
     if (!err && (control & TFA_AMPE)) err = 4;
     ULONG powerDownError = UpdateControl(address, TFA_CONTROL, TFA_AMPE | TFA_PWDN, TFA_PWDN);
-    Put(clksName, !!(status & TFA_CLKS));
-    Put(msName, elapsed);
-    Put(stateName, ((state >> 3) & 0xf) | (!!(control & TFA_AMPE) << 8));
+    SaveValue(clksName, !!(status & TFA_CLKS));
+    SaveValue(msName, elapsed);
+    SaveValue(stateName, ((state >> 3) & 0xf) | (!!(control & TFA_AMPE) << 8));
     return err ? err : powerDownError;
 }
 
@@ -269,7 +269,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     q[0].DefaultType = REG_DWORD | (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT); q[0].DefaultData = &deflt; q[0].DefaultLength = sizeof(deflt);
     NTSTATUS readMode = RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, registry->Buffer, q, NULL, NULL);
     if (!NT_SUCCESS(readMode)) return readMode;
-    Put(L"Mode", mode);
+    SaveValue(L"Mode", mode);
     if (!mode) return STATUS_SUCCESS;
     if (mode > 2) return STATUS_INVALID_PARAMETER;
     pa.QuadPart = GCC_PHYS; Gcc = MmMapIoSpaceEx(pa, 0x60000, PAGE_READWRITE | PAGE_NOCACHE);
@@ -278,37 +278,37 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     pa.QuadPart = SE15_PHYS; Se = MmMapIoSpaceEx(pa, 0x4000, PAGE_READWRITE | PAGE_NOCACHE);
     if (!Gcc || !Tlmm || !TlmmN || !Se) { err = 1; goto done; }
     stage = 1;
-    Put(L"PinCfgSda", Rd(Tlmm, PinCfgOff(PIN_SDA))); Put(L"PinCfgScl", Rd(Tlmm, PinCfgOff(PIN_SCL)));
-    Put(L"PinCfgReset34", Rd(Tlmm, PinCfgOff(PIN_RESET34))); Put(L"PinIoReset34", Rd(Tlmm, PinCfgOff(PIN_RESET34) + 4));
-    Put(L"PinCfgReset35", Rd(TlmmN, PinCfgOff(PIN_RESET35))); Put(L"PinIoReset35", Rd(TlmmN, PinCfgOff(PIN_RESET35) + 4));
-    Put(L"VoteBefore", GccRd(VOTE_REG)); Put(L"CbcrSe", GccRd(Cbcr[4]));
+    SaveValue(L"PinCfgSda", ReadReg(Tlmm, PinCfgOff(PIN_SDA))); SaveValue(L"PinCfgScl", ReadReg(Tlmm, PinCfgOff(PIN_SCL)));
+    SaveValue(L"PinCfgReset34", ReadReg(Tlmm, PinCfgOff(PIN_RESET34))); SaveValue(L"PinIoReset34", ReadReg(Tlmm, PinCfgOff(PIN_RESET34) + 4));
+    SaveValue(L"PinCfgReset35", ReadReg(TlmmN, PinCfgOff(PIN_RESET35))); SaveValue(L"PinIoReset35", ReadReg(TlmmN, PinCfgOff(PIN_RESET35) + 4));
+    SaveValue(L"VoteBefore", GccRd(VOTE_REG)); SaveValue(L"CbcrSe", GccRd(Cbcr[4]));
     if (!ClocksOn()) { err = 2; goto done; }
     stage = 2;
-    ULONG proto = SeRd(GENI_FW_REVISION_RO) >> 8 & 0xff, ifd = SeRd(GENI_IF_DISABLE_RO), depth = SeRd(SE_HW_PARAM_0) >> 16 & 0x3f;
-    Put(L"Proto", proto); Put(L"IfDisable", ifd); Put(L"FifoDepth", depth); Put(L"GeniStatus", SeRd(GENI_STATUS));
+    ULONG proto = ReadSeReg(GENI_FW_REVISION_RO) >> 8 & 0xff, ifd = ReadSeReg(GENI_IF_DISABLE_RO), depth = ReadSeReg(SE_HW_PARAM_0) >> 16 & 0x3f;
+    SaveValue(L"Proto", proto); SaveValue(L"IfDisable", ifd); SaveValue(L"FifoDepth", depth); SaveValue(L"GeniStatus", ReadSeReg(GENI_STATUS));
     if (proto != 3 || (ifd & 1) || depth < 2) { err = 3; goto done; }
     stage = 3;
     LONG level = ClockLevel();
-    Put(L"ClkLevel", (ULONG)level);
+    SaveValue(L"ClkLevel", (ULONG)level);
     if (level < 0) { err = 4; goto done; }
     TxWm = depth - 1;
     /* geni_se_init(), packing 8 bits x 4 MSB-first, FIFO mode, qcom_geni_i2c_conf() for 400 kHz */
-    SeWr(SE_GSI_EVENT_EN, 0); SeWr(GENI_M_IRQ_CLEAR, 0xffffffff); SeWr(GENI_S_IRQ_CLEAR, 0xffffffff);
-    SeWr(SE_DMA_TX_IRQ_CLR, 0xffffffff); SeWr(SE_DMA_RX_IRQ_CLR, 0xffffffff); SeWr(SE_IRQ_EN, 0xffffffff);
-    SeWr(GENI_CGC_CTRL, SeRd(GENI_CGC_CTRL) | 0x7f); SeWr(SE_DMA_GENERAL_CFG, SeRd(SE_DMA_GENERAL_CFG) | 0xf);
-    SeWr(GENI_OUTPUT_CTRL, 0x7f); SeWr(GENI_FORCE_DEFAULT, 1); SeWr(SE_IRQ_EN, SeRd(SE_IRQ_EN) | 0xf);
-    SeWr(GENI_DMA_MODE_EN, SeRd(GENI_DMA_MODE_EN) & ~1u); SeWr(SE_GSI_EVENT_EN, 0);
-    SeWr(GENI_RX_WATERMARK, TxWm); SeWr(GENI_RX_RFR_WATERMARK, depth);
-    SeWr(GENI_M_IRQ_EN, SeRd(GENI_M_IRQ_EN) | M_COMMON_IRQS); SeWr(GENI_S_IRQ_EN, SeRd(GENI_S_IRQ_EN) | S_COMMON_IRQS);
-    SeWr(GENI_TX_PACKING_CFG0, 0x7f8fe); SeWr(GENI_TX_PACKING_CFG1, 0xffefe);
-    SeWr(GENI_RX_PACKING_CFG0, 0x7f8fe); SeWr(GENI_RX_PACKING_CFG1, 0xffefe); SeWr(GENI_BYTE_GRAN, 0);
-    SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
-    SeWr(GENI_M_IRQ_EN, SeRd(GENI_M_IRQ_EN) | M_CMD_DONE | M_TX_FIFO_WATERMARK | M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST);
-    SeWr(GENI_DMA_MODE_EN, SeRd(GENI_DMA_MODE_EN) & ~1u);
-    SeWr(GENI_CLK_SEL, (ULONG)level); SeWr(GENI_SER_M_CLK_CFG, 2u << 4 | 1); SeWr(I2C_SCL_COUNTERS, 5u << 20 | 12u << 10 | 24u);
+    WriteSeReg(SE_GSI_EVENT_EN, 0); WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff); WriteSeReg(GENI_S_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(SE_DMA_TX_IRQ_CLR, 0xffffffff); WriteSeReg(SE_DMA_RX_IRQ_CLR, 0xffffffff); WriteSeReg(SE_IRQ_EN, 0xffffffff);
+    WriteSeReg(GENI_CGC_CTRL, ReadSeReg(GENI_CGC_CTRL) | 0x7f); WriteSeReg(SE_DMA_GENERAL_CFG, ReadSeReg(SE_DMA_GENERAL_CFG) | 0xf);
+    WriteSeReg(GENI_OUTPUT_CTRL, 0x7f); WriteSeReg(GENI_FORCE_DEFAULT, 1); WriteSeReg(SE_IRQ_EN, ReadSeReg(SE_IRQ_EN) | 0xf);
+    WriteSeReg(GENI_DMA_MODE_EN, ReadSeReg(GENI_DMA_MODE_EN) & ~1u); WriteSeReg(SE_GSI_EVENT_EN, 0);
+    WriteSeReg(GENI_RX_WATERMARK, TxWm); WriteSeReg(GENI_RX_RFR_WATERMARK, depth);
+    WriteSeReg(GENI_M_IRQ_EN, ReadSeReg(GENI_M_IRQ_EN) | M_COMMON_IRQS); WriteSeReg(GENI_S_IRQ_EN, ReadSeReg(GENI_S_IRQ_EN) | S_COMMON_IRQS);
+    WriteSeReg(GENI_TX_PACKING_CFG0, 0x7f8fe); WriteSeReg(GENI_TX_PACKING_CFG1, 0xffefe);
+    WriteSeReg(GENI_RX_PACKING_CFG0, 0x7f8fe); WriteSeReg(GENI_RX_PACKING_CFG1, 0xffefe); WriteSeReg(GENI_BYTE_GRAN, 0);
+    WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(GENI_M_IRQ_EN, ReadSeReg(GENI_M_IRQ_EN) | M_CMD_DONE | M_TX_FIFO_WATERMARK | M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST);
+    WriteSeReg(GENI_DMA_MODE_EN, ReadSeReg(GENI_DMA_MODE_EN) & ~1u);
+    WriteSeReg(GENI_CLK_SEL, (ULONG)level); WriteSeReg(GENI_SER_M_CLK_CFG, 2u << 4 | 1); WriteSeReg(I2C_SCL_COUNTERS, 5u << 20 | 12u << 10 | 24u);
     /* the pins to the engine: function 1 (qup15), pull-up as XNU, 2 mA */
-    Wr(Tlmm, PinCfgOff(PIN_SDA), 1u << 2 | 3);
-    Wr(Tlmm, PinCfgOff(PIN_SCL), 1u << 2 | 3);
+    WriteReg(Tlmm, PinCfgOff(PIN_SDA), 1u << 2 | 3);
+    WriteReg(Tlmm, PinCfgOff(PIN_SCL), 1u << 2 | 3);
     stage = 4;
     /* each amplifier: reset pulse (high 5 ms, low 5 ms, as tfa98xx_ext_reset), then revision (0x03) and status (0x10) */
     static const struct { UCHAR addr; BOOLEAN north; ULONG pin; PCWSTR rev, st, e; } amp[2] = {
@@ -317,12 +317,12 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     ULONG found = 0;
     for (ULONG i = 0; i < 2; i++) {
         volatile UCHAR *tile = amp[i].north ? TlmmN : Tlmm;
-        ResetPin(tile, amp[i].pin, TRUE); Ms(5);
-        ResetPin(tile, amp[i].pin, FALSE); Ms(5);
+        ResetPin(tile, amp[i].pin, TRUE); SleepMs(5);
+        ResetPin(tile, amp[i].pin, FALSE); SleepMs(5);
         USHORT rev = 0, st = 0;
         ULONG e = TfaRead(amp[i].addr, 0x03, &rev);
         if (!e) e = TfaRead(amp[i].addr, 0x10, &st) << 4;
-        Put(amp[i].rev, rev); Put(amp[i].st, st); Put(amp[i].e, e);
+        SaveValue(amp[i].rev, rev); SaveValue(amp[i].st, st); SaveValue(amp[i].e, e);
         if (!e && (rev & 0xff) == 0x74) found++;
     }
     if (mode == 2 && found == 2) {
@@ -333,12 +333,12 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
         for (ULONG i = 0; i < 2; i++) {
             volatile UCHAR *tile = amp[i].north ? TlmmN : Tlmm;
             ResetPin(tile, amp[i].pin, TRUE);
-            Ms(5);
+            SleepMs(5);
             ResetPin(tile, amp[i].pin, FALSE);
-            Ms(5);
+            SleepMs(5);
             ULONG e = ProbeClock(amp[i].addr, names[i][0], names[i][1], names[i][2]);
             ResetPin(tile, amp[i].pin, TRUE);
-            Put(amp[i].e, e);
+            SaveValue(amp[i].e, e);
             if (e) {
                 err = 0x20 + i;
                 break;
@@ -347,10 +347,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     }
     /* both held in reset again until a configured start (silent) */
     ResetPin(Tlmm, PIN_RESET34, TRUE); ResetPin(TlmmN, PIN_RESET35, TRUE);
-    Put(L"Found", found);
+    SaveValue(L"Found", found);
     stage = found == 2 ? 5 : 4;
     if (found != 2) err = 0x10 + found;
 done:
-    Put(L"Stage", stage); Put(L"Err", err);
+    SaveValue(L"Stage", stage); SaveValue(L"Err", err);
     return STATUS_SUCCESS;
 }

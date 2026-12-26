@@ -179,7 +179,7 @@ WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(PHONE, Phone)
 
 /* ---- log and registry ---- */
 
-static void Say(void *ctx, const char *line)
+static void LogLine(void *ctx, const char *line)
 {
     MDM *m = ctx;
     ULONG at = m->log_count % LOG_LINES, i = 0;
@@ -202,17 +202,17 @@ static void Say(void *ctx, const char *line)
     m->log_count++;
 }
 
-static void SayF(MDM *m, const char *f, ...)
+static void LogPrint(MDM *m, const char *f, ...)
 {
     char line[LOG_LEN];
     va_list a;
     va_start(a, f);
     vsnprintf(line, sizeof(line), f, a);
     va_end(a);
-    Say(m, line);
+    LogLine(m, line);
 }
 
-static NTSTATUS Put(MDM *m, PCWSTR name, ULONG type, const void *value, ULONG bytes)
+static NTSTATUS SaveValue(MDM *m, PCWSTR name, ULONG type, const void *value, ULONG bytes)
 {
     WDFKEY key;
     UNICODE_STRING n;
@@ -237,7 +237,7 @@ static void PutLog(MDM *m)
         m->log_w[w++] = 0;
     }
     m->log_w[w++] = 0;
-    Put(m, L"Log", REG_MULTI_SZ, m->log_w, w * sizeof(WCHAR));
+    SaveValue(m, L"Log", REG_MULTI_SZ, m->log_w, w * sizeof(WCHAR));
 }
 
 /* A number of the device's Device Parameters, `absent` when it is not there. */
@@ -326,14 +326,14 @@ static bool CycleAsked(void *ctx, bool start)
     MDM *m = ctx;
     WDFKEY key;
     ULONG want = Parameter(m, L"Cycle", 1), tries = Parameter(m, L"CycleTries", 0), at_start = 1;
-    if (want != (start ? 1u : 2u) || (!start && !NT_SUCCESS(Put(m, L"Cycle", REG_DWORD, &at_start, sizeof(at_start)))))
+    if (want != (start ? 1u : 2u) || (!start && !NT_SUCCESS(SaveValue(m, L"Cycle", REG_DWORD, &at_start, sizeof(at_start)))))
         return false;
     if (tries >= CYCLE_TRIES) {
-        SayF(m, "link: not switched off and on: it went wrong %u times in a row", tries);
+        LogPrint(m, "link: not switched off and on: it went wrong %u times in a row", tries);
         return false;
     }
     tries++;
-    if (!NT_SUCCESS(Put(m, L"CycleTries", REG_DWORD, &tries, sizeof(tries))) ||
+    if (!NT_SUCCESS(SaveValue(m, L"CycleTries", REG_DWORD, &tries, sizeof(tries))) ||
         !NT_SUCCESS(WdfDeviceOpenRegistryKey(m->dev, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, WDF_NO_OBJECT_ATTRIBUTES, &key)))
         return false;
     ZwFlushKey(WdfRegistryWdmGetHandle(key));
@@ -361,7 +361,7 @@ static uint32_t Cycle(void *ctx)
         m->no_bar = TRUE;
         ok = mdm_link_cycle(&m->cycle, &ops);
         m->no_bar = !ok && m->cycle.state != MDM_CY_NOT_OURS;
-        SayF(m, "link: state %u after %u, L23 %#x, %#x then %#x, up in %u, answered in %u, port state %#x, put back %u, differ %u (%#x %#x %#x)",
+        LogPrint(m, "link: state %u after %u, L23 %#x, %#x then %#x, up in %u, answered in %u, port state %#x, put back %u, differ %u (%#x %#x %#x)",
              m->cycle.state, m->cycle.attempts, m->cycle.l23, m->cycle.link_before, m->cycle.link_after, m->cycle.train_ms, m->cycle.answer_ms,
              m->cycle.ltssm, m->cycle.put_back, m->cycle.differ, m->cycle.differ_at[0], m->cycle.differ_at[1], m->cycle.differ_at[2]);
     }
@@ -371,7 +371,7 @@ static uint32_t Cycle(void *ctx)
         m->cycle_at[i] = NULL;
     }
     if (ok)
-        Put(m, L"CycleTries", REG_DWORD, &none, sizeof(none));
+        SaveValue(m, L"CycleTries", REG_DWORD, &none, sizeof(none));
     return ok ? MDM_CYCLED_OK : m->no_bar ? MDM_CYCLED_LOST : MDM_CYCLED_NOTHING;
 }
 
@@ -386,7 +386,7 @@ static void PortLook(MDM *m)
     }
 }
 
-static bool Rest(void *ctx)
+static bool AllowRest(void *ctx)
 {
     LinkStep(ctx, Parameter((MDM *)ctx, L"Link", MDM_LINK_L1SS));
     ((MDM *)ctx)->quiet_trial = Parameter((MDM *)ctx, L"Quiet", 0) == 1;
@@ -442,7 +442,7 @@ static NTSTATUS ScreenNotice(LPCGUID setting, PVOID value, ULONG size, PVOID ctx
     return STATUS_SUCCESS;
 }
 
-static bool Dark(void *ctx) { return ((MDM *)ctx)->screen == 0 || ((MDM *)ctx)->quiet_trial; }
+static bool ScreenIsDark(void *ctx) { return ((MDM *)ctx)->screen == 0 || ((MDM *)ctx)->quiet_trial; }
 
 /* a call comes in: as the power key does it (PonWake) */
 static void Screen(void *ctx)
@@ -476,10 +476,10 @@ static void PutShown(MDM *m)
         m->rest.port_state = m->port_state;
         m->rest.interrupts = (ULONG)m->interrupts;
         m->rest.dark_interrupts = (ULONG)m->dark_interrupts;
-        Put(m, L"Heat", REG_BINARY, &m->rest, sizeof(m->rest));
+        SaveValue(m, L"Heat", REG_BINARY, &m->rest, sizeof(m->rest));
     }
-    Put(m, L"Result", REG_BINARY, &m->shown, sizeof(m->shown));
-    Put(m, L"Stage", REG_DWORD, &m->shown.stage, sizeof(m->shown.stage));
+    SaveValue(m, L"Result", REG_BINARY, &m->shown, sizeof(m->shown));
+    SaveValue(m, L"Stage", REG_DWORD, &m->shown.stage, sizeof(m->shown.stage));
     PutLog(m);
     m->put_at = KeQueryInterruptTime() | 1;
     m->put_stage = m->shown.stage;
@@ -552,7 +552,7 @@ static void *OpAlloc(void *ctx, size_t size, size_t align, uint64_t *address)
     return m->pool + (at - m->pool_pa);
 }
 
-static uint64_t OpNs(void *ctx)
+static uint64_t OpNowNs(void *ctx)
 {
     UNREFERENCED_PARAMETER(ctx);
     ULONG64 qpc;
@@ -602,8 +602,8 @@ static void OpReceive(void *ctx, unsigned ch, const void *d, size_t n)
 
 /* (dma_free: the host never frees; the pool goes at once on D0Exit) */
 static const struct hk_mhi_ops ops = {
-    .read = OpRead, .write = OpWrite, .dma_alloc = OpAlloc, .nanoseconds = OpNs, .lock = OpLock, .unlock = OpUnlock,
-    .pause = OpPause, .random = OpRandom, .say = Say, .status = OpStatus, .receive = OpReceive,
+    .read = OpRead, .write = OpWrite, .dma_alloc = OpAlloc, .nanoseconds = OpNowNs, .lock = OpLock, .unlock = OpUnlock,
+    .pause = OpPause, .random = OpRandom, .say = LogLine, .status = OpStatus, .receive = OpReceive,
 };
 
 /* ---- the platform of mdm_run ---- */
@@ -627,7 +627,7 @@ static int PartRead(void *ctx, unsigned part, uint64_t off, void *dst, uint32_t 
         at.QuadPart = (LONGLONG)base;
         s = ZwReadFile(m->disk[d].h, NULL, NULL, NULL, &io, m->bounce, span, &at, NULL);
         if (!NT_SUCCESS(s) || io.Information != span) {
-            SayF(m, "disk %d: read of %u bytes at %llu: %#x", d, span, base, s);
+            LogPrint(m, "disk %d: read of %u bytes at %llu: %#x", d, span, base, s);
             return EIO;
         }
         memcpy(out, m->bounce + skip, take);
@@ -651,7 +651,7 @@ static void PFree(void *ctx, void *p, size_t n)
     ExFreePoolWithTag(p, 'mdm8');
 }
 
-static uint64_t PNs(void *ctx) { return OpNs(ctx); }
+static uint64_t PNowNs(void *ctx) { return OpNowNs(ctx); }
 /* (a sleep ends early when Windows sends a packet or a message; every caller sleeps in a loop with its own deadline) */
 static void PSleep(void *ctx, unsigned us)
 {
@@ -686,7 +686,7 @@ static void Ready(void *ctx)
 }
 static bool PStopping(void *ctx) { return ((MDM *)ctx)->stop != 0; }
 /* GPS: Windows' clock in ms since 1970, 0 when it is before this driver's year (not set yet) */
-static uint64_t PUtc(void *ctx)
+static uint64_t PUtcMs(void *ctx)
 {
     LARGE_INTEGER now;
     ULONGLONG ms;
@@ -726,14 +726,14 @@ static uint32_t SlotChosen(void *ctx) { return Parameter((MDM *)ctx, L"SimSlot",
 static void SlotKeep(void *ctx, uint32_t slot)
 {
     ULONG v = slot;
-    Put((MDM *)ctx, L"SimSlot", REG_DWORD, &v, sizeof(v));
+    SaveValue((MDM *)ctx, L"SimSlot", REG_DWORD, &v, sizeof(v));
 }
 static uint32_t LocWant(void *ctx)
 {
     MDM *m = ctx;
     struct op8gnss_refused r;
     if (Op8GnssRefused(m->gnss, &r))
-        SayF(m, "gps: a request of Windows refused: %#x (%u bytes in, %u out): %#x", r.code, r.in, r.out, (ULONG)r.status);
+        LogPrint(m, "gps: a request of Windows refused: %#x (%u bytes in, %u out): %#x", r.code, r.in, r.out, (ULONG)r.status);
     return Op8GnssWant(m->gnss);
 }
 static void LocTell(void *ctx, const struct mdm_fix *f) { Op8GnssTell(((MDM *)ctx)->gnss, f); }
@@ -954,7 +954,7 @@ static bool WifiTake(void *ctx, struct mdm_wifi *w)
     RtlSecureZeroMemory(&m->wifi_ask, sizeof(m->wifi_ask));
     KeReleaseSpinLock(&m->side_lock, irql);
     if (InterlockedExchange(&m->wifi_ap_asked, 0))
-        SayF(m, "wifi calling: the Wi-Fi adapter asked for its access point: %#x", (ULONG)m->wifi_ap_status);
+        LogPrint(m, "wifi calling: the Wi-Fi adapter asked for its access point: %#x", (ULONG)m->wifi_ap_status);
     return any;
 }
 
@@ -1334,7 +1334,7 @@ static WDFDEVICE ControlCreate(MDM *m, PCUNICODE_STRING name, PCUNICODE_STRING l
     NTSTATUS s;
     PWDFDEVICE_INIT init = WdfControlDeviceInitAllocate(WdfDeviceGetDriver(m->dev), sddl);
     if (!init) {
-        SayF(m, "%s: no control device (no memory)", what);
+        LogPrint(m, "%s: no control device (no memory)", what);
         return NULL;
     }
     WdfDeviceInitSetCharacteristics(init, FILE_DEVICE_SECURE_OPEN, TRUE);
@@ -1346,7 +1346,7 @@ static WDFDEVICE ControlCreate(MDM *m, PCUNICODE_STRING name, PCUNICODE_STRING l
     if (!NT_SUCCESS(s)) {
         if (init)
             WdfDeviceInitFree(init);
-        SayF(m, "%s: no control device: %#x", what, (ULONG)s);
+        LogPrint(m, "%s: no control device: %#x", what, (ULONG)s);
         return NULL;
     }
     Phone(dev)->m = m;
@@ -1364,7 +1364,7 @@ static WDFDEVICE ControlCreate(MDM *m, PCUNICODE_STRING name, PCUNICODE_STRING l
         if (waiting)
             *waiting = NULL;
         WdfObjectDelete(dev);
-        SayF(m, "%s: the control device could not be finished: %#x", what, (ULONG)s);
+        LogPrint(m, "%s: the control device could not be finished: %#x", what, (ULONG)s);
         return NULL;
     }
     WdfControlFinishInitializing(dev);
@@ -1423,7 +1423,7 @@ static void VoiceAttach(MDM *m)
     if (NT_SUCCESS(s))
         m->voice_reg = ExRegisterCallback(m->voice_obj, VoiceCallback, m);
     if (!m->voice_reg)
-        SayF(m, "voice: no callback object (%#x): no call sound", (ULONG)s);
+        LogPrint(m, "voice: no callback object (%#x): no call sound", (ULONG)s);
 }
 
 static void VoiceDetach(MDM *m)
@@ -1485,7 +1485,7 @@ static void SatCall(void *ctx, uint32_t run, uint32_t call, bool speaker)
     ExNotifyCallback(m->voice_obj, (PVOID)(ULONG_PTR)OP8_VOICE_MODEM, &v);
     if (v.DspOpen != m->voice.DspOpen || v.Mailbox != m->voice.Mailbox || v.Sound != m->voice.Sound || v.Step != m->voice.Step ||
         v.Status != m->voice.Status || v.Call != m->voice.Call || v.Route != m->voice.Route || v.Speaker != m->voice.Speaker)
-        SayF(m, "voice: call %u (by card), speaker %u; the DSP's driver: channel %s, mailbox %s, sound %u (0 down, 1 coming, 2 up, 3 failed), "
+        LogPrint(m, "voice: call %u (by card), speaker %u; the DSP's driver: channel %s, mailbox %s, sound %u (0 down, 1 coming, 2 up, 3 failed), "
                 "step %u, status %#x, on %u (1 the earpiece, 2 hands-free)", v.Call, v.Speaker, v.DspOpen ? "open" : "closed",
              !v.Mailbox ? "not told" : v.Mailbox == run ? "told for this run" : "told for another run", v.Sound, v.Step, v.Status, v.Route);
     m->voice = v;
@@ -1549,11 +1549,11 @@ static ULONG RouteCheck(MDM *m)
         m->route_detail[6 + 4 * k] = s2cr;
         m->route_detail[7 + 4 * k] = cbar;
         why = hits == 0 ? 4 : hits > 1 ? 5 : cbar == ~0u ? 6 : (cbar >> 16 & 3) != 1 ? 7 : 0;
-        SayF(m, "route: stream %#x: %u entries, slot %u, s2cr %#x, cbar %#x", sids[k], hits, slot, s2cr, cbar);
+        LogPrint(m, "route: stream %#x: %u entries, slot %u, s2cr %#x, cbar %#x", sids[k], hits, slot, s2cr, cbar);
     }
     MmUnmapIoSpace((PVOID)g1, 0x1000);
     MmUnmapIoSpace((PVOID)g0, 0x1000);
-    SayF(m, "route: sCR0 %#x IDR0 %#x IDR1 %#x sGFSR %#x: %s", scr0, idr0, idr1, m->route_detail[3], why ? "NOT ROUTED" : "routed");
+    LogPrint(m, "route: sCR0 %#x IDR0 %#x IDR1 %#x sGFSR %#x: %s", scr0, idr0, idr1, m->route_detail[3], why ? "NOT ROUTED" : "routed");
     return why ? 0x200 | why : 0x100;
 }
 
@@ -1626,7 +1626,7 @@ static void FindParts(MDM *m)
                         m->part[p].start = (ULONGLONG)pe->StartingOffset.QuadPart;
                         m->plat.part_bytes[p] = (ULONGLONG)pe->PartitionLength.QuadPart;
                         used = TRUE;
-                        SayF(m, "part %s: disk %u, %llu bytes at %llu, sector %u", names[p], d,
+                        LogPrint(m, "part %s: disk %u, %llu bytes at %llu, sector %u", names[p], d,
                              (ULONGLONG)pe->PartitionLength.QuadPart, (ULONGLONG)pe->StartingOffset.QuadPart,
                              geo.Geometry.BytesPerSector);
                     }
@@ -1669,13 +1669,13 @@ static VOID Worker(PVOID ctx)
     ExSetTimerResolution(10000, TRUE);
     m->fine = TRUE;
     m->route = RouteCheck(m);
-    Put(m, L"Route", REG_DWORD, &m->route, sizeof(m->route));
-    Put(m, L"RouteDetail", REG_BINARY, m->route_detail, sizeof(m->route_detail));
+    SaveValue(m, L"Route", REG_DWORD, &m->route, sizeof(m->route));
+    SaveValue(m, L"RouteDetail", REG_BINARY, m->route_detail, sizeof(m->route_detail));
     if (m->route == 0x100) {
         FindParts(m);
         for (ULONG p = 0; p < MDM_PARTS; p++)
             parts |= (m->part[p].disk >= 0 ? 1u : 0u) << p;
-        Put(m, L"Parts", REG_DWORD, &parts, sizeof(parts));
+        SaveValue(m, L"Parts", REG_DWORD, &parts, sizeof(parts));
         m->bounce = ExAllocatePool2(POOL_FLAG_NON_PAGED, BOUNCE, 'mdm8');
         {
             PHYSICAL_ADDRESS low, high, none;
@@ -1693,16 +1693,16 @@ static VOID Worker(PVOID ctx)
             m->plat.dma_start = 0;
             m->plat.dma_stop = 0xffffffffull;
             m->plat.bar_address = m->bar_pa;
-            SayF(m, "pool: %u bytes at %#llx, the modem's window 0 to %#llx", POOL_BYTES, m->pool_pa, m->plat.dma_stop);
+            LogPrint(m, "pool: %u bytes at %#llx, the modem's window 0 to %#llx", POOL_BYTES, m->pool_pa, m->plat.dma_stop);
         }
         m->command_before = Command(m);
-        SayF(m, "pci command %#x, BAR0 %u bytes", m->command_before, m->bar_len);
+        LogPrint(m, "pci command %#x, BAR0 %u bytes", m->command_before, m->bar_len);
         if (m->pool && m->bounce && (parts & 1) && m->command_before != 0xffff) {
             if (!(m->command_before & 4))
                 SetCommand(m, m->command_before | 4);
             mdm_run(&m->result, &m->plat, &ops, m, WATCH_S);
         } else {
-            SayF(m, "not started: pool %p, bounce %p, parts %#x", m->pool, m->bounce, parts);
+            LogPrint(m, "not started: pool %p, bounce %p, parts %#x", m->pool, m->bounce, parts);
         }
     }
     /* stopped, failed or never started: what is known is in the registry. Until D0Exit Windows' messages are still
@@ -1711,7 +1711,7 @@ static VOID Worker(PVOID ctx)
     mdm_idle(&m->result, &m->plat);
     Op8MbbServe(m->mbb, FALSE);
     if (m->bar_bad)
-        SayF(m, "BAR0 accesses refused: %u", m->bar_bad);
+        LogPrint(m, "BAR0 accesses refused: %u", m->bar_bad);
     /* the end is always written: the last report if there was one, and the log */
     if (m->shown_ok)
         PutShown(m);
@@ -1825,7 +1825,7 @@ static VOID CallCreate(MDM *m, PCM_PARTIAL_RESOURCE_DESCRIPTOR raw, PCM_PARTIAL_
     WDFINTERRUPT interrupt;
     NTSTATUS s;
     if (!(raw->Flags & CM_RESOURCE_INTERRUPT_MESSAGE)) {
-        SayF(m, "the modem's interrupt is not a message: %#x, not used", raw->Flags);
+        LogPrint(m, "the modem's interrupt is not a message: %#x, not used", raw->Flags);
         return;
     }
     WDF_INTERRUPT_CONFIG_INIT(&config, CallIsr, CallDpc);
@@ -1835,7 +1835,7 @@ static VOID CallCreate(MDM *m, PCM_PARTIAL_RESOURCE_DESCRIPTOR raw, PCM_PARTIAL_
     s = WdfInterruptCreate(m->dev, &config, &attrs, &interrupt);
     if (NT_SUCCESS(s))
         Call(interrupt)->m = m;
-    SayF(m, "the modem's interrupt: %#x, %u message(s)", (ULONG)s, raw->u.MessageInterrupt.Raw.MessageCount);
+    LogPrint(m, "the modem's interrupt: %#x, %u message(s)", (ULONG)s, raw->u.MessageInterrupt.Raw.MessageCount);
 }
 
 static NTSTATUS Prepare(WDFDEVICE dev, WDFCMRESLIST raw, WDFCMRESLIST translated)
@@ -1942,7 +1942,7 @@ static VOID DeviceDestroy(WDFOBJECT dev)
     m->gnss = NULL;
 }
 
-static NTSTATUS Add(WDFDRIVER driver, PWDFDEVICE_INIT init)
+static NTSTATUS EvtDeviceAdd(WDFDRIVER driver, PWDFDEVICE_INIT init)
 {
     WDF_PNPPOWER_EVENT_CALLBACKS pnp;
     WDF_OBJECT_ATTRIBUTES attrs;
@@ -1986,11 +1986,11 @@ static NTSTATUS Add(WDFDRIVER driver, PWDFDEVICE_INIT init)
     m->pipe_up = ExAllocatePool2(POOL_FLAG_NON_PAGED, 2 * PIPE_SLOTS * sizeof(struct pipe_slot), 'mdm8');
     m->pipe_down = m->pipe_up ? m->pipe_up + PIPE_SLOTS : NULL;
     m->plat.ctx = m;
-    m->plat.say = Say;
+    m->plat.say = LogLine;
     m->plat.part_read = PartRead;
     m->plat.alloc = PAlloc;
     m->plat.free = PFree;
-    m->plat.nanoseconds = PNs;
+    m->plat.nanoseconds = PNowNs;
     m->plat.sleep_us = PSleep;
     m->plat.stopping = PStopping;
     m->plat.report = Report;
@@ -2001,11 +2001,11 @@ static NTSTATUS Add(WDFDRIVER driver, PWDFDEVICE_INIT init)
     m->plat.net_link = NetLink;
     m->plat.ready = Ready;
     m->plat.voice_take = VoiceTake;
-    m->plat.rest = Rest;
+    m->plat.rest = AllowRest;
     m->plat.rest_tell = RestTell;
     m->plat.cycle_asked = CycleAsked;
     m->plat.cycle = Cycle;
-    m->plat.dark = Dark;
+    m->plat.dark = ScreenIsDark;
     m->plat.called = Called;
     m->plat.screen = Screen;
     m->plat.ims_off = ImsOff;
@@ -2033,9 +2033,9 @@ static NTSTATUS Add(WDFDRIVER driver, PWDFDEVICE_INIT init)
     if (NT_SUCCESS(s)) {
         m->plat.loc_want = LocWant;
         m->plat.loc_tell = LocTell;
-        m->plat.utc_ms = PUtc;
+        m->plat.utc_ms = PUtcMs;
     } else {
-        SayF(m, "gps: no receiver for Windows: %#x", (ULONG)s);
+        LogPrint(m, "gps: no receiver for Windows: %#x", (ULONG)s);
     }
     m->plat.other_take = OtherTake;
     m->plat.other_give = OtherGive;
@@ -2048,7 +2048,7 @@ static NTSTATUS Add(WDFDRIVER driver, PWDFDEVICE_INIT init)
     s = PoRegisterPowerSettingCallback(WdfDeviceWdmGetDeviceObject(dev), &ScreenState, ScreenNotice, m, &m->screen_notice);
     if (!NT_SUCCESS(s)) { /* (then the screen counts as on: asked as often as before) */
         m->screen_notice = NULL;
-        SayF(m, "the screen's state is not told: %#x", (ULONG)s);
+        LogPrint(m, "the screen's state is not told: %#x", (ULONG)s);
     }
     return STATUS_SUCCESS;
 }
@@ -2056,7 +2056,7 @@ static NTSTATUS Add(WDFDRIVER driver, PWDFDEVICE_INIT init)
 NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING path)
 {
     WDF_DRIVER_CONFIG config;
-    WDF_DRIVER_CONFIG_INIT(&config, Add);
+    WDF_DRIVER_CONFIG_INIT(&config, EvtDeviceAdd);
     Op8OtherInit();
     return WdfDriverCreate(driver, path, WDF_NO_OBJECT_ATTRIBUTES, &config, WDF_NO_HANDLE);
 }

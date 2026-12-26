@@ -62,7 +62,7 @@ void dp_aux_release(const struct dp_io *io, uint32_t held)
     io->wr(io->ctx, DP_AHB, AHB_INTR, held | CAUSES << 1);
 }
 
-static enum dp_aux_result transfer(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
+static enum dp_aux_result aux_transfer(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
 {
     uint8_t head[4] = {(uint8_t)((address >> 16 & 0xf) | (reading ? 0x10 : 0)), (uint8_t)(address >> 8), (uint8_t)address, (uint8_t)(n - 1)};
     uint32_t k, seen = 0, total = reading ? 4 : 4 + n, enabled;
@@ -110,12 +110,12 @@ static enum dp_aux_result transfer(const struct dp_io *io, bool i2c, bool readin
     return DP_AUX_OK;
 }
 
-static enum dp_aux_result again(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
+static enum dp_aux_result aux_transfer_retry(const struct dp_io *io, bool i2c, bool reading, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
 {
     enum dp_aux_result r = DP_AUX_SILENT;
     uint32_t k;
     for (k = 0; k < 7; k++) { /* the standard asks for up to seven tries */
-        r = transfer(io, i2c, reading, address, data, n, raw);
+        r = aux_transfer(io, i2c, reading, address, data, n, raw);
         if (r == DP_AUX_OK || r == DP_AUX_NACK || (r == DP_AUX_SILENT && k >= 1))
             break;
         io->us(io->ctx, 500);
@@ -125,7 +125,7 @@ static enum dp_aux_result again(const struct dp_io *io, bool i2c, bool reading, 
 
 enum dp_aux_result dp_dpcd_read(const struct dp_io *io, uint32_t address, uint8_t *data, uint32_t n, uint32_t *raw)
 {
-    return again(io, false, true, address, data, n, raw);
+    return aux_transfer_retry(io, false, true, address, data, n, raw);
 }
 
 enum dp_aux_result dp_dpcd_write(const struct dp_io *io, uint32_t address, const uint8_t *data, uint32_t n, uint32_t *raw)
@@ -136,7 +136,7 @@ enum dp_aux_result dp_dpcd_write(const struct dp_io *io, uint32_t address, const
         return DP_AUX_BAD;
     for (k = 0; k < n; k++)
         copy[k] = data[k];
-    return again(io, false, false, address, copy, n, raw);
+    return aux_transfer_retry(io, false, false, address, copy, n, raw);
 }
 
 enum dp_aux_result dp_edid_read(const struct dp_io *io, uint32_t block, uint8_t data[128], uint32_t *raw)
@@ -147,9 +147,9 @@ enum dp_aux_result dp_edid_read(const struct dp_io *io, uint32_t block, uint8_t 
         return DP_AUX_BAD;
     for (at = 0; at < 128; at += 16) {
         uint8_t offset = (uint8_t)(block * 128 + at);
-        r = again(io, true, false, 0x50, &offset, 1, raw);
+        r = aux_transfer_retry(io, true, false, 0x50, &offset, 1, raw);
         if (r == DP_AUX_OK)
-            r = again(io, true, true, 0x50, data + at, 16, raw);
+            r = aux_transfer_retry(io, true, true, 0x50, data + at, 16, raw);
         if (r != DP_AUX_OK)
             return r;
     }

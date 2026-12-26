@@ -222,10 +222,10 @@ NTSTATUS VenusEl2Start(VOID)
         if (tz) MmUnmapIoSpace((PVOID)tz, VENUS_TZ_BYTES);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-#define TZR(o) READ_REGISTER_ULONG((volatile ULONG *)&tz[(o) / 4])
-#define TZW(o, v) WRITE_REGISTER_ULONG((volatile ULONG *)&tz[(o) / 4], (ULONG)(v))
+#define ReadTzReg(o) READ_REGISTER_ULONG((volatile ULONG *)&tz[(o) / 4])
+#define WriteTzReg(o, v) WRITE_REGISTER_ULONG((volatile ULONG *)&tz[(o) / 4], (ULONG)(v))
     KeStallExecutionProcessor(1);                           /* QHEE delay(1) before the halted test */
-    ULONG rst = TZR(0x1000);
+    ULONG rst = ReadTzReg(0x1000);
     ULONG ver = READ_REGISTER_ULONG((volatile ULONG *)&wr[0]);
     NTSTATUS status = STATUS_DEVICE_NOT_READY;
     LogLine("venus-el2-halted", rst, ver, 0, 0);
@@ -233,35 +233,35 @@ NTSTATUS VenusEl2Start(VOID)
         LogLine("venus-el2-nowd", rst, 0, 0, 0);
     } else if (rst & 1) {
         /* sub_800500AC: firmware, CPA and (version >> 17 >= 0x801) non-pixel windows */
-        TZW(0x1028, 0); TZW(0x102C, VenusFwEnd);
-        TZW(0x1020, 0); TZW(0x1024, VenusFwEnd);
-        if ((ver >> 17) >= 0x801) { TZW(0x1030, 0); TZW(0x1034, 0); }
+        WriteTzReg(0x1028, 0); WriteTzReg(0x102C, VenusFwEnd);
+        WriteTzReg(0x1020, 0); WriteTzReg(0x1024, VenusFwEnd);
+        if ((ver >> 17) >= 0x801) { WriteTzReg(0x1030, 0); WriteTzReg(0x1034, 0); }
         /* sub_800501B8 video_program_sec_sid_register, in the asm's order, dummy reads included */
-        TZW(0x2090, 0);
-        TZW(0x2040, 0);
-        for (ULONG o = 0x2044; o <= 0x207C; o += 4) TZW(o, 0);
+        WriteTzReg(0x2090, 0);
+        WriteTzReg(0x2040, 0);
+        for (ULONG o = 0x2044; o <= 0x207C; o += 4) WriteTzReg(o, 0);
         static const USHORT so[] = {0x2024, 0x2004, 0x2008, 0x200C, 0x2018, 0x201C, 0x2020, 0x2098, 0x209C, 0x207C, 0x2044};
         static const ULONG sv[] = {3, 0x540, 0x10E, 0x2E, 0xED8, 0x3138, 0x640, 0, 0, 1, 1};
-        for (ULONG i = 0; i < sizeof(so) / sizeof(so[0]); i++) { (VOID)TZR(so[i]); TZW(so[i], sv[i]); }
-        ULONG sid0 = TZR(0x2044);
-        (VOID)TZR(0x205C); TZW(0x205C, 1);
-        ULONG sid1 = TZR(0x205C);
+        for (ULONG i = 0; i < sizeof(so) / sizeof(so[0]); i++) { (VOID)ReadTzReg(so[i]); WriteTzReg(so[i], sv[i]); }
+        ULONG sid0 = ReadTzReg(0x2044);
+        (VOID)ReadTzReg(0x205C); WriteTzReg(0x205C, 1);
+        ULONG sid1 = ReadTzReg(0x205C);
         LogLine("venus-el2-sid", sid0, sid1, 0, 0);
         /* sub_8005036C: out of reset (dummy read first, as the asm) */
-        (VOID)TZR(0x1000);
-        TZW(0x1000, 0);
+        (VOID)ReadTzReg(0x1000);
+        WriteTzReg(0x1000, 0);
         KeMemoryBarrier();
-        ULONG end = TZR(0x102C);
-        ULONG base = TZR(0x1028);
-        rst = TZR(0x1000);
+        ULONG end = ReadTzReg(0x102C);
+        ULONG base = ReadTzReg(0x1028);
+        rst = ReadTzReg(0x1000);
         LogLine("venus-el2-start", rst, base, end, 0);
         if (!(rst & 1)) {
             VenusStarted = TRUE;
             status = STATUS_SUCCESS;
         }
     }
-#undef TZR
-#undef TZW
+#undef ReadTzReg
+#undef WriteTzReg
     MmUnmapIoSpace((PVOID)wr, 0x1000);
     MmUnmapIoSpace((PVOID)tz, VENUS_TZ_BYTES);
     return status;

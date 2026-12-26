@@ -49,8 +49,8 @@ static VOID SteadyWait(ULONG pumped)
 {
     if (ResHeld) {
         ExSetTimerResolution(5000, FALSE); ResHeld = FALSE; ++SteadyEntries;
-        Put(L"SteadyIdleUs", OP8_SLPI_STEADY_US); Put(L"SteadyEntries", SteadyEntries);
-        Say("[%6lu ms] steady: timer resolution released, empty ring waits %u us (entry %lu)\n", Ms(), OP8_SLPI_STEADY_US, SteadyEntries);
+        SaveValue(L"SteadyIdleUs", OP8_SLPI_STEADY_US); SaveValue(L"SteadyEntries", SteadyEntries);
+        LogPrint("[%6lu ms] steady: timer resolution released, empty ring waits %u us (entry %lu)\n", ElapsedMs(), OP8_SLPI_STEADY_US, SteadyEntries);
     }
     if (!pumped) Sleep(OP8_SLPI_STEADY_US);
 }
@@ -58,31 +58,31 @@ static int SmemRead(void *ctx, uint32_t off, void *dst, uint32_t n)
 {
     UNREFERENCED_PARAMETER(ctx);
     if (off > SMEM_SIZE || n > SMEM_SIZE - off) return 0;
-    for (uint32_t i = 0; i < n; i++) ((UCHAR *)dst)[i] = (UCHAR)(S32((off + i) & ~3u) >> (((off + i) & 3) * 8));
+    for (uint32_t i = 0; i < n; i++) ((UCHAR *)dst)[i] = (UCHAR)(ReadSmem32((off + i) & ~3u) >> (((off + i) & 3) * 8));
     return 1;
 }
-static void SmemWrite(void *ctx, uint32_t off, uint32_t v) { UNREFERENCED_PARAMETER(ctx); SW(off, v); __asm__ volatile("dsb sy" ::: "memory"); }
+static void SmemWrite(void *ctx, uint32_t off, uint32_t v) { UNREFERENCED_PARAMETER(ctx); WriteSmem32(off, v); __asm__ volatile("dsb sy" ::: "memory"); }
 
 BOOLEAN AlsPrepare(VOID)   /* before PAS: the pack */
 {
     if (!ReadAll(L"\\??\\C:\\op8\\slpi\\slpi-registry.pack", &Pack) || Pack.size != SSC_PACK_SIZE) {
-        Say("registry pack missing or %lu bytes (want %u)\n", Pack.size, SSC_PACK_SIZE); return FALSE;
+        LogPrint("registry pack missing or %lu bytes (want %u)\n", Pack.size, SSC_PACK_SIZE); return FALSE;
     }
     RtlZeroMemory(&Files, sizeof(Files));
     Files.pack = Pack.data; Files.size = Pack.size;
-    Say("registry pack %lu bytes\n", Pack.size);
+    LogPrint("registry pack %lu bytes\n", Pack.size);
     return TRUE;
 }
 BOOLEAN AlsBoard(VOID)   /* before auth: OEM board words in item 130 */
 {
     struct slpi_report r; ULONG owner = ~0u; BOOLEAN ok = FALSE;
-    for (ULONG until = Ms() + 1000; Ms() < until;) { Wr(Mutex, 0, 1); if ((owner = Rd(Mutex, 0)) == 1) break; Sleep(500); }
-    if (owner != 1) { Say("oem130: smem lock held by %lu\n", owner); return FALSE; }
+    for (ULONG until = ElapsedMs() + 1000; ElapsedMs() < until;) { WriteReg(Mutex, 0, 1); if ((owner = ReadReg(Mutex, 0)) == 1) break; Sleep(500); }
+    if (owner != 1) { LogPrint("oem130: smem lock held by %lu\n", owner); return FALSE; }
     const char *e = slpi_observe(SmemRead, NULL, &r);
     if (!e) ok = so130_publish_locked(&Board, &r, SmemRead, SmemWrite, NULL) != 0;
     __asm__ volatile("dsb sy" ::: "memory");
-    Wr(Mutex, 0, 0);
-    Say("oem130: observe %s; publish ok %u words %u owned %#llx at %#lx\n", e ? e : "ok", ok, (unsigned)SO130_NWORDS,
+    WriteReg(Mutex, 0, 0);
+    LogPrint("oem130: observe %s; publish ok %u words %u owned %#llx at %#lx\n", e ? e : "ok", ok, (unsigned)SO130_NWORDS,
         (ULONG64)Board.owned, (ULONG)Board.offset);
     return ok;
 }
@@ -116,14 +116,14 @@ static bool ReplyCb(void *owner, struct hk_fastrpc_invoke *msg, unsigned seq)
     struct hk_listener_work work;
     RtlCopyMemory(&work, ArgPage + at, sizeof(work));
     if (work.required < 0 || work.required > (int32_t)HK_LISTENER_RX_CAP) {
-        Say("std: callback outside receive capacity handle %x sc %x required %d\n", work.handle, work.scalars, work.required);
+        LogPrint("std: callback outside receive capacity handle %x sc %x required %d\n", work.handle, work.scalars, work.required);
         return false;
     }
     unsigned status = ssc_dispatch(&Files, work.handle, work.scalars, ArgPage + data, (unsigned)work.required, &Reply);
     Link.std_activity_us = NowUs();
     if (!status && work.scalars == 0x1f030000 && Files.path[0]) Link.wrote_registry = true;
     if (seq < 40 || status || (seq % 256) == 0)
-        Say("std: call %u handle %x sc %x bytes %d result %u reply %u path %s\n", seq - 5, work.handle, work.scalars,
+        LogPrint("std: call %u handle %x sc %x bytes %d result %u reply %u path %s\n", seq - 5, work.handle, work.scalars,
             work.required, status, status ? 0 : Reply.used, Files.path);
     return ReplyEncode(msg, ArgPage, Link.rpc_tgid, 1, seq, work.ctx, status, Reply.bytes, status ? 0 : Reply.used);
 }
@@ -138,7 +138,7 @@ static bool PrepModule(void *owner, struct hk_fastrpc_invoke *m)
     UNREFERENCED_PARAMETER(owner);
     uint32_t out[2];
     RtlCopyMemory(out, ArgPage + 4096 + HK_OPEN_RESULT_OFFSET, sizeof(out));
-    Say("module: resolved handle %x dlerror %d\n", out[0], (int32_t)out[1]);
+    LogPrint("module: resolved handle %x dlerror %d\n", out[0], (int32_t)out[1]);
     if (!out[0] || out[0] == UINT32_MAX || out[1]) return false;
     m->ctx = hk_fastrpc_ctx(5, 1, HK_FASTRPC_SENSORS_PD);
     m->handle = out[0]; m->scalars = 0; m->addr = 0; m->size = 4096;
@@ -167,7 +167,7 @@ static VOID PollSeeRebind(VOID)
         !nonce || nonce<=LastRebindRequest) return;
     LastRebindRequest=nonce;
     if (Rebind.Phase==RebindQueued || Rebind.Phase==RebindPublished) {
-        Put(L"QrtrRebindStatus",(ULONG)STATUS_DEVICE_BUSY);Put(L"QrtrRebindAck",nonce);
+        SaveValue(L"QrtrRebindStatus",(ULONG)STATUS_DEVICE_BUSY);SaveValue(L"QrtrRebindAck",nonce);
         return;
     }
     Rebind.Nonce=nonce;Rebind.FromEpoch=Rebind.ToEpoch=Link.see_epoch;
@@ -187,38 +187,38 @@ static VOID PollSeeRebind(VOID)
 VOID AttachAls(VOID)
 {
     ULONG b = 0;
-    if (!RouteSdsp()) { Fail(20); return; }
-    StageIs(20);
+    if (!RouteSdsp()) { SetFailed(20); return; }
+    SetStage(20);
     PHYSICAL_ADDRESS lo, hi, bd = {0};
     lo.QuadPart = 0x80000000LL; hi.QuadPart = 0xF7FFFFFFLL;
     ArgPage = MmAllocateContiguousMemorySpecifyCache(2 * PAGE_SIZE, lo, hi, bd, MmNonCached);
-    if (!ArgPage) { Fail(20); return; }
+    if (!ArgPage) { SetFailed(20); return; }
     ArgPa = (ULONG64)MmGetPhysicalAddress(ArgPage).QuadPart;
     struct hk_fastrpc_invoke msg;
     RtlZeroMemory(&Link, sizeof(Link));
     Link.rpc_tgid = 1;
     if (!hk_fastrpc_encode_attach(&msg, ArgPage, PAGE_SIZE, ArgPa, ArgPa, SDSP_SID, 1, 0, 1, 1) ||
         !hk_fastrpc_encode_default_open(&Link.foreground.message, ArgPage + 4096, 4096, ArgPa + 4096, ArgPa + 4096, 1, 2)) {
-        Say("als: encode refused (pa %#llx)\n", ArgPa); Fail(20); return;
+        LogPrint("als: encode refused (pa %#llx)\n", ArgPa); SetFailed(20); return;
     }
     Link.foreground.prepared = true;
-    Say("als: pages pa %#llx; attach ctx %#llx; open ctx %#llx handle %u\n", ArgPa, (ULONG64)msg.ctx,
+    LogPrint("als: pages pa %#llx; attach ctx %#llx; open ctx %#llx handle %u\n", ArgPa, (ULONG64)msg.ctx,
         (ULONG64)Link.foreground.message.ctx, Link.foreground.message.handle);
-    if (!LinkMake(478, 32) || !LinkMake(479, 16384)) { Fail(21); return; }
+    if (!LinkMake(478, 32) || !LinkMake(479, 16384)) { SetFailed(21); return; }
     LinkDesc = ItemAny(478, &b); LinkTx = ItemAny(479, &LinkTxSize);
-    if (!LinkDesc || !LinkTx || LinkTxSize != 16384 || S32(LinkDesc) || S32(LinkDesc + 4) || S32(LinkDesc + 8)) { Fail(21); return; }
-    StageIs(21);
+    if (!LinkDesc || !LinkTx || LinkTxSize != 16384 || ReadSmem32(LinkDesc) || ReadSmem32(LinkDesc + 4) || ReadSmem32(LinkDesc + 8)) { SetFailed(21); return; }
+    SetStage(21);
 
     Link.lookup = SG_INITIAL;
     Link.rpc.message = msg; Link.rpc.prepared = true;
     Link.prepare_next = PrepNext; Link.reply_callback = ReplyCb; Link.prepare_module_start = PrepModule;
-    if (!sg_init(&Link, NULL, LinkEmit, LinkNote)) { Fail(21); return; }
-    for (ULONG until = Ms() + 3000; Ms() < until && !LinkRx;) {
+    if (!sg_init(&Link, NULL, LinkEmit, LinkNote)) { SetFailed(21); return; }
+    for (ULONG until = ElapsedMs() + 3000; ElapsedMs() < until && !LinkRx;) {
         ULONG n = 0, at = ItemAny(480, &n);
         if (at) { LinkRx = at; LinkRxSize = n; } else Sleep(1000);
     }
-    if (!LinkRx || LinkRxSize < 1024 || LinkRxSize > 65536 || (LinkRxSize & 7)) { Fail(22); return; }
-    StageIs(22);
+    if (!LinkRx || LinkRxSize < 1024 || LinkRxSize > 65536 || (LinkRxSize & 7)) { SetFailed(22); return; }
+    SetStage(22);
 
     ULONG beat = 0, logged = 0, oxLogged = 0; BOOLEAN said[7] = {0};
     ULONG published = 0, accelEvents = 0, seenEpoch = Link.see_epoch;
@@ -228,25 +228,25 @@ VOID AttachAls(VOID)
     UNICODE_STRING cbn; RtlInitUnicodeString(&cbn, OP8_SAMPLE_CALLBACK);
     OBJECT_ATTRIBUTES coa; InitializeObjectAttributes(&coa, &cbn, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);
     NTSTATUS cs = ExCreateCallback(&SampleCb, &coa, TRUE, TRUE);
-    if (!NT_SUCCESS(cs)) { Fail((ULONG)cs); return; }
-    Say("service: callback %s %#lx\n", "\\Callback\\Op8Sensors", (ULONG)cs);
+    if (!NT_SUCCESS(cs)) { SetFailed((ULONG)cs); return; }
+    LogPrint("service: callback %s %#lx\n", "\\Callback\\Op8Sensors", (ULONG)cs);
     /* Short waits during the registry build keep the listener responsive. */
     ULONG res = ExSetTimerResolution(5000, TRUE); ResHeld = TRUE;
-    Say("timer resolution %lu x100ns\n", res);
+    LogPrint("timer resolution %lu x100ns\n", res);
     while (!Stop && !Link.broken) {
-        if (Ms() >= beat) {
-            if (Ms() < 30000 || (Ms() / 2000) % 30 == 0) Say("[%6lu ms] als beat: frames %u callbacks %u replies %u wise sent %u accepted %u samples %u reg sent %#x ack %#x\n",
-                Ms(), Link.received, Link.callbacks, Link.reply_count, Link.wise.sent, Link.wise.accepted, Link.wise.count,
+        if (ElapsedMs() >= beat) {
+            if (ElapsedMs() < 30000 || (ElapsedMs() / 2000) % 30 == 0) LogPrint("[%6lu ms] als beat: frames %u callbacks %u replies %u wise sent %u accepted %u samples %u reg sent %#x ack %#x\n",
+                ElapsedMs(), Link.received, Link.callbacks, Link.reply_count, Link.wise.sent, Link.wise.accepted, Link.wise.count,
                 Link.registry.sent, Link.registry.ack_ok);
-            beat = Ms() + 2000;
+            beat = ElapsedMs() + 2000;
         }
         Smp2pListen();
         if (Theirs && EntryValue(Theirs, "slave-kernel") != ~0u && (EntryValue(Theirs, "slave-kernel") & 1)) {
-            Say("[%6lu ms] SLPI FATAL\n", Ms()); Fail(0x5f); break;
+            LogPrint("[%6lu ms] SLPI FATAL\n", ElapsedMs()); SetFailed(0x5f); break;
         }
         ULONG pumped = 0;
         for (; pumped < 32; pumped++) {
-            ULONG rt = S32(LinkDesc + 8), rh = S32(LinkDesc + 12);
+            ULONG rt = ReadSmem32(LinkDesc + 8), rh = ReadSmem32(LinkDesc + 12);
             if (!sg_ring_bounds(LinkRxSize, rh, rt)) { Link.broken = 1; break; }
             ULONG avail = sg_ring_used(LinkRxSize, rh, rt);
             if (avail < 8) break;
@@ -255,10 +255,10 @@ VOID AttachAls(VOID)
             if (n < 0 || (unsigned)n > sizeof(LinkFrame)) { Link.broken = 1; break; }
             if (!n) break;
             LinkPeek(rt, LinkFrame, (ULONG)n);
-            SW(LinkDesc + 8, (rt + (ULONG)n) % LinkRxSize);
+            WriteSmem32(LinkDesc + 8, (rt + (ULONG)n) % LinkRxSize);
             __asm__ volatile("dsb sy" ::: "memory");
             if (!sg_receive(&Link, LinkFrame, (unsigned)n)) {
-                Say("[%6lu ms] glink: rejected RX cmd %u channel %u arg %lu bytes %d\n", Ms(), slpi_u16(LinkFrame),
+                LogPrint("[%6lu ms] glink: rejected RX cmd %u channel %u arg %lu bytes %d\n", ElapsedMs(), slpi_u16(LinkFrame),
                     slpi_u16(LinkFrame + 2), (ULONG)slpi_u32(LinkFrame + 4), n);
                 Link.broken = 1; break;
             }
@@ -276,12 +276,12 @@ VOID AttachAls(VOID)
             SeeReceipt.Node=SeeReceipt.Port=0; SeeReceipt.State=SeeWaiting;
             SeeReceipt.FirstAccelUtc=SeeReceipt.FirstAccelDspTicks=SeeReceipt.AccelPublishCount=0;
             lastReceiptUs=0;
-            Put(L"QrtrSeeGeneration",seenEpoch);
+            SaveValue(L"QrtrSeeGeneration",seenEpoch);
             SaveSee();
         }
         /* Repeat discovery after four seconds of file service inactivity. */
         if (sg_begin_late_inventory(&Link,NowUs())) {
-            Say("[%6lu ms] see: late inventory after registry activity; callbacks %u\n", Ms(), Link.callbacks);
+            LogPrint("[%6lu ms] see: late inventory after registry activity; callbacks %u\n", ElapsedMs(), Link.callbacks);
         }
         if (!sg_tick(&Link)) break;
         if (Rebind.Phase==RebindQueued || Rebind.Phase==RebindPublished) {
@@ -297,18 +297,18 @@ VOID AttachAls(VOID)
             SeeReceipt.State=SeeBound;
             SaveSee();
         }
-        if (Link.agreed && !said[0]) { said[0] = TRUE; StageIs(23); }
-        if (Link.rpc_ack && !said[1]) { said[1] = TRUE; StageIs(24); }
-        if (Link.rpc.completed && !said[2]) { said[2] = TRUE; Say("attach: complete retval %d\n", Link.rpc.retval); StageIs(26); }
-        if (Link.listener_started && !said[3]) { said[3] = TRUE; StageIs(27); }
-        if (Link.next_started && !said[4]) { said[4] = TRUE; StageIs(28); }
-        if (Link.wise.accepted && !said[5]) { said[5] = TRUE; StageIs(29); }
-        if (Link.wise.count && !said[6]) { said[6] = TRUE; StageIs(30); }
+        if (Link.agreed && !said[0]) { said[0] = TRUE; SetStage(23); }
+        if (Link.rpc_ack && !said[1]) { said[1] = TRUE; SetStage(24); }
+        if (Link.rpc.completed && !said[2]) { said[2] = TRUE; LogPrint("attach: complete retval %d\n", Link.rpc.retval); SetStage(26); }
+        if (Link.listener_started && !said[3]) { said[3] = TRUE; SetStage(27); }
+        if (Link.next_started && !said[4]) { said[4] = TRUE; SetStage(28); }
+        if (Link.wise.accepted && !said[5]) { said[5] = TRUE; SetStage(29); }
+        if (Link.wise.count && !said[6]) { said[6] = TRUE; SetStage(30); }
         while (logged < Link.wise.count) {
             const struct vw_sample *m = &Link.wise.samples[logged];
             LONG l = LuxX100(m->lux_bits);
             if (published < 40)
-                Say("[%6lu ms] lux %ld.%02ld (bits %#x) status %u\n", Ms(), l / 100, (l < 0 ? -l : l) % 100, m->lux_bits, m->status);
+                LogPrint("[%6lu ms] lux %ld.%02ld (bits %#x) status %u\n", ElapsedMs(), l / 100, (l < 0 ? -l : l) % 100, m->lux_bits, m->status);
             Publish(OP8_ALS, m->ticks, m->status, l, 0, 0); published++;
             logged++;
         }
@@ -342,12 +342,12 @@ VOID AttachAls(VOID)
             static ULONG seen[OX_N];
             if (o->which != 1 && o->id == 1025 && (seen[o->which]++ % 5)) continue;   /* streams: log every 5th event */
             CHAR line[200]; size_t left = sizeof(line); CHAR *at = line;
-            RtlStringCbPrintfExA(at, left, &at, &left, 0, "[%6lu ms] %s id %u", Ms(), ox_names[o->which], o->id);
+            RtlStringCbPrintfExA(at, left, &at, &left, 0, "[%6lu ms] %s id %u", ElapsedMs(), ox_names[o->which], o->id);
             for (unsigned k = 0; k < o->nv; k++) {
                 if (o->floats >> k & 1) { LONG v = LuxX100(o->v[k]); RtlStringCbPrintfExA(at, left, &at, &left, 0, " f%u=%s%ld.%02ld", o->fn[k], v < 0 ? "-" : "", (v < 0 ? -v : v) / 100, (v < 0 ? -v : v) % 100); }
                 else RtlStringCbPrintfExA(at, left, &at, &left, 0, " f%u=%lu", o->fn[k], (ULONG)o->v[k]);
             }
-            Say("%s\n", line);
+            LogPrint("%s\n", line);
         }
         if (Rebind.Phase==RebindPublished && Rebind.ToEpoch==Link.see_epoch &&
             Rebind.NewLocal==Link.see_local_port && Link.lookup_node==Rebind.Node && Link.lookup_port==Rebind.Port &&
@@ -358,7 +358,7 @@ VOID AttachAls(VOID)
         if (pumped < 32 && sg_registry_reads_done(&Link)) {
             ULONG64 now = NowUs();
             if (sg_begin_dependencies(&Link,now)) {
-                Say("[%6lu ms] reg: all four reads terminal; observing dependency SUIDs\n", Ms());
+                LogPrint("[%6lu ms] reg: all four reads terminal; observing dependency SUIDs\n", ElapsedMs());
             }
         }
         if (Link.rpc.retval) break;
@@ -366,48 +366,48 @@ VOID AttachAls(VOID)
     }
     if (Rebind.Phase==RebindQueued || Rebind.Phase==RebindPublished)
         SaveRebind(RebindFailed,Stop?STATUS_CANCELLED:STATUS_CONNECTION_DISCONNECTED);
-    if (!Err && !Stop && (Link.broken || Link.rpc.retval)) Fail(0x2e);
+    if (!Err && !Stop && (Link.broken || Link.rpc.retval)) SetFailed(0x2e);
     if (!Err) SeeReceipt.State=SeeStopped;
     SaveSee();
     if (ResHeld) { ExSetTimerResolution(0, FALSE); ResHeld = FALSE; }
-    Say("glink: negotiated %u open %u hello %u frames %u broken %u callbacks %u\n", Link.agreed, Link.open,
+    LogPrint("glink: negotiated %u open %u hello %u frames %u broken %u callbacks %u\n", Link.agreed, Link.open,
         Link.hello_received, Link.received, Link.broken, Link.callbacks);
-    Say("rpc: attach complete %u retval %d; listener %u next %u; module start %u fg complete %u retval %d\n",
+    LogPrint("rpc: attach complete %u retval %d; listener %u next %u; module start %u fg complete %u retval %d\n",
         Link.rpc.completed, Link.rpc.retval, Link.listener_started, Link.next_started, Link.module_start,
         Link.foreground.completed, Link.foreground.retval);
     const struct vw_state *w = &Link.wise;
-    Say("wise: sent %u accepted %u rejected %u invalid %u samples %u malformed %u\n", w->sent, w->accepted, w->rejected,
+    LogPrint("wise: sent %u accepted %u rejected %u invalid %u samples %u malformed %u\n", w->sent, w->accepted, w->rejected,
         w->invalid, w->count, w->bad_events);
-    Put(L"WiseSamples", w->count); Put(L"WiseAccepted", w->accepted);
+    SaveValue(L"WiseSamples", w->count); SaveValue(L"WiseAccepted", w->accepted);
     for (unsigned i = 0; i < w->count; i++) {
         const struct vw_sample *m = &w->samples[i];
-        Say("wise: sample %u ticks %llu status %u n %u lux_bits %#x c_bits %#x period_ms_bits %#x\n", i,
+        LogPrint("wise: sample %u ticks %llu status %u n %u lux_bits %#x c_bits %#x period_ms_bits %#x\n", i,
             (ULONG64)m->ticks, m->status, m->fields, m->lux_bits, m->c_bits, m->period_bits);
-        if (i == 0) Put(L"WiseLuxBits0", m->lux_bits);
+        if (i == 0) SaveValue(L"WiseLuxBits0", m->lux_bits);
     }
-    Say("ox: have %#x sent %#x ack %#x failed %#x events %u dropped %u uids accel %u proximity %u gyro %u mag %u\n",
+    LogPrint("ox: have %#x sent %#x ack %#x failed %#x events %u dropped %u uids accel %u proximity %u gyro %u mag %u\n",
         Link.ox.have, Link.ox.sent, Link.ox.ack, Link.ox.failed, Link.ox.count, Link.ox.dropped, Link.ox.uids[0],
         Link.ox.uids[1], Link.ox.uids[2], Link.ox.uids[3]);
-    Put(L"AccelEvents", accelEvents); Put(L"OxEvents", Link.ox.count); Put(L"OxAck", Link.ox.ack);
+    SaveValue(L"AccelEvents", accelEvents); SaveValue(L"OxEvents", Link.ox.count); SaveValue(L"OxAck", Link.ox.ack);
     const struct va_state *v = &Link.vendor;
-    Say("vattr: seen %#x sent %#x ack %#x failed %#x attrs %#x invalid %#x\n", v->seen, v->sent, v->ack, v->failed,
+    LogPrint("vattr: seen %#x sent %#x ack %#x failed %#x attrs %#x invalid %#x\n", v->seen, v->sent, v->ack, v->failed,
         v->received, v->invalid);
     for (unsigned i = 0; i < VA_COUNT; i++) if (v->received & (1u << i)) {
         const struct sl_attrs *a = &v->attrs[i];
-        Say("vattr: %s name %s vendor %s type %s available %u stream %llu rates %u\n", va_names[i], a->name, a->vendor,
+        LogPrint("vattr: %s name %s vendor %s type %s available %u stream %llu rates %u\n", va_names[i], a->name, a->vendor,
             a->type, a->available, (ULONG64)a->stream, a->rate_count);
     }
     const struct sr_client *reg = &Link.registry;
-    Say("reg: sent %#x ack_ok %#x ack_fail %#x events %#x invalidated %u\n", reg->sent, reg->ack_ok, reg->ack_fail,
+    LogPrint("reg: sent %#x ack_ok %#x ack_fail %#x events %#x invalidated %u\n", reg->sent, reg->ack_ok, reg->ack_fail,
         reg->received, reg->invalidated);
     const struct sd_state *deps = &Link.deps;
-    Say("deps: sent %#x ack_ok %#x ack_fail %#x events %#x available %#x\n", deps->sent, deps->ack_ok, deps->ack_fail,
+    LogPrint("deps: sent %#x ack_ok %#x ack_fail %#x events %#x available %#x\n", deps->sent, deps->ack_ok, deps->ack_fail,
         deps->observed, deps->available);
     struct qr_snapshot observed={0};
     QrApi.snapshot(QrToken,&observed);
     for (unsigned i = 0; i < 64; i++)
         if (observed.servers[i].present)
-            Say("qrtr: service %u version %u instance %u node %u port %u\n", observed.servers[i].service,
+            LogPrint("qrtr: service %u version %u instance %u node %u port %u\n", observed.servers[i].service,
                 observed.servers[i].instance & 255, observed.servers[i].instance >> 8, observed.servers[i].node, observed.servers[i].port);
     LogFlush();
 }

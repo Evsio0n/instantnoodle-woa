@@ -69,7 +69,7 @@ void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes)
     CHECK(va >= p->Va && va + bytes <= p->Va + p->Bytes);
 }
 
-void MarkR(VD4_RESULT *r, ULONG stage, BOOLEAN flush)
+void SetResultProgress(VD4_RESULT *r, ULONG stage, BOOLEAN flush)
 {
     (void)flush;
     r->Stage = stage;

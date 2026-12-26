@@ -85,25 +85,25 @@ static ULONG OutputConf(CTX *c, ULONG w, ULONG h)
     /* venus_helper_get_work_mode helpers.c:1152-1172: mode 1 up to 3600 macroblocks, else 2 (both VPP stages) */
     a[0] = (V6_ALIGN(w, 16) / 16) * (V6_ALIGN(h, 16) / 16) <= 3600 ? VIDC_WORK_MODE_1 : VIDC_WORK_MODE_2;
     r->WorkMode = a[0];
-    e |= Prop(c, HFI_PROPERTY_PARAM_WORK_MODE, a, 1);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_WORK_MODE, a, 1);
     a[0] = HFI_BUFFER_OUTPUT2; a[1] = HFI_COLOR_FORMAT_NV12;          /* set_raw_format(opb) helpers.c:1250-1280 */
-    e |= Prop(c, HFI_PROPERTY_PARAM_UNCOMPRESSED_FORMAT_SELECT, a, 2);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_UNCOMPRESSED_FORMAT_SELECT, a, 2);
     a[0] = HFI_BUFFER_OUTPUT2; a[1] = 2;                  /* set_format_constraints helpers.c:1189-1215 */
     a[2] = 128; a[3] = 8192; a[4] = 32; a[5] = 256;       /* plane 0: stride x128, max 8192, height x32, align 256 */
     a[6] = 128; a[7] = 8192; a[8] = 16; a[9] = 256;       /* plane 1: height x16 */
-    e |= Prop(c, HFI_PROPERTY_PARAM_UNCOMPRESSED_PLANE_ACTUAL_CONSTRAINTS_INFO, a, 10);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_UNCOMPRESSED_PLANE_ACTUAL_CONSTRAINTS_INFO, a, 10);
     a[0] = HFI_BUFFER_OUTPUT; a[1] = 0;                   /* set_multistream(false, true) helpers.c:1282-1301, */
-    e |= Prop(c, HFI_PROPERTY_PARAM_VDEC_MULTI_STREAM, a, 2);   /* 3xx packer {type, enable} hfi_cmds.c:1147-1154 */
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_VDEC_MULTI_STREAM, a, 2);   /* 3xx packer {type, enable} hfi_cmds.c:1147-1154 */
     a[0] = HFI_BUFFER_OUTPUT2; a[1] = 1;
-    e |= Prop(c, HFI_PROPERTY_PARAM_VDEC_MULTI_STREAM, a, 2);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_VDEC_MULTI_STREAM, a, 2);
     a[0] = HFI_BUFFER_OUTPUT; a[1] = HFI_COLOR_FORMAT_NV12_UBWC;     /* set_raw_format(dpb) */
-    e |= Prop(c, HFI_PROPERTY_PARAM_UNCOMPRESSED_FORMAT_SELECT, a, 2);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_UNCOMPRESSED_FORMAT_SELECT, a, 2);
     a[0] = HFI_BUFFER_OUTPUT2; a[1] = w; a[2] = h;        /* set_output_resolution helpers.c:1137-1150 */
-    e |= Prop(c, HFI_PROPERTY_PARAM_FRAME_SIZE, a, 3);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_FRAME_SIZE, a, 3);
     a[0] = HFI_BUFFER_OUTPUT2; a[1] = c->opbSize;          /* set_bufsize {type, size} helpers.c:1325-1334, */
-    e |= Prop(c, HFI_PROPERTY_PARAM_BUFFER_SIZE_ACTUAL, a, 2);  /* OUTPUT2 first (vdec.c:847-861) */
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_BUFFER_SIZE_ACTUAL, a, 2);  /* OUTPUT2 first (vdec.c:847-861) */
     a[0] = HFI_BUFFER_OUTPUT; a[1] = c->dpbSize;
-    e |= Prop(c, HFI_PROPERTY_PARAM_BUFFER_SIZE_ACTUAL, a, 2);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_BUFFER_SIZE_ACTUAL, a, 2);
     /* BUFFER_ALLOC_MODE (set_dyn_bufmode) is -ENOTSUPP on 4xx/6xx (hfi_cmds.c:1283-1290): not sent */
     c->width = w;
     c->height = h;
@@ -119,11 +119,11 @@ static ULONG NumBufs(CTX *c)
     ULONG e = 0;
     uint32_t a[3];
     a[0] = HFI_BUFFER_INPUT; a[1] = BUFS_TOLD; a[2] = BUFS_TOLD;
-    e |= Prop(c, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL, a, 3);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL, a, 3);
     a[0] = HFI_BUFFER_OUTPUT; a[1] = BUFS_TOLD; a[2] = BUFS_TOLD;
-    e |= Prop(c, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL, a, 3);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL, a, 3);
     a[0] = HFI_BUFFER_OUTPUT2; a[1] = BUFS_TOLD; a[2] = BUFS_TOLD;
-    e |= Prop(c, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL, a, 3);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_BUFFER_COUNT_ACTUAL, a, 3);
     return e;
 }
 
@@ -133,7 +133,7 @@ static ULONG SetInternal(CTX *c, ULONG which)
     ULONG i = c->intBuf[which];
     if (i == NO_BUF) return 0;
     pkt_session_set_buffers(c->tx, c->sid, IntType[which], BufSize(c, i), BufDev(c, i));
-    ULONG s = Send(c, FALSE);
+    ULONG s = SendPacket(c, FALSE);
     if (!s) c->intSet[which] = TRUE;
     return s;
 }
@@ -220,14 +220,14 @@ static ULONG QueueOutputs(CTX *c)
     for (ULONG k = 0; k < r->DpbCount; ++k) {
         ULONG i = c->dpbFirst + k;
         pkt_session_ftb(c->tx, c->sid, 0, BufSize(c, i), 32 + k, BufDev(c, i));
-        if (Send(c, FALSE)) return VD4_ST_SEND;
+        if (SendPacket(c, FALSE)) return VD4_ST_SEND;
         r->DpbQueued++;
     }
     for (ULONG k = 0; k < r->OpbCount; ++k) {
         ULONG i = c->opbFirst + k;
         CacheSync(c, BufVa(c, i), BufSize(c, i));       /* no dirty line may be written back over a picture later */
         pkt_session_ftb(c->tx, c->sid, 1, BufSize(c, i), k, BufDev(c, i));
-        if (Send(c, FALSE)) return VD4_ST_SEND;
+        if (SendPacket(c, FALSE)) return VD4_ST_SEND;
         r->OpbQueued++;
         c->opbFw[k] = TRUE;
     }
@@ -258,7 +258,7 @@ static ULONG SendFrame(CTX *c)
     c->inFrame[slot] = c->nextFrame;
     c->sentUs = Since(c);
     pkt_session_etb(c->tx, c->sid, 0, c->inputSize, size, c->nextFrame, BufDev(c, buf));
-    if (Send(c, FALSE)) return 23;
+    if (SendPacket(c, FALSE)) return 23;
     c->nextFrame++;
     c->reqSent++;
     r->InputsSent++;
@@ -273,7 +273,7 @@ static ULONG Requeue(CTX *c, ULONG k)
 {
     ULONG i = c->opbFirst + k;
     pkt_session_ftb(c->tx, c->sid, 1, BufSize(c, i), k, BufDev(c, i));
-    if (Send(c, FALSE)) return 30;
+    if (SendPacket(c, FALSE)) return 30;
     c->opbFw[k] = TRUE;
     c->r->Requeued++;
     return 0;
@@ -373,7 +373,7 @@ static ULONG ServeOne(CTX *c, ULONG sequence)
         }
         if (c->outRead != c->outWrite) continue;
         r->Flags2 &= ~F2_PROGRESS;
-        ULONG p = Pump(c, 2000, 0, F2_PROGRESS);
+        ULONG p = WaitForEvents(c, 2000, 0, F2_PROGRESS);
         if (Stopped(c)) return 51;
         if (r->SeqEvents != sequence) return 53;                /* any sequence event after start-up requires a new session */
         if (p != PumpDone) return 52;
@@ -462,7 +462,7 @@ static void Teardown(CTX *c, BOOLEAN inited, BOOLEAN loaded, BOOLEAN started)
         s = r->FlushError = Request(c, HFI_MSG_SESSION_FLUSH, 1000);
         StepEnd(c, k, s, r->FbdCount);
         if (!s) r->Flags2 |= F2_FLUSHED;
-        Pump(c, 20, 0, 0);                  /* late buffer returns */
+        WaitForEvents(c, 20, 0, 0);                  /* late buffer returns */
         k = StepBegin(c, VD4_STEP_STOP, FALSE);   /* vdec_session_release (vdec.c:1312-1342) */
         pkt_session_cmd(c->tx, HFI_CMD_SESSION_STOP, c->sid);
         s = r->StopError = Request(c, HFI_MSG_SESSION_STOP, 1000);
@@ -542,19 +542,19 @@ void Session(CTX *c)
     a[0] = HFI_BUFFER_INPUT;
     a[1] = c->codedWidth;
     a[2] = c->codedHeight;
-    e |= Prop(c, HFI_PROPERTY_PARAM_FRAME_SIZE, a, 3);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_FRAME_SIZE, a, 3);
     a[0] = VIDC_CORE_ID_1;
-    e |= Prop(c, HFI_PROPERTY_CONFIG_VIDEOCORES_USAGE, a, 1);
+    e |= SetProperty(c, HFI_PROPERTY_CONFIG_VIDEOCORES_USAGE, a, 1);
     a[0] = 0x808010u;                   /* 8-bit: Y 0x10, Cb 0x80, Cr 0x80 */
     a[1] = 0x08020010u;                 /* 10-bit packed as by vdec_set_properties */
-    e |= Prop(c, HFI_PROPERTY_PARAM_VDEC_CONCEAL_COLOR, a, 2);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_VDEC_CONCEAL_COLOR, a, 2);
     /* DXVA hands over pictures in decode order and shows them itself, so the firmware must not reorder (vdec_set_properties, vdec.c:701-708) */
     if (c->codec != HFI_VIDEO_CODEC_VP9) {
         a[0] = HFI_OUTPUT_ORDER_DECODE;
-        e |= Prop(c, HFI_PROPERTY_PARAM_VDEC_OUTPUT_ORDER, a, 1);
+        e |= SetProperty(c, HFI_PROPERTY_PARAM_VDEC_OUTPUT_ORDER, a, 1);
     }
     a[0] = 4;
-    e |= Prop(c, HFI_PROPERTY_PARAM_WORK_ROUTE, a, 1);
+    e |= SetProperty(c, HFI_PROPERTY_PARAM_WORK_ROUTE, a, 1);
     StepEnd(c, k, e, 0);
     if (e) goto teardown;
 
@@ -567,7 +567,7 @@ void Session(CTX *c)
     if (e) goto teardown;
     k = StepBegin(c, VD4_STEP_NUM_BUFS, FALSE);
     e = NumBufs(c);
-    Pump(c, 30, 0, 0);                      /* let any session-error event for the properties arrive */
+    WaitForEvents(c, 30, 0, 0);                      /* let any session-error event for the properties arrive */
     StepEnd(c, k, e ? e : Stopped(c) ? VD4_ST_FATAL : 0, r->SessionErrorCount);
     r->Flags2 |= F2_CONFIGURED;
     if (e || Stopped(c)) goto teardown;
@@ -610,11 +610,11 @@ void Session(CTX *c)
     r->Flags2 |= F2_ETB;
 
     k = StepBegin(c, VD4_STEP_WAIT_EVENT, FALSE);
-    s = Pump(c, 1500, 0, F2_SEQ_EVENT | F2_FBD_OPB);
+    s = WaitForEvents(c, 1500, 0, F2_SEQ_EVENT | F2_FBD_OPB);
     StepEnd(c, k, s == PumpDone ? 0 : s == PumpTimeout ? VD4_ST_TIMEOUT : VD4_ST_FATAL,
             (r->Flags2 & F2_SEQ_EVENT) ? r->SeqData1 : r->EbdCount);
     if (Stopped(c)) goto teardown;
-    Mark(c, VD4_STEP_WAIT_EVENT, TRUE);
+    SetProgress(c, VD4_STEP_WAIT_EVENT, TRUE);
 
     if (r->Flags2 & F2_SEQ_EVENT) {
         if (!SequenceFits(c)) {
@@ -625,7 +625,7 @@ void Session(CTX *c)
         if (Stopped(c) || !(r->Flags2 & F2_RECONFIG) || (r->Flags2 & F2_ALLOC_FAIL)) goto teardown;
         k = StepBegin(c, VD4_STEP_CONTINUE, FALSE);   /* hfi_session_continue: venus_session_cmd(.., false) */
         pkt_session_cmd(c->tx, HFI_CMD_SESSION_CONTINUE, c->sid);
-        s = Send(c, FALSE);
+        s = SendPacket(c, FALSE);
         StepEnd(c, k, s, 0);
         if (s) goto teardown;
         r->ContinueSent++;
@@ -639,7 +639,7 @@ void Session(CTX *c)
     {
         BOOLEAN hadEvent = (r->Flags2 & F2_SEQ_EVENT) != 0;
         k = StepBegin(c, VD4_STEP_WAIT_PICTURE, FALSE);
-        s = Pump(c, 2000, 0, F2_FBD_OPB | (hadEvent ? 0 : F2_SEQ_EVENT));
+        s = WaitForEvents(c, 2000, 0, F2_FBD_OPB | (hadEvent ? 0 : F2_SEQ_EVENT));
         StepEnd(c, k, s == PumpDone ? 0 : s == PumpTimeout ? VD4_ST_TIMEOUT : VD4_ST_FATAL, r->FbdCount);
         if (!hadEvent && (r->Flags2 & F2_SEQ_EVENT) && !(r->Flags2 & F2_FBD_OPB) && !Stopped(c)) {
             /* the event came only after the outputs were queued: they already have the sizes it asks for, so
@@ -650,11 +650,11 @@ void Session(CTX *c)
             }
             k = StepBegin(c, VD4_STEP_CONTINUE, TRUE);
             pkt_session_cmd(c->tx, HFI_CMD_SESSION_CONTINUE, c->sid);
-            s = Send(c, FALSE);
+            s = SendPacket(c, FALSE);
             StepEnd(c, k, s, 2);
             if (!s) r->ContinueSent++;
             k = StepBegin(c, VD4_STEP_WAIT_PICTURE, FALSE);
-            s = Pump(c, 2000, 0, F2_FBD_OPB);
+            s = WaitForEvents(c, 2000, 0, F2_FBD_OPB);
             StepEnd(c, k, s == PumpDone ? 0 : s == PumpTimeout ? VD4_ST_TIMEOUT : VD4_ST_FATAL, r->FbdCount);
         }
     }
@@ -663,7 +663,7 @@ void Session(CTX *c)
         s = ServiceLoop(c);
         r->StreamExit = s;
         StepEnd(c, k, s ? VD4_ST_FAILED : 0, s ? s : r->Outputs);
-        Mark(c, VD4_STEP_STREAM, TRUE);
+        SetProgress(c, VD4_STEP_STREAM, TRUE);
     }
 teardown:
     if (c->req) {                                 /* the caller must not wait for the teardown */

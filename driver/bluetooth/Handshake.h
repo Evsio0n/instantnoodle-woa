@@ -21,4 +21,4 @@ typedef struct {
 } RADIO;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(RADIO,GetRadio);
 
-void snapshotTransport(WDFDEVICE device);
+void SnapshotTransport(WDFDEVICE device);

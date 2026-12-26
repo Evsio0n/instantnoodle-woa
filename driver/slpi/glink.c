@@ -14,9 +14,9 @@ ULONG ItemAny(USHORT want, ULONG *bytes)   /* uncached or cached entry of the AP
 {
     ULONG at = ItemFind(Part, PartSize, want, bytes);
     if (at) return at;
-    ULONG freeC = S32(Part + 16);
+    ULONG freeC = ReadSmem32(Part + 16);
     for (ULONG e = Part + PartSize - 64, k = 0; e > Part + freeC && k < 200; k++) {
-        USHORT canary = S16(e), item = S16(e + 2); ULONG sz = S32(e + 4), pd = S16(e + 8);
+        USHORT canary = ReadSmem16(e), item = ReadSmem16(e + 2); ULONG sz = ReadSmem32(e + 4), pd = ReadSmem16(e + 8);
         if (canary != 0xa5a5 || sz + 64 > e - Part) break;
         if (item == want) { *bytes = sz - pd; return e - sz; }
         e -= sz + 64;
@@ -27,36 +27,36 @@ BOOLEAN LinkMake(USHORT id, ULONG bytes)
 {
     ULONG b = 0, owner = ~0u; BOOLEAN ok = FALSE;
     if (ItemAny(id, &b)) return b == bytes;
-    for (ULONG until = Ms() + 1000; Ms() < until;) { Wr(Mutex, 0, 1); if ((owner = Rd(Mutex, 0)) == 1) break; Sleep(500); }
+    for (ULONG until = ElapsedMs() + 1000; ElapsedMs() < until;) { WriteReg(Mutex, 0, 1); if ((owner = ReadReg(Mutex, 0)) == 1) break; Sleep(500); }
     if (owner != 1) return FALSE;
-    ULONG freeU = S32(Part + 12), freeC = S32(Part + 16);
+    ULONG freeU = ReadSmem32(Part + 12), freeC = ReadSmem32(Part + 16);
     if (freeU >= 32 && freeU <= freeC && bytes + 16 <= freeC - freeU) {
         ULONG at = Part + freeU;
-        for (ULONG p = 0; p < bytes; p += 4) SW(at + 16 + p, 0);
-        SW(at, 0xa5a5 | (ULONG)id << 16); SW(at + 4, bytes); SW(at + 8, 0); SW(at + 12, 0);
+        for (ULONG p = 0; p < bytes; p += 4) WriteSmem32(at + 16 + p, 0);
+        WriteSmem32(at, 0xa5a5 | (ULONG)id << 16); WriteSmem32(at + 4, bytes); WriteSmem32(at + 8, 0); WriteSmem32(at + 12, 0);
         __asm__ volatile("dsb sy" ::: "memory");
-        SW(Part + 12, freeU + 16 + bytes);
+        WriteSmem32(Part + 12, freeU + 16 + bytes);
         ok = TRUE;
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    Wr(Mutex, 0, 0);
-    Say("[%6lu ms] glink: item %u (%lu bytes) %s\n", Ms(), id, bytes, ok ? "made" : "NOT made");
+    WriteReg(Mutex, 0, 0);
+    LogPrint("[%6lu ms] glink: item %u (%lu bytes) %s\n", ElapsedMs(), id, bytes, ok ? "made" : "NOT made");
     return ok;
 }
 int LinkEmit(void *ctx, const uint8_t *b, unsigned n)
 {
     UNREFERENCED_PARAMETER(ctx);
-    ULONG h = S32(LinkDesc + 4), t = S32(LinkDesc);
+    ULONG h = ReadSmem32(LinkDesc + 4), t = ReadSmem32(LinkDesc);
     if (!sg_ring_bounds(LinkTxSize, h, t) || n < 8 || (n & 7)) return 0;
     if (n > sg_ring_room(LinkTxSize, h, t)) return 0;
     for (unsigned i = 0; i < n; i += 4) {   /* n is a multiple of 8, h 8-aligned, the ring size too */
         ULONG w = (ULONG)b[i] | (ULONG)b[i + 1] << 8 | (ULONG)b[i + 2] << 16 | (ULONG)b[i + 3] << 24;
-        SW(LinkTx + (h + i) % LinkTxSize, w);
+        WriteSmem32(LinkTx + (h + i) % LinkTxSize, w);
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    SW(LinkDesc + 4, (h + n) % LinkTxSize);
+    WriteSmem32(LinkDesc + 4, (h + n) % LinkTxSize);
     IpccSend(IPCC_SLPI, SIG_GLINK);
-    if (Link.sent < 40) Say("[%6lu ms] glink: TX cmd %u p1 %u p2 %lu (%u bytes)\n", Ms(), (unsigned)(b[0] | b[1] << 8),
+    if (Link.sent < 40) LogPrint("[%6lu ms] glink: TX cmd %u p1 %u p2 %lu (%u bytes)\n", ElapsedMs(), (unsigned)(b[0] | b[1] << 8),
                             (unsigned)(b[2] | b[3] << 8), (ULONG)(b[4] | b[5] << 8 | b[6] << 16 | (ULONG)b[7] << 24), n);
     return 1;
 }
@@ -64,17 +64,17 @@ void LinkNote(void *ctx, unsigned event, uint32_t a, uint32_t b, uint32_t c, uin
 {
     UNREFERENCED_PARAMETER(ctx);
     if (event == 13) { IpccSend(IPCC_SLPI, SIG_GLINK); return; }
-    if (event == 20) Say("[%6lu ms] glink: IPCRTR open ours=%u theirs=%u features=%#x\n", Ms(), a, b, c);
-    else if (event == 21) Say("[%6lu ms] glink: remote channel %u name=%s left unanswered\n", Ms(), a, Link.others[b]);
-    else if (event == 4 || event == 5) Say("[%6lu ms] qrtr: %s service=%u version=%u instance=%u node=%u port=%u\n", Ms(),
+    if (event == 20) LogPrint("[%6lu ms] glink: IPCRTR open ours=%u theirs=%u features=%#x\n", ElapsedMs(), a, b, c);
+    else if (event == 21) LogPrint("[%6lu ms] glink: remote channel %u name=%s left unanswered\n", ElapsedMs(), a, Link.others[b]);
+    else if (event == 4 || event == 5) LogPrint("[%6lu ms] qrtr: %s service=%u version=%u instance=%u node=%u port=%u\n", ElapsedMs(),
                                            event == 4 ? "NEW" : "DEL", a, b & 255, b >> 8, c, d);
-    else if (event == 2) Say("[%6lu ms] qrtr: HELLO node %u\n", Ms(), a);
-    else Say("[%6lu ms] glink: note %u %#x %#x %#x %#x\n", Ms(), event, a, b, c, d);
+    else if (event == 2) LogPrint("[%6lu ms] qrtr: HELLO node %u\n", ElapsedMs(), a);
+    else LogPrint("[%6lu ms] glink: note %u %#x %#x %#x %#x\n", ElapsedMs(), event, a, b, c, d);
 }
 VOID LinkPeek(ULONG tail, UCHAR *out, ULONG n)
 {
     for (ULONG i = 0; i < n; i++) {
         ULONG at = LinkRx + (tail + i) % LinkRxSize;
-        out[i] = (UCHAR)(S32(at & ~3u) >> ((at & 3) * 8));
+        out[i] = (UCHAR)(ReadSmem32(at & ~3u) >> ((at & 3) * 8));
     }
 }

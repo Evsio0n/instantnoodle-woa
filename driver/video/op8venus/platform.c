@@ -140,9 +140,9 @@ static void VenusUnmap(VENUS_IO *io)
     for (ULONG i = 0; i < 3; ++i)
         if (io->Page[i]) { MmUnmapIoSpace(io->Page[i], PAGE_SIZE); io->Page[i] = NULL; }
 }
-static void Snap(VENUS_IO *io, VD4_RESULT *r, ULONG which)
+static void SnapshotRegs(VENUS_IO *io, VD4_RESULT *r, ULONG which)
 {
-    for (ULONG i = 0; i < REG_COUNT; ++i) REG(r, which, i) = VR(io, RegList[i]);
+    for (ULONG i = 0; i < REG_COUNT; ++i) REG(r, which, i) = ReadVenusReg(io, RegList[i]);
 }
 
 /* Check the clock and power gates without changing them. */
@@ -201,7 +201,7 @@ static ULONG64 ReadPhys64Ok(ULONG64 pa, BOOLEAN *ok)
     return out;
 }
 
-static ULONG64 Walk(ULONG64 ttbr0, ULONG tcr, BOOLEAN va64, ULONG64 va)
+static ULONG64 WalkPageTable(ULONG64 ttbr0, ULONG tcr, BOOLEAN va64, ULONG64 va)
 {
     ULONG vaBits;
     if (va64) {
@@ -234,15 +234,15 @@ static BOOLEAN ArenaUp(VCM_STATE *v, VCM_ARENA *a, ULONG64 bytes, const ARENA_RE
 {
     VIDEO_INTERFACE_V0 *f = v->If;
     a->Bytes = bytes;
-    MarkR(r, mark + 0, FALSE);
+    SetResultProgress(r, mark + 0, FALSE);
     a->Reservation = ((VCM_RESERVE)SLOT(f, 0x68))(v->Window, (ULONG_PTR)bytes, RESERVE_ALIGN, RESERVE_ATTR);
     if (!a->Reservation) return FALSE;
     PHYSICAL_ADDRESS low, high, skip;
     low.QuadPart = 0; high.QuadPart = -1; skip.QuadPart = 0;
-    MarkR(r, mark + 1, FALSE);
+    SetResultProgress(r, mark + 1, FALSE);
     a->Mdl = MmAllocatePagesForMdlEx(low, high, skip, (SIZE_T)bytes, cache, MM_ALLOCATE_FULLY_REQUIRED);
     if (!a->Mdl || MmGetMdlByteCount(a->Mdl) != bytes) return FALSE;
-    MarkR(r, mark + 2, FALSE);
+    SetResultProgress(r, mark + 2, FALSE);
     *rec->Back = ((VCM_BACK)SLOT(f, 0x90))(a->Reservation, a->Mdl);
     if (!NT_SUCCESS(*rec->Back)) return FALSE;
     a->Backed = TRUE;
@@ -251,19 +251,19 @@ static BOOLEAN ArenaUp(VCM_STATE *v, VCM_ARENA *a, ULONG64 bytes, const ARENA_RE
     if (dev == 1 || (dev >> 32) || dev < WINDOW_START || dev + bytes > WINDOW_START + WINDOW_BYTES ||
         (dev & 0xFFF)) return FALSE;
     a->Dev = dev;
-    MarkR(r, mark + 3, FALSE);
+    SetResultProgress(r, mark + 3, FALSE);
     PPFN_NUMBER pfn = MmGetMdlPfnArray(a->Mdl);
     ULONG n = (ULONG)(bytes >> PAGE_SHIFT);
     const ULONG pages[4] = {0, 1, n / 2, n - 1};
     for (ULONG k = 0; k < 4; ++k) {
-        ULONG64 out = Walk(r->Ttbr0Active, r->TcrActive, (BOOLEAN)(r->Cba2rActive & 1),
+        ULONG64 out = WalkPageTable(r->Ttbr0Active, r->TcrActive, (BOOLEAN)(r->Cba2rActive & 1),
                            dev + (ULONG64)pages[k] * PAGE_SIZE);
         (*rec->Checked)++;
         if (out && out == ((ULONG64)pfn[pages[k]] << PAGE_SHIFT)) (*rec->Matched)++;
         else if (!out) (*rec->WalkFail)++;
     }
     if (*rec->Matched != 4 || !(r->SctlrActive & 1)) return FALSE;
-    MarkR(r, mark + 4, FALSE);
+    SetResultProgress(r, mark + 4, FALSE);
     a->Va = MmMapLockedPagesSpecifyCache(a->Mdl, KernelMode, cache, NULL, FALSE,
                                          NormalPagePriority | MdlMappingNoExecute);
     *rec->Map = a->Va ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
@@ -328,7 +328,7 @@ static BOOLEAN VcmUp(VCM_STATE *v, VD4_RESULT *r)
     if (!buffer) { r->CbStatus = STATUS_INSUFFICIENT_RESOURCES; return FALSE; }
     RtlFillMemory(buffer, 4096, 0xa5);
     RtlZeroMemory(buffer, 0x128);
-    MarkR(r, 0x300, FALSE);
+    SetResultProgress(r, 0x300, FALSE);
     r->CbStatus = ((GET_CONTEXTS)SLOT(f, 0x30))(v->Ctx, VIDEO_CLIENT, buffer);
     ULONG_PTR handle = 0;
     if (NT_SUCCESS(r->CbStatus)) {
@@ -363,17 +363,17 @@ static BOOLEAN VcmUp(VCM_STATE *v, VD4_RESULT *r)
     if (!v->Cb) return FALSE;
     v->Gr1 = MapPage(SMMU_BASE + PAGE_SIZE);
 
-    MarkR(r, 0x301, FALSE);
+    SetResultProgress(r, 0x301, FALSE);
     r->PowerOn = ((SET_POWER)SLOT(f, 0x28))(v->Ctx, TRUE);
     if (!NT_SUCCESS(r->PowerOn)) return FALSE;
     v->Powered = TRUE;
-    MarkR(r, 0x302, FALSE);
+    SetResultProgress(r, 0x302, FALSE);
     v->Window = ((VCM_CREATE)SLOT(f, 0x50))(WINDOW_START, WINDOW_BYTES, VIDEO_USAGE);
     if (!v->Window) return FALSE;
-    MarkR(r, 0x303, FALSE);
+    SetResultProgress(r, 0x303, FALSE);
     v->Avcm = ((VCM_ASSOC)SLOT(f, 0xA0))(v->Window, handle, 0);
     if (!v->Avcm) return FALSE;
-    MarkR(r, 0x304, FALSE);
+    SetResultProgress(r, 0x304, FALSE);
     r->Activate = ((VCM_ONE)SLOT(f, 0xB0))(v->Avcm);
     if (!NT_SUCCESS(r->Activate)) return FALSE;
     v->Active = TRUE;
@@ -414,7 +414,7 @@ static BOOLEAN PictureArenaUp(VCM_STATE *v, VD4_RESULT *r, ULONG64 bytes)
 static void VcmDown(VCM_STATE *v, VD4_RESULT *r)
 {
     VIDEO_INTERFACE_V0 *f = v->If;
-    MarkR(r, 0x390, FALSE);
+    SetResultProgress(r, 0x390, FALSE);
     /* VcmTeardown bits: 0x1-0x8 queue arena, 0x10-0x80 window/power, 0x100-0x800 buffer arena, 0x1000-0x8000 pictures */
     ArenaDown(v, &v->P, &r->PicUnback, &r->PicUnreserve, &r->VcmTeardown, 12);
     ArenaDown(v, &v->B, &r->BufUnback, &r->BufUnreserve, &r->VcmTeardown, 8);
@@ -495,16 +495,16 @@ static void Watch(CTX *c, ULONG64 start, ULONG status)
     }
     c->watchFlushUs = now;
     r->WatchFlushes++;
-    MarkR(r, r->Stage, TRUE);
+    SetResultProgress(r, r->Stage, TRUE);
 }
 
 /* CTRL_INIT can survive between sessions. Clear stale state under reset,
    before AUTH and after UNLOAD, so firmware waits for a valid queue table. */
 static VOID ClearCtrl(VENUS_IO *io)
 {
-    if (!VR(io, CTRL_INIT) && !VR(io, CTRL_STATUS)) return;
-    VW(io, CTRL_INIT, 0);
-    VW(io, CTRL_STATUS, 0);
+    if (!ReadVenusReg(io, CTRL_INIT) && !ReadVenusReg(io, CTRL_STATUS)) return;
+    WriteVenusReg(io, CTRL_INIT, 0);
+    WriteVenusReg(io, CTRL_STATUS, 0);
     DSB();
 }
 
@@ -520,7 +520,7 @@ static BOOLEAN BootVenus(CTX *c)
 
     if (!VenusMap(io)) { r->FailStep = 40; VenusUnmap(io); return FALSE; }
     r->Flags |= F_MMIO_MAPPED;
-    Snap(io, r, 0);
+    SnapshotRegs(io, r, 0);
     if (REG(r, 0, R_CTRL_STATUS)) r->Flags |= F_STALE_CTRL;
     c->rx = ExAllocatePool2(POOL_FLAG_NON_PAGED, VenusPacketMax, 'xdV8');
     c->tx = ExAllocatePool2(POOL_FLAG_NON_PAGED, 4096, 'tdV8');
@@ -560,27 +560,27 @@ static BOOLEAN BootVenus(CTX *c)
         r->Flags |= F_AUTHED;
         running = TRUE;
     }
-    Snap(io, r, 1);
+    SnapshotRegs(io, r, 1);
     if (REG(r, 1, R_CTRL_STATUS)) r->Flags |= F_STALE_CTRL;
 
     /* venus_run (hfi_venus.c:533-561) + venus_boot_core (:466-512), IRIS2 branch */
     k = StepBegin(c, VD4_STEP_CTRL_INIT, TRUE);
     {
         ULONG dev = (ULONG)v->Q.Dev;
-        VW(io, WRAPPER_CORE_CLOCK_CONFIG, 0);
-        VW(io, UC_REGION_ADDR, dev);
-        VW(io, UC_REGION_SIZE, (ULONG)QUEUE_BYTES);
-        VW(io, QTBL_ADDR, dev);
-        VW(io, QTBL_INFO, 1);
-        VW(io, SFR_ADDR, dev + VenusSfrOffset);
-        VW(io, WRAPPER_INTR_MASK, REG(r, 1, R_INTR_MASK) & ~(INTR_A2HWD | INTR_A2HCPU));
+        WriteVenusReg(io, WRAPPER_CORE_CLOCK_CONFIG, 0);
+        WriteVenusReg(io, UC_REGION_ADDR, dev);
+        WriteVenusReg(io, UC_REGION_SIZE, (ULONG)QUEUE_BYTES);
+        WriteVenusReg(io, QTBL_ADDR, dev);
+        WriteVenusReg(io, QTBL_INFO, 1);
+        WriteVenusReg(io, SFR_ADDR, dev + VenusSfrOffset);
+        WriteVenusReg(io, WRAPPER_INTR_MASK, REG(r, 1, R_INTR_MASK) & ~(INTR_A2HWD | INTR_A2HCPU));
         DSB();
-        VW(io, CTRL_INIT, 1);
+        WriteVenusReg(io, CTRL_INIT, 1);
         ULONG64 start = NowUs();
         ULONG status = 0;
         c->watchFlushUs = start;            /* start of the trace interval */
         for (;;) {
-            status = VR(io, CTRL_STATUS);
+            status = ReadVenusReg(io, CTRL_STATUS);
             r->CtrlPolls++;
             Watch(c, start, status);
             if (status) break;
@@ -590,15 +590,15 @@ static BOOLEAN BootVenus(CTX *c)
         r->CtrlElapsedUs = (ULONG)(NowUs() - start);
         r->CtrlStatus = status;
         r->WatchFlushes++;
-        MarkR(r, r->Stage, TRUE);           /* the poll ended (status or 1 s timeout) */
+        SetResultProgress(r, r->Stage, TRUE);           /* the poll ended (status or 1 s timeout) */
         /* Any nonzero status ends the poll (Linux venus_boot_core); error bits [7:1] fail it. */
         if (!status) r->Flags |= F_CTRL_TIMEOUT;
         else if ((status & CTRL_ERROR_MASK) == 4) r->Flags |= F_CTRL_ERR4;
         else if (!(status & CTRL_ERROR_MASK)) r->Flags |= F_CTRL_OK;
-        VW(io, CPU_CS_H2XSOFTINTEN, 1);
-        VW(io, CPU_CS_X2RPMH, 0);
-        r->HwVersion = VR(io, WRAPPER_HW_VERSION);
-        Snap(io, r, 2);
+        WriteVenusReg(io, CPU_CS_H2XSOFTINTEN, 1);
+        WriteVenusReg(io, CPU_CS_X2RPMH, 0);
+        r->HwVersion = ReadVenusReg(io, WRAPPER_HW_VERSION);
+        SnapshotRegs(io, r, 2);
         StepEnd(c, k, (r->Flags & F_CTRL_OK) ? 0 : VD4_ST_FAILED, status);
     }
 
@@ -612,7 +612,7 @@ static BOOLEAN BootVenus(CTX *c)
     }
 
     k = StepBegin(c, VD4_STEP_SNAPSHOT, FALSE);
-    Snap(io, r, 3);
+    SnapshotRegs(io, r, 3);
     if (v->Cb) {
         r->Cb10FsrAfter = RegRead(v->Cb, 0x58);             /* arm-smmu.h:200 FSR, :226 FAR, :228 FSYNR0 */
         r->Cb10FarAfter = READ_REGISTER_ULONG64((volatile ULONG64 *)(v->Cb + 0x60));
@@ -646,20 +646,20 @@ static BOOLEAN BootVenus(CTX *c)
     }
     if (!running) {
         k = StepBegin(c, VD4_STEP_RESTORE, FALSE);
-        VW(io, CPU_CS_A2HSOFTINTCLR, 1);
-        VW(io, CPU_CS_X2RPMH, REG(r, 1, R_X2RPMH));
-        VW(io, CPU_CS_H2XSOFTINTEN, REG(r, 1, R_H2X));
-        VW(io, WRAPPER_INTR_MASK, REG(r, 1, R_INTR_MASK));
-        VW(io, SFR_ADDR, REG(r, 1, R_SFR));
-        VW(io, QTBL_INFO, REG(r, 1, R_QTBL_INFO));
-        VW(io, QTBL_ADDR, REG(r, 1, R_QTBL_ADDR));
-        VW(io, UC_REGION_SIZE, REG(r, 1, R_UC_SIZE));
-        VW(io, UC_REGION_ADDR, REG(r, 1, R_UC_ADDR));
-        VW(io, WRAPPER_CORE_CLOCK_CONFIG, REG(r, 1, R_CLOCK_CONFIG));
+        WriteVenusReg(io, CPU_CS_A2HSOFTINTCLR, 1);
+        WriteVenusReg(io, CPU_CS_X2RPMH, REG(r, 1, R_X2RPMH));
+        WriteVenusReg(io, CPU_CS_H2XSOFTINTEN, REG(r, 1, R_H2X));
+        WriteVenusReg(io, WRAPPER_INTR_MASK, REG(r, 1, R_INTR_MASK));
+        WriteVenusReg(io, SFR_ADDR, REG(r, 1, R_SFR));
+        WriteVenusReg(io, QTBL_INFO, REG(r, 1, R_QTBL_INFO));
+        WriteVenusReg(io, QTBL_ADDR, REG(r, 1, R_QTBL_ADDR));
+        WriteVenusReg(io, UC_REGION_SIZE, REG(r, 1, R_UC_SIZE));
+        WriteVenusReg(io, UC_REGION_ADDR, REG(r, 1, R_UC_ADDR));
+        WriteVenusReg(io, WRAPPER_CORE_CLOCK_CONFIG, REG(r, 1, R_CLOCK_CONFIG));
         DSB();
         ClearCtrl(io);
         r->Flags |= F_REGS_RESTORED;
-        Snap(io, r, 4);
+        SnapshotRegs(io, r, 4);
         StepEnd(c, k, 0, REG(r, 4, R_CTRL_STATUS));
     } else {
         leak = TRUE;   /* the firmware may still DMA into the arenas: keep memory, mappings and VCM state */
@@ -705,7 +705,7 @@ static BOOLEAN Run(VIDEO_INTERFACE_V0 *reply, CTX *c)
         leak = BootVenus(c);
     } else if (r->GateOk) {
         VENUS_IO io = {0};
-        if (VenusMap(&io)) { r->Flags |= F_MMIO_MAPPED; Snap(&io, r, 0); }
+        if (VenusMap(&io)) { r->Flags |= F_MMIO_MAPPED; SnapshotRegs(&io, r, 0); }
         VenusUnmap(&io);
         r->FailStep = r->FailStep ? r->FailStep : 30;
     } else {

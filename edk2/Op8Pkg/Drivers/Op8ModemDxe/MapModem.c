@@ -12,7 +12,7 @@ VOID FindModemDxe(EFI_SYSTEM_TABLE *st){
   for(;j<16&&a[j]==b[j];j++){} if(j==16){ds=st->ConfigurationTable[i].VendorTable;break;}
  }
 }
-static BOOLEAN mapped(UINTN addr,UINT64 *described){
+static BOOLEAN IsMapped(UINTN addr,UINT64 *described){
  UINT64 el,pr,pw;__asm__ volatile("mrs %0, CurrentEL":"=r"(el));
  if(el==4){__asm__ volatile("at s1e1r,%1; isb; mrs %0,par_el1":"=r"(pr):"r"(addr):"memory");__asm__ volatile("at s1e1w,%1; isb; mrs %0,par_el1":"=r"(pw):"r"(addr):"memory");}
  else if(el==8){__asm__ volatile("at s1e2r,%1; isb; mrs %0,par_el1":"=r"(pr):"r"(addr):"memory");__asm__ volatile("at s1e2w,%1; isb; mrs %0,par_el1":"=r"(pw):"r"(addr):"memory");}
@@ -32,7 +32,7 @@ EFI_STATUS MapModemApertures(UINT64 out[12]){
    if(d.BaseAddress>page||d.Length<4096||page-d.BaseAddress>d.Length-4096)return EFI_UNSUPPORTED;
    if(d.GcdMemoryType!=EfiGcdMemoryTypeNonExistent && d.GcdMemoryType!=EfiGcdMemoryTypeMemoryMappedIo)return EFI_ACCESS_DENIED;
    if(d.ImageHandle||d.DeviceHandle||(d.Attributes&(EFI_MEMORY_RO|EFI_MEMORY_RP)))return EFI_ACCESS_DENIED;
-   if(d.GcdMemoryType==EfiGcdMemoryTypeMemoryMappedIo && mapped(page,&out[6]))continue;
+   if(d.GcdMemoryType==EfiGcdMemoryTypeMemoryMappedIo && IsMapped(page,&out[6]))continue;
    if(d.GcdMemoryType==EfiGcdMemoryTypeNonExistent){
     s=ds->AddMemorySpace(EfiGcdMemoryTypeMemoryMappedIo,page,4096,EFI_MEMORY_UC|EFI_MEMORY_XP);
     out[7]=s;if(EFI_ERROR(s))return s;
@@ -41,10 +41,10 @@ EFI_STATUS MapModemApertures(UINT64 out[12]){
    }
    s=ds->SetMemorySpaceAttributes(page,4096,EFI_MEMORY_UC|EFI_MEMORY_XP);out[8]=s;
    if(EFI_ERROR(s))return s;
-   if(!mapped(page,&out[9]))return EFI_NO_MAPPING;
+   if(!IsMapped(page,&out[9]))return EFI_NO_MAPPING;
   }
  }
  out[10]=1;return EFI_SUCCESS;
 }
 
-BOOLEAN ModemPageMapped(UINTN page){UINT64 v;return mapped(page,&v);}
+BOOLEAN ModemPageMapped(UINTN page){UINT64 v;return IsMapped(page,&v);}

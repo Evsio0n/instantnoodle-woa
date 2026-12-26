@@ -40,12 +40,12 @@
 #define RSC_STEP_US  10u
 #define RSC_LIMIT_US 100000u
 
-static ULONG Rd(OP8_RSC *r, ULONG off)
+static ULONG ReadRsc(OP8_RSC *r, ULONG off)
 {
     return r->Read(r->Context, off);
 }
 
-static VOID Wr(OP8_RSC *r, ULONG off, ULONG v)
+static VOID WriteRsc(OP8_RSC *r, ULONG off, ULONG v)
 {
     r->Write(r->Context, off, v);
 }
@@ -54,9 +54,9 @@ static VOID Wr(OP8_RSC *r, ULONG off, ULONG v)
 static BOOLEAN WrSync(OP8_RSC *r, ULONG off, ULONG v)
 {
     ULONG i;
-    Wr(r, off, v);
+    WriteRsc(r, off, v);
     for (i = 0; i < 100; i++) {
-        if (Rd(r, off) == v)
+        if (ReadRsc(r, off) == v)
             return TRUE;
         r->Wait(r->Context, 1);
     }
@@ -68,8 +68,8 @@ ULONG Op8RscInit(OP8_RSC *Rsc)
 {
     Rsc->Broken = FALSE;
     Rsc->LastUs = 0;
-    Rsc->Id = Rd(Rsc, RSC_ID);
-    Rsc->Config = Rd(Rsc, RSC_CONFIG);
+    Rsc->Id = ReadRsc(Rsc, RSC_ID);
+    Rsc->Config = ReadRsc(Rsc, RSC_CONFIG);
     Rsc->Tcs = Rsc->Config >> (6 * OP8_RSC_DRV) & 0x3fu;
     Rsc->Commands = Rsc->Config >> 27 & 0x1fu;
     if ((Rsc->Id >> 16 & 0xffu) != 2 || Rsc->Tcs < OP8_RSC_TCS_COUNT || Rsc->Commands < OP8_RSC_CMDS) {
@@ -82,7 +82,7 @@ ULONG Op8RscInit(OP8_RSC *Rsc)
 /* Clear the trigger first, then the mode: the order the hardware asks for. */
 static BOOLEAN RscUntrigger(OP8_RSC *r, ULONG control)
 {
-    ULONG v = Rd(r, control) & ~TCS_AMC_START;
+    ULONG v = ReadRsc(r, control) & ~TCS_AMC_START;
     return WrSync(r, control, v) && WrSync(r, control, v & ~TCS_AMC_MODE);
 }
 
@@ -101,21 +101,21 @@ ULONG Op8RscSend(OP8_RSC *Rsc, const OP8_RPMH_CMD *Cmd, ULONG Count)
         return OP8_RSC_WRONG_HW;
     if (!Rsc->AllowWrite)
         return OP8_RSC_READ_ONLY;
-    if (!(Rd(Rsc, t + TCS_STATUS) & 1) || Rd(Rsc, t + TCS_ENABLE))
+    if (!(ReadRsc(Rsc, t + TCS_STATUS) & 1) || ReadRsc(Rsc, t + TCS_ENABLE))
         return OP8_RSC_BUSY;
 
     mask = (1u << Count) - 1;
     if (!RscUntrigger(Rsc, t + TCS_CONTROL))
         goto stuck;
-    Wr(Rsc, RSC_IRQ_CLEAR, bit);
-    if (!(Rd(Rsc, RSC_IRQ_ENABLE) & bit) && !WrSync(Rsc, RSC_IRQ_ENABLE, Rd(Rsc, RSC_IRQ_ENABLE) | bit))
+    WriteRsc(Rsc, RSC_IRQ_CLEAR, bit);
+    if (!(ReadRsc(Rsc, RSC_IRQ_ENABLE) & bit) && !WrSync(Rsc, RSC_IRQ_ENABLE, ReadRsc(Rsc, RSC_IRQ_ENABLE) | bit))
         goto stuck;
-    if (Rd(Rsc, RSC_IRQ_STATUS) & bit)
+    if (ReadRsc(Rsc, RSC_IRQ_STATUS) & bit)
         goto stuck;
     for (i = 0; i < Count; i++) {
-        Wr(Rsc, t + TCS_CMD(i) + CMD_MSGID, MSGID_WRITE);
-        Wr(Rsc, t + TCS_CMD(i) + CMD_ADDR, Cmd[i].Addr);
-        Wr(Rsc, t + TCS_CMD(i) + CMD_DATA, Cmd[i].Data);
+        WriteRsc(Rsc, t + TCS_CMD(i) + CMD_MSGID, MSGID_WRITE);
+        WriteRsc(Rsc, t + TCS_CMD(i) + CMD_ADDR, Cmd[i].Addr);
+        WriteRsc(Rsc, t + TCS_CMD(i) + CMD_DATA, Cmd[i].Data);
     }
     /* Each command waits for the one before it. */
     if (!WrSync(Rsc, t + TCS_WAIT, mask) || !WrSync(Rsc, t + TCS_ENABLE, mask) ||
@@ -124,9 +124,9 @@ ULONG Op8RscSend(OP8_RSC *Rsc, const OP8_RPMH_CMD *Cmd, ULONG Count)
         WrSync(Rsc, t + TCS_ENABLE, 0);
         goto stuck;
     }
-    Wr(Rsc, t + TCS_CONTROL, TCS_AMC_MODE | TCS_AMC_START);
+    WriteRsc(Rsc, t + TCS_CONTROL, TCS_AMC_MODE | TCS_AMC_START);
 
-    for (us = 0; !(Rd(Rsc, RSC_IRQ_STATUS) & bit); us += RSC_STEP_US) {
+    for (us = 0; !(ReadRsc(Rsc, RSC_IRQ_STATUS) & bit); us += RSC_STEP_US) {
         if (us >= RSC_LIMIT_US) {
             Rsc->Broken = TRUE; /* the set may still run: leave it alone */
             return OP8_RSC_TIMEOUT;
@@ -135,13 +135,13 @@ ULONG Op8RscSend(OP8_RSC *Rsc, const OP8_RPMH_CMD *Cmd, ULONG Count)
     }
     Rsc->LastUs = us;
     for (i = 0; i < Count; i++)
-        if (!(Rd(Rsc, t + TCS_CMD(i) + CMD_STATUS) & CMD_COMPLETE)) {
+        if (!(ReadRsc(Rsc, t + TCS_CMD(i) + CMD_STATUS) & CMD_COMPLETE)) {
             Rsc->Broken = TRUE;
             return OP8_RSC_INCOMPLETE;
         }
     if (!RscUntrigger(Rsc, t + TCS_CONTROL) || !WrSync(Rsc, t + TCS_ENABLE, 0))
         Rsc->Broken = TRUE; /* this vote arrived; the next one could not be sent */
-    Wr(Rsc, RSC_IRQ_CLEAR, bit);
+    WriteRsc(Rsc, RSC_IRQ_CLEAR, bit);
     return OP8_RSC_OK;
 stuck:
     Rsc->Broken = TRUE;
@@ -152,13 +152,13 @@ VOID Op8RscSnapshot(OP8_RSC *Rsc, ULONG Tcs, ULONG *Out)
 {
     const ULONG t = RSC_TCS(Tcs);
     ULONG i;
-    Out[0] = Rd(Rsc, t + TCS_WAIT);
-    Out[1] = Rd(Rsc, t + TCS_CONTROL);
-    Out[2] = Rd(Rsc, t + TCS_STATUS);
-    Out[3] = Rd(Rsc, t + TCS_ENABLE);
+    Out[0] = ReadRsc(Rsc, t + TCS_WAIT);
+    Out[1] = ReadRsc(Rsc, t + TCS_CONTROL);
+    Out[2] = ReadRsc(Rsc, t + TCS_STATUS);
+    Out[3] = ReadRsc(Rsc, t + TCS_ENABLE);
     for (i = 0; i < OP8_RSC_CMDS; i++) {
-        Out[4 + 3 * i] = Rd(Rsc, t + TCS_CMD(i) + CMD_ADDR);
-        Out[5 + 3 * i] = Rd(Rsc, t + TCS_CMD(i) + CMD_DATA);
-        Out[6 + 3 * i] = Rd(Rsc, t + TCS_CMD(i) + CMD_STATUS);
+        Out[4 + 3 * i] = ReadRsc(Rsc, t + TCS_CMD(i) + CMD_ADDR);
+        Out[5 + 3 * i] = ReadRsc(Rsc, t + TCS_CMD(i) + CMD_DATA);
+        Out[6 + 3 * i] = ReadRsc(Rsc, t + TCS_CMD(i) + CMD_STATUS);
     }
 }

@@ -23,12 +23,12 @@
 #define SAT_DONE       1u
 #define SAT_BAD        0x11u
 
-static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static uint64_t rd64(const uint8_t *p) { return (uint64_t)rd32(p) | (uint64_t)rd32(p + 4) << 32; }
-static void wr16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-static void wr32(uint8_t *p, uint32_t v) { wr16(p, v); wr16(p + 2, v >> 16); }
-static void wr64(uint8_t *p, uint64_t v) { wr32(p, (uint32_t)v); wr32(p + 4, (uint32_t)(v >> 32)); }
+static uint16_t get_le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+static uint32_t get_le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint64_t get_le64(const uint8_t *p) { return (uint64_t)get_le32(p) | (uint64_t)get_le32(p + 4) << 32; }
+static void put_le16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void put_le32(uint8_t *p, uint32_t v) { put_le16(p, v); put_le16(p + 2, v >> 16); }
+static void put_le64(uint8_t *p, uint64_t v) { put_le32(p, (uint32_t)v); put_le32(p + 4, (uint32_t)(v >> 32)); }
 
 void mdm_sat_init(struct mdm_sat *s, const struct mdm_platform *p, struct hk_mhi *mhi)
 {
@@ -38,16 +38,16 @@ void mdm_sat_init(struct mdm_sat *s, const struct mdm_platform *p, struct hk_mhi
 }
 
 /* the header of a message of `length` bytes in all */
-static void header(struct mdm_sat *s, uint8_t *m, uint32_t id, uint32_t reply, uint32_t length)
+static void put_header(struct mdm_sat *s, uint8_t *m, uint32_t id, uint32_t reply, uint32_t length)
 {
     s->seq = (uint16_t)(s->seq + 1 == 0xffff ? 0 : s->seq + 1);
-    wr16(m, 1);
-    wr16(m + 2, 0);
-    wr16(m + 4, id);
-    wr16(m + 6, s->seq);
-    wr16(m + 8, reply);
-    wr16(m + 10, length - MDM_SAT_HEADER);
-    wr32(m + 12, SAT_DEVICE);
+    put_le16(m, 1);
+    put_le16(m + 2, 0);
+    put_le16(m + 4, id);
+    put_le16(m + 6, s->seq);
+    put_le16(m + 8, reply);
+    put_le16(m + 10, length - MDM_SAT_HEADER);
+    put_le32(m + 12, SAT_DEVICE);
     memset(m + 16, 0, 8);
 }
 
@@ -60,14 +60,14 @@ uint32_t mdm_sat_hello(struct mdm_sat *s, uint8_t *out, uint32_t size)
     memset(out, 0, n);
     /* where the modem's registers are and which event ring is the DSP's; MHI is in M0 (2); the modem runs its
        mission firmware (execution environment 2) */
-    wr64(e, s->p->bar_address);
-    wr32(e + 8, SAT_EVENT_RING << 16 | 1u);
-    wr32(e + 12, 0x6eu << 16);
-    wr32(e + 16 + 8, 2u << 24);
-    wr32(e + 16 + 12, 0x20u << 16);
-    wr32(e + 32 + 8, 2u << 24);
-    wr32(e + 32 + 12, 0x40u << 16);
-    header(s, out, SAT_EVENT, 0xffff, n);
+    put_le64(e, s->p->bar_address);
+    put_le32(e + 8, SAT_EVENT_RING << 16 | 1u);
+    put_le32(e + 12, 0x6eu << 16);
+    put_le32(e + 16 + 8, 2u << 24);
+    put_le32(e + 16 + 12, 0x20u << 16);
+    put_le32(e + 32 + 8, 2u << 24);
+    put_le32(e + 32 + 12, 0x40u << 16);
+    put_header(s, out, SAT_EVENT, 0xffff, n);
     s->hello = true;
     s->hellos++;
     mdm_say(s->p, "sat: hello to the DSP: where the modem is, event ring %u, M0, mission mode", SAT_EVENT_RING);
@@ -81,8 +81,8 @@ uint32_t mdm_sat_gone(struct mdm_sat *s, uint8_t *out, uint32_t size)
         return 0;
     s->hello = false;
     memset(out, 0, n);
-    wr32(out + MDM_SAT_HEADER + 12, 0xffu << 16);
-    header(s, out, SAT_COMMAND, 0xffff, n);
+    put_le32(out + MDM_SAT_HEADER + 12, 0xffu << 16);
+    put_header(s, out, SAT_COMMAND, 0xffff, n);
     mdm_say(s->p, "sat: the DSP told that the modem has gone");
     return n;
 }
@@ -90,22 +90,22 @@ uint32_t mdm_sat_gone(struct mdm_sat *s, uint8_t *out, uint32_t size)
 uint32_t mdm_sat_message(struct mdm_sat *s, const uint8_t *m, uint32_t n, uint8_t *out, uint32_t size)
 {
     uint32_t payload, id;
-    if (n < MDM_SAT_HEADER || n != MDM_SAT_HEADER + (payload = rd16(m + 10)) || rd16(m) != 1 || payload % 16 || n > size) {
+    if (n < MDM_SAT_HEADER || n != MDM_SAT_HEADER + (payload = get_le16(m + 10)) || get_le16(m) != 1 || payload % 16 || n > size) {
         s->bad++;
         mdm_say(s->p, "sat: a message that is none (%u bytes)", n);
         return 0;
     }
-    id = rd16(m + 4);
+    id = get_le16(m + 4);
     if (id != SAT_COMMAND) {
         if (s->said++ < 40)
-            mdm_say(s->p, "sat: from the DSP: id %#x, sequence %u, %u bytes", id, rd16(m + 6), payload);
+            mdm_say(s->p, "sat: from the DSP: id %#x, sequence %u, %u bytes", id, get_le16(m + 6), payload);
         return 0;
     }
     memcpy(out, m, n);
     for (uint32_t i = 0; i < payload / 16; i++) {
         uint8_t *e = out + MDM_SAT_HEADER + 16 * i;
-        uint64_t pointer = rd64(e), answer = 0;
-        uint32_t bytes = rd32(e + 8), word = rd32(e + 12), type = word >> 16 & 0xff, number = word >> 24;
+        uint64_t pointer = get_le64(e), answer = 0;
+        uint32_t bytes = get_le32(e + 8), word = get_le32(e + 12), type = word >> 16 & 0xff, number = word >> 24;
         uint32_t code = SAT_BAD;
         bool event = (word & 1) != 0;
         switch (type) {
@@ -142,11 +142,11 @@ uint32_t mdm_sat_message(struct mdm_sat *s, const uint8_t *m, uint32_t n, uint8_
         if (s->said++ < 40)
             mdm_say(s->p, "sat: the DSP asks %#x: %u bytes at %#x......, id %u%s: %s", type, bytes, (uint32_t)(pointer >> 24),
                     number, event ? " (event)" : "", code == SAT_DONE ? "done" : "REFUSED");
-        wr64(e, answer);
-        wr32(e + 8, code << 24);
-        wr32(e + 12, 0x21u << 16);
+        put_le64(e, answer);
+        put_le32(e + 8, code << 24);
+        put_le32(e + 12, 0x21u << 16);
     }
-    header(s, out, SAT_EVENT, rd16(m + 6), n);
+    put_header(s, out, SAT_EVENT, get_le16(m + 6), n);
     s->answers++;
     return n;
 }

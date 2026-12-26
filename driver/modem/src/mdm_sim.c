@@ -74,7 +74,7 @@ int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n)
 
 uint32_t mdm_sim_slot(uint32_t index) { return index == 0xffff ? 0 : (index >> 8) + 1; }
 
-static bool usable(const struct mdm_sim_app *a) { return a->type == 2 && a->aid_len >= 5 && (a->state == 1 || a->state == 7); }
+static bool app_is_usable(const struct mdm_sim_app *a) { return a->type == 2 && a->aid_len >= 5 && (a->state == 1 || a->state == 7); }
 
 uint32_t mdm_sim_next(const struct mdm_sim *s, bool one, uint32_t *slot, uint8_t *out, uint32_t size, uint32_t *n)
 {
@@ -87,14 +87,14 @@ uint32_t mdm_sim_next(const struct mdm_sim *s, bool one, uint32_t *slot, uint8_t
         *slot = s->known ? s->slot : 0;
         if (second)
             what = MDM_SIM_GIVE_SECOND;
-        else if (*slot && usable(&s->of[*slot - 1]))
+        else if (*slot && app_is_usable(&s->of[*slot - 1]))
             what = !first ? MDM_SIM_TAKE_FIRST : first != *slot ? MDM_SIM_GIVE_FIRST : MDM_SIM_NOTHING;
     } else if (!first) {
         for (uint32_t i = 1; i <= 2 && !*slot; i++)
-            if (i != second && usable(&s->of[i - 1]))
+            if (i != second && app_is_usable(&s->of[i - 1]))
                 *slot = i;
         what = *slot ? MDM_SIM_TAKE_FIRST : MDM_SIM_NOTHING;
-    } else if (!second && first <= 2 && usable(&s->of[2 - first])) {
+    } else if (!second && first <= 2 && app_is_usable(&s->of[2 - first])) {
         *slot = 3 - first;
         what = MDM_SIM_TAKE_SECOND;
     }

@@ -13,16 +13,16 @@
 
 enum { RRQ = 1, WRQ, DATA, ACK, ERROR, OACK };
 
-static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int to_lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
-static bool same(const char *a, const char *b)
+static bool same_name(const char *a, const char *b)
 {
-    while (*a && lower(*a) == lower(*b))
+    while (*a && to_lower(*a) == to_lower(*b))
         a++, b++;
     return *a == 0 && *b == 0;
 }
 
-static bool prefix(const char *s, const char *start, const char **rest)
+static bool skip_prefix(const char *s, const char *start, const char **rest)
 {
     size_t n = strlen(start);
     for (size_t i = 0; i < n; i++)
@@ -32,7 +32,7 @@ static bool prefix(const char *s, const char *start, const char **rest)
     return true;
 }
 
-static uint32_t number(const char *s)
+static uint32_t parse_number(const char *s)
 {
     uint32_t v = 0;
     while (*s >= '0' && *s <= '9' && v < 400000000u)
@@ -41,7 +41,7 @@ static uint32_t number(const char *s)
 }
 
 /* the zero-ended string at `at` copied into out; the bytes it took with its zero, 0 if it has no zero before `end` */
-static uint32_t field(const char *at, const char *end, char *out, uint32_t size)
+static uint32_t copy_field(const char *at, const char *end, char *out, uint32_t size)
 {
     uint32_t n = 0;
     while (at + n < end && at[n])
@@ -57,7 +57,7 @@ static uint32_t field(const char *at, const char *end, char *out, uint32_t size)
 }
 
 /* "name\0value\0" into an OACK */
-static uint32_t option(uint8_t *o, uint32_t at, uint32_t size, const char *name, uint32_t value)
+static uint32_t add_option(uint8_t *o, uint32_t at, uint32_t size, const char *name, uint32_t value)
 {
     char digits[12];
     uint32_t n = 0, d = 0, l = (uint32_t)strlen(name);
@@ -92,7 +92,7 @@ void mdm_tftp_free(struct mdm_tftp *t)
     }
 }
 
-static void reply(struct mdm_tftp *t, uint32_t node, uint32_t port, const uint8_t *d, uint32_t n)
+static void send_reply(struct mdm_tftp *t, uint32_t node, uint32_t port, const uint8_t *d, uint32_t n)
 {
     int e = mdm_qrtr_send_data(t->q, MDM_TFTP_PORT, node, port, d, n);
     if (e) {
@@ -104,7 +104,7 @@ static void reply(struct mdm_tftp *t, uint32_t node, uint32_t port, const uint8_
     }
 }
 
-static void error(struct mdm_tftp *t, uint32_t node, uint32_t port, uint16_t code, const char *text)
+static void send_error(struct mdm_tftp *t, uint32_t node, uint32_t port, uint16_t code, const char *text)
 {
     uint8_t m[64];
     size_t n = strlen(text);
@@ -113,13 +113,13 @@ static void error(struct mdm_tftp *t, uint32_t node, uint32_t port, uint16_t cod
     m[2] = (uint8_t)(code >> 8);
     m[3] = (uint8_t)code;
     memcpy(m + 4, text, n + 1);
-    reply(t, node, port, m, (uint32_t)(4 + n + 1));
+    send_reply(t, node, port, m, (uint32_t)(4 + n + 1));
 }
 
-static void end(struct mdm_tftp *t, unsigned i) { t->s[i].used = false; }
+static void close_session(struct mdm_tftp *t, unsigned i) { t->s[i].used = false; }
 
 /* block s->block of a read */
-static void data(struct mdm_tftp *t, unsigned i)
+static void send_block(struct mdm_tftp *t, unsigned i)
 {
     static uint8_t m[4 + MDM_TFTP_BLOCK];
     struct mdm_tftp_session *s = &t->s[i];
@@ -133,8 +133,8 @@ static void data(struct mdm_tftp *t, unsigned i)
             memcpy(m + 4, t->store[s->store].data + s->base + offset, n);
         } else if (mdm_fat_read(t->fat, &s->file, s->base + offset, m + 4, n)) {
             t->read_errors++;
-            error(t, s->node, s->port, 0, "read failed");
-            end(t, i);
+            send_error(t, s->node, s->port, 0, "read failed");
+            close_session(t, i);
             return;
         }
     }
@@ -143,18 +143,18 @@ static void data(struct mdm_tftp *t, unsigned i)
     m[2] = (uint8_t)(s->block >> 8);
     m[3] = (uint8_t)s->block;
     t->bytes_out += n;
-    reply(t, s->node, s->port, m, 4 + n);
+    send_reply(t, s->node, s->port, m, 4 + n);
 }
 
 static int store_find(struct mdm_tftp *t, const char *name)
 {
     for (int i = 0; i < MDM_TFTP_FILES; i++)
-        if (t->store[i].used && same(t->store[i].name, name))
+        if (t->store[i].used && same_name(t->store[i].name, name))
             return i;
     return -1;
 }
 
-static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t opcode, const uint8_t *d, uint32_t length)
+static void handle_request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t opcode, const uint8_t *d, uint32_t length)
 {
     const char *at = (const char *)d + 2, *stop = (const char *)d + length, *rest;
     char name[sizeof(t->s[0].name)], options[160];
@@ -166,32 +166,32 @@ static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t o
     int f = -1;
     unsigned i;
 
-    if (!(n = field(at, stop, name, sizeof(name))) || !name[0]) {
-        error(t, node, port, 4, "Illegal TFTP operation");
+    if (!(n = copy_field(at, stop, name, sizeof(name))) || !name[0]) {
+        send_error(t, node, port, 4, "Illegal TFTP operation");
         return;
     }
     at += n;
-    at += field(at, stop, NULL, 0); /* the mode ("octet") */
+    at += copy_field(at, stop, NULL, 0); /* the mode ("octet") */
     options[0] = 0;
     while (at < stop) {
         char key[16], value[16];
-        uint32_t k = field(at, stop, key, sizeof(key)), v = k ? field(at + k, stop, value, sizeof(value)) : 0;
+        uint32_t k = copy_field(at, stop, key, sizeof(key)), v = k ? copy_field(at + k, stop, value, sizeof(value)) : 0;
         size_t used = strlen(options);
         if (!k || !v)
             break;
-        if (same(key, "blksize")) {
-            blksize = number(value);
+        if (same_name(key, "blksize")) {
+            blksize = parse_number(value);
             blksize = blksize < 8 ? 8 : blksize > MDM_TFTP_BLOCK ? MDM_TFTP_BLOCK : blksize;
             oack = true;
-        } else if (same(key, "tsize")) {
+        } else if (same_name(key, "tsize")) {
             tsize = oack = true;
-        } else if (same(key, "wsize")) {
+        } else if (same_name(key, "wsize")) {
             wsize = oack = true;
-        } else if (same(key, "seek")) {
-            seek = number(value);
-        } else if (same(key, "rsize")) {
-            rsize = number(value);
-        } else if (same(key, "timeout") || same(key, "timeoutms")) {
+        } else if (same_name(key, "seek")) {
+            seek = parse_number(value);
+        } else if (same_name(key, "rsize")) {
+            rsize = parse_number(value);
+        } else if (same_name(key, "timeout") || same_name(key, "timeoutms")) {
             oack = true;
         }
         if (used + strlen(key) + strlen(value) + 3 < sizeof(options)) {
@@ -214,18 +214,18 @@ static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t o
     if (opcode == RRQ) {
         bool found = false;
         t->reads++;
-        if (prefix(name, "/readwrite/", &rest)) {
+        if (skip_prefix(name, "/readwrite/", &rest)) {
             f = store_find(t, rest);
             found = f >= 0;
             size = found ? t->store[f].size : 0;
-        } else if ((prefix(name, "/readonly/firmware/", &rest) || prefix(name, "/readonly/", &rest)) &&
+        } else if ((skip_prefix(name, "/readonly/firmware/", &rest) || skip_prefix(name, "/readonly/", &rest)) &&
                    mdm_fat_open(t->fat, rest, &file) == 0) {
             found = true;
             size = file.size;
         }
         if (!found) {
             t->missing++;
-            error(t, node, port, 1, "File not found");
+            send_error(t, node, port, 1, "File not found");
             return;
         }
         seek = seek > size ? size : seek;
@@ -233,9 +233,9 @@ static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t o
         size = size > rsize ? rsize : size;
     } else {
         t->writes++;
-        if (!prefix(name, "/readwrite/", &rest) || !rest[0] || strlen(rest) >= sizeof(t->store[0].name)) {
+        if (!skip_prefix(name, "/readwrite/", &rest) || !rest[0] || strlen(rest) >= sizeof(t->store[0].name)) {
             t->refused++;
-            error(t, node, port, 2, "Access violation");
+            send_error(t, node, port, 2, "Access violation");
             return;
         }
         f = store_find(t, rest);
@@ -244,7 +244,7 @@ static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t o
                 f = k;
         if (f < 0 || (!t->store[f].data && !(t->store[f].data = t->p->alloc(t->p->ctx, MDM_TFTP_FILE_MAX)))) {
             t->refused++;
-            error(t, node, port, 3, "Disk full or allocation exceeded");
+            send_error(t, node, port, 3, "Disk full or allocation exceeded");
             return;
         }
     }
@@ -273,7 +273,7 @@ static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t o
         /* a read of the file it replaces ends here */
         for (unsigned k = 0; k < MDM_TFTP_SESSIONS; k++)
             if (k != i && t->s[k].used && t->s[k].store == f)
-                end(t, k);
+                close_session(t, k);
         t->store[f].used = true;
         t->store[f].size = 0;
         memcpy(t->store[f].name, rest, strlen(rest) + 1);
@@ -283,18 +283,18 @@ static void request(struct mdm_tftp *t, uint32_t node, uint32_t port, uint32_t o
     if (oack) {
         o[0] = 0;
         o[1] = OACK;
-        o_n = option(o, 2, sizeof(o), "blksize", blksize);
+        o_n = add_option(o, 2, sizeof(o), "blksize", blksize);
         if (wsize)
-            o_n = option(o, o_n, sizeof(o), "wsize", 1);
+            o_n = add_option(o, o_n, sizeof(o), "wsize", 1);
         if (tsize && opcode == RRQ)
-            o_n = option(o, o_n, sizeof(o), "tsize", s->size);
-        reply(t, node, port, o, o_n); /* a read waits for ACK 0, a write for DATA 1 */
+            o_n = add_option(o, o_n, sizeof(o), "tsize", s->size);
+        send_reply(t, node, port, o, o_n); /* a read waits for ACK 0, a write for DATA 1 */
     } else if (opcode == RRQ) {
         s->block = 1;
-        data(t, i);
+        send_block(t, i);
     } else {
         uint8_t a[4] = {0, ACK, 0, 0};
-        reply(t, node, port, a, 4);
+        send_reply(t, node, port, a, 4);
     }
 }
 
@@ -305,7 +305,7 @@ void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uin
 
     t->packets++;
     if (opcode == RRQ || opcode == WRQ) {
-        request(t, node, port, opcode, d, length);
+        handle_request(t, node, port, opcode, d, length);
         return;
     }
     for (i = 0; i < MDM_TFTP_SESSIONS; i++)
@@ -313,7 +313,7 @@ void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uin
             break;
     if (i == MDM_TFTP_SESSIONS) {
         if (opcode == DATA || opcode == ACK)
-            error(t, node, port, 5, "Unknown transfer ID");
+            send_error(t, node, port, 5, "Unknown transfer ID");
         return;
     }
     struct mdm_tftp_session *s = &t->s[i];
@@ -322,14 +322,14 @@ void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uin
         if (block == (s->block & 0xffff)) {
             if (s->block != 0 && (uint64_t)s->block * s->blksize > s->size) {
                 t->done++; /* the last (short) block is acknowledged */
-                end(t, i);
+                close_session(t, i);
                 return;
             }
             s->block++;
-            data(t, i);
+            send_block(t, i);
         } else if (s->block != 0 && block == ((s->block - 1) & 0xffff)) {
             t->resent++; /* the client has not had this block: again */
-            data(t, i);
+            send_block(t, i);
         }
     } else if (opcode == DATA && s->writing && length >= 4) {
         struct mdm_tftp_file *f = &t->store[s->store];
@@ -339,25 +339,25 @@ void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uin
             if (n > s->blksize || f->size + n > MDM_TFTP_FILE_MAX) {
                 t->refused++;
                 f->used = false; /* not kept half written */
-                error(t, node, port, 3, "Disk full or allocation exceeded");
-                end(t, i);
+                send_error(t, node, port, 3, "Disk full or allocation exceeded");
+                close_session(t, i);
                 return;
             }
             memcpy(f->data + f->size, d + 4, n);
             f->size += n;
             t->bytes_in += n;
             s->block++;
-            reply(t, node, port, a, 4);
+            send_reply(t, node, port, a, 4);
             if (n < s->blksize) {
                 t->done++;
                 if (t->logged < 60) {
                     t->logged++;
                     mdm_say(t->p, "tftp: \"%s\": %u bytes, kept in memory", s->name, f->size);
                 }
-                end(t, i);
+                close_session(t, i);
             }
         } else if (block == (s->block & 0xffff)) {
-            reply(t, node, port, a, 4); /* its acknowledgement was lost: again */
+            send_reply(t, node, port, a, 4); /* its acknowledgement was lost: again */
         }
     } else if (opcode == ERROR) {
         uint32_t code = block;
@@ -367,6 +367,6 @@ void mdm_tftp_packet(struct mdm_tftp *t, uint32_t node, uint32_t port, const uin
             t->logged++;
             mdm_say(t->p, "tftp: \"%s\": the client ended it (error %u)", s->name, code);
         }
-        end(t, i);
+        close_session(t, i);
     }
 }

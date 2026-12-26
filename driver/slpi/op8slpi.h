@@ -11,12 +11,12 @@ extern PDRIVER_OBJECT DrvObj;
 extern PUNICODE_STRING ServiceKey;
 extern OP8_WD Wd;
 
-VOID Put(PCWSTR name, ULONG v);
-VOID Say(PCSTR fmt, ...);
+VOID SaveValue(PCWSTR name, ULONG v);
+VOID LogPrint(PCSTR fmt, ...);
 VOID LogFlush(VOID);
 VOID LogSync(VOID);
-VOID StageIs(ULONG s);
-VOID Fail(ULONG e);
+VOID SetStage(ULONG s);
+VOID SetFailed(ULONG e);
 
 /* A single value identifies one driver run and one SEE client generation.
  * All receipt updates after DriverEntry run on the SLPI worker. *Utc fields are UTC FILETIME;

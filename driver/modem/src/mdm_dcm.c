@@ -25,8 +25,8 @@
  */
 #include "mdm.h"
 
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static uint32_t get_le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void put_le32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
 void mdm_dcm_init(struct mdm_dcm *d, const struct mdm_platform *p, struct mdm_qrtr *q, uint32_t instance)
 {
@@ -38,7 +38,7 @@ void mdm_dcm_init(struct mdm_dcm *d, const struct mdm_platform *p, struct mdm_qr
 }
 
 /* the value of one TLV of a message's body, or NULL */
-static const uint8_t *find(const uint8_t *b, uint32_t n, uint8_t type, uint32_t *length)
+static const uint8_t *find_tlv(const uint8_t *b, uint32_t n, uint8_t type, uint32_t *length)
 {
     for (uint32_t at = 0; at + 3 <= n;) {
         uint32_t l = (uint32_t)(b[at + 1] | b[at + 2] << 8);
@@ -81,7 +81,7 @@ void mdm_dcm_packet(struct mdm_dcm *d, uint32_t node, uint32_t port, const uint8
     r[n++] = 0x02;           /* the result: success */
     r[n++] = 4;
     r[n++] = 0;
-    wr32(r + n, 0);
+    put_le32(r + n, 0);
     n += 4;
     if (message == 0x002e) {
         static const uint8_t more[7] = {0x10, 0x04, 0x00, 0x5f, 0, 0, 0};
@@ -94,23 +94,23 @@ void mdm_dcm_packet(struct mdm_dcm *d, uint32_t node, uint32_t port, const uint8
         d->sequence = 100;
         d->word12 = 1;
         d->family = d->profile = 0;
-        if ((v = find(m + 7, tl, 0x10, &l)) && l == 4)
-            d->sequence = rd32(v);
-        if ((v = find(m + 7, tl, 0x12, &l)) && l == 4)
-            d->word12 = rd32(v);
+        if ((v = find_tlv(m + 7, tl, 0x10, &l)) && l == 4)
+            d->sequence = get_le32(v);
+        if ((v = find_tlv(m + 7, tl, 0x12, &l)) && l == 4)
+            d->word12 = get_le32(v);
         for (uint32_t i = 0; i < 2; i++) /* (the card's marks, as numbers: which card asks) */
-            if ((v = find(m + 7, tl, i ? 0x13 : 0x11, &l)) && l >= 1)
+            if ((v = find_tlv(m + 7, tl, i ? 0x13 : 0x11, &l)) && l >= 1)
                 mark[i] = v[0];
-        if ((v = find(m + 7, tl, 0x01, &l)) && l >= 17 && l >= 1u + v[0] + 16) {
+        if ((v = find_tlv(m + 7, tl, 0x01, &l)) && l >= 17 && l >= 1u + v[0] + 16) {
             const uint8_t *w = v + 1 + v[0];
             name = v[0];
-            type = rd32(w);
-            technology = rd32(w + 4);
-            d->family = rd32(w + 8);
-            d->profile = rd32(w + 12);
+            type = get_le32(w);
+            technology = get_le32(w + 4);
+            d->family = get_le32(w + 8);
+            d->profile = get_le32(w + 12);
         }
-        wr32(more + 7, d->sequence);
-        wr32(more + 14, d->word12);
+        put_le32(more + 7, d->sequence);
+        put_le32(more + 14, d->word12);
         memcpy(r + n, more, sizeof(more));
         n += sizeof(more);
         d->activations++;
@@ -151,9 +151,9 @@ void mdm_dcm_request(struct mdm_dcm *first, struct mdm_dcm *second, uint32_t to,
         if (7 + tl > size)
             tl = size - 7;
         if (message == 0x0020)
-            d = (v = find(m + 7, tl, 0x11, &l)) && l >= 1 && v[0] == 1 ? second : first;
+            d = (v = find_tlv(m + 7, tl, 0x11, &l)) && l >= 1 && v[0] == 1 ? second : first;
         else if (message == 0x0021 || message == 0x0022)
-            d = (v = find(m + 7, tl, 0x01, &l)) && l >= 1 && v[0] == second->pdp ? second : first;
+            d = (v = find_tlv(m + 7, tl, 0x01, &l)) && l >= 1 && v[0] == second->pdp ? second : first;
     }
     d->from = to; /* (answered from the port it was asked at, and the indications go from there too) */
     mdm_dcm_packet(d, node, port, m, size);
@@ -198,7 +198,7 @@ void mdm_dcm_ipv6(struct mdm_dcm *d, const uint8_t a[16])
 }
 
 /* how: 0 the network's start or, with no address, its failure; 1 its address again; 2 its end */
-static int indicate(struct mdm_dcm *d, unsigned how)
+static int send_indication(struct mdm_dcm *d, unsigned how)
 {
     bool activate = how != 1;
     uint8_t ind[7 + 4 + 7 + 7 + 8 + sizeof(d->text) + 7];
@@ -227,14 +227,14 @@ static int indicate(struct mdm_dcm *d, unsigned how)
         ind[n++] = 0x10;
         ind[n++] = 4;
         ind[n++] = 0;
-        wr32(ind + n, d->sequence);
+        put_le32(ind + n, d->sequence);
         n += 4;
     }
     if (al) {
         ind[n++] = activate ? 0x11 : 0x10;
         ind[n++] = (uint8_t)(5 + al);
         ind[n++] = 0;
-        wr32(ind + n, d->family == 1);
+        put_le32(ind + n, d->family == 1);
         n += 4;
         ind[n++] = (uint8_t)al;
         memcpy(ind + n, d->text, al);
@@ -244,7 +244,7 @@ static int indicate(struct mdm_dcm *d, unsigned how)
         ind[n++] = 0x12;
         ind[n++] = 4;
         ind[n++] = 0;
-        wr32(ind + n, d->word12);
+        put_le32(ind + n, d->word12);
         n += 4;
     }
     ind[5] = (uint8_t)(n - 7);
@@ -255,10 +255,10 @@ static int indicate(struct mdm_dcm *d, unsigned how)
     return e;
 }
 
-int mdm_dcm_indicate(struct mdm_dcm *d, bool activate) { return indicate(d, activate ? 0 : 1); }
+int mdm_dcm_indicate(struct mdm_dcm *d, bool activate) { return send_indication(d, activate ? 0 : 1); }
 
 int mdm_dcm_closed(struct mdm_dcm *d)
 {
     memset(d->text, 0, sizeof(d->text));
-    return indicate(d, 2);
+    return send_indication(d, 2);
 }

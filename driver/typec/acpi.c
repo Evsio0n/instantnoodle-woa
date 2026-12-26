@@ -23,7 +23,7 @@ static PDEVICE_OBJECT FindGpuPdo(VOID)
 {
     if (GpuPdo) return GpuPdo;
     UNICODE_STRING n; PDRIVER_OBJECT acpi = NULL; RtlInitUnicodeString(&n, L"\\Driver\\ACPI");
-    if (!NT_SUCCESS(ObReferenceObjectByName(&n, OBJ_CASE_INSENSITIVE, NULL, 0, *IoDriverObjectType, KernelMode, NULL, (PVOID *)&acpi))) { Say("acpi: no \\Driver\\ACPI\n"); return NULL; }
+    if (!NT_SUCCESS(ObReferenceObjectByName(&n, OBJ_CASE_INSENSITIVE, NULL, 0, *IoDriverObjectType, KernelMode, NULL, (PVOID *)&acpi))) { LogPrint("acpi: no \\Driver\\ACPI\n"); return NULL; }
     ULONG count = 0; IoEnumerateDeviceObjectList(acpi, NULL, 0, &count);
     PDEVICE_OBJECT *list = count ? ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(PDEVICE_OBJECT) * (count + 8), 'dp8o') : NULL;
     if (list && NT_SUCCESS(IoEnumerateDeviceObjectList(acpi, list, sizeof(PDEVICE_OBJECT) * (count + 8), &count))) {
@@ -40,7 +40,7 @@ static PDEVICE_OBJECT FindGpuPdo(VOID)
     }
     if (list) ExFreePoolWithTag(list, 'dp8o');
     ObDereferenceObject(acpi);
-    Say("[%5lu] acpi: %lu ACPI device objects, GPU0 PDO %p\n", Now() - T0, count, GpuPdo);
+    LogPrint("[%5lu] acpi: %lu ACPI device objects, GPU0 PDO %p\n", NowMs() - T0, count, GpuPdo);
     return GpuPdo;
 }
 /* GPU0.OPDN(event, cc, pin); returns the NTSTATUS of the evaluation */
@@ -57,7 +57,7 @@ NTSTATUS GpuNotify(ULONG event, ULONG cc, ULONG pin)
     if (!irp) return STATUS_INSUFFICIENT_RESOURCES;
     NTSTATUS s = IoCallDriver(pdo, irp);
     if (s == STATUS_PENDING) { KeWaitForSingleObject(&ev, Executive, KernelMode, FALSE, NULL); s = io.Status; }
-    Say("[%5lu] acpi: GPU0.OPDN(%#lx, %lu, %lu) -> %08lx (returned %lu objects, first %lx)\n", Now() - T0, event, cc, pin, (ULONG)s,
+    LogPrint("[%5lu] acpi: GPU0.OPDN(%#lx, %lu, %lu) -> %08lx (returned %lu objects, first %lx)\n", NowMs() - T0, event, cc, pin, (ULONG)s,
         out.Signature == OP_ACPI_EVAL_OUTPUT ? out.Count : 0, out.Argument[0].Argument);
     return s;
 }

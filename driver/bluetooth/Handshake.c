@@ -3,7 +3,7 @@
    write Op8HciStartup and Op8BtPollV1 after releasing it. */
 #include "Handshake.h"
 
-void snapshotTransport(WDFDEVICE device) {
+void SnapshotTransport(WDFDEVICE device) {
     RADIO *r = GetRadio(device);
     ULONG values[20] = {2};
     WdfWaitLockAcquire(r->lock, NULL);

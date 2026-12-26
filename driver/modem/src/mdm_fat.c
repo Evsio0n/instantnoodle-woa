@@ -13,8 +13,8 @@ static int dev_read(struct mdm_fat *f, uint64_t offset, void *dst, uint32_t leng
     return f->p->part_read(f->p->ctx, f->part, offset, dst, length);
 }
 
-static uint16_t le16(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static uint32_t le32(const uint8_t *b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
+static uint16_t get_le16(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
+static uint32_t get_le32(const uint8_t *b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
 
 void mdm_fat_unmount(struct mdm_fat *f)
 {
@@ -40,13 +40,13 @@ int mdm_fat_mount(struct mdm_fat *f, const struct mdm_platform *p, unsigned part
     e = dev_read(f, 0, b, sizeof(b));
     if (e)
         return e;
-    bps = le16(b + 11);
+    bps = get_le16(b + 11);
     spc = b[13];
-    reserved = le16(b + 14);
+    reserved = get_le16(b + 14);
     nfats = b[16];
-    root_entries = le16(b + 17);
-    fatsz = le16(b + 22);
-    sectors = le16(b + 19) ? le16(b + 19) : le32(b + 32);
+    root_entries = get_le16(b + 17);
+    fatsz = get_le16(b + 22);
+    sectors = get_le16(b + 19) ? get_le16(b + 19) : get_le32(b + 32);
     /* (UFS: 4096-byte sectors on this phone) */
     if (bps < 512 || bps > 4096 || (bps & (bps - 1)) || spc == 0 || (spc & (spc - 1)) || reserved == 0 || nfats == 0 || root_entries == 0 || fatsz == 0 ||
         b[510] != 0x55 || b[511] != 0xaa || memcmp(b + 54, "FAT16", 5) != 0) {
@@ -90,23 +90,23 @@ int mdm_fat_mount(struct mdm_fat *f, const struct mdm_platform *p, unsigned part
 static bool cluster_ok(const struct mdm_fat *f, uint32_t c) { return c >= 2 && c < f->clusters + 2; }
 
 /* The next cluster of a chain; 0 at its end or when the table is broken. */
-static uint32_t next(const struct mdm_fat *f, uint32_t c)
+static uint32_t next_cluster(const struct mdm_fat *f, uint32_t c)
 {
     uint32_t n = f->table[c];
     return cluster_ok(f, n) ? n : 0;
 }
 
-static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static char to_lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 
-static bool same(const char *a, const char *b)
+static bool same_name(const char *a, const char *b)
 {
-    while (*a && lower(*a) == lower(*b))
+    while (*a && to_lower(*a) == to_lower(*b))
         a++, b++;
-    return lower(*a) == lower(*b);
+    return to_lower(*a) == to_lower(*b);
 }
 
 /* Entry `want` of a directory (cluster 0: the root); long names assembled (their ASCII part), case ignored. */
-static int lookup(struct mdm_fat *f, uint32_t dir, const char *want, uint32_t *first, uint32_t *size, bool *is_dir)
+static int find_entry(struct mdm_fat *f, uint32_t dir, const char *want, uint32_t *first, uint32_t *size, bool *is_dir)
 {
     static const uint8_t slots[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
     char longname[260];
@@ -161,9 +161,9 @@ static int lookup(struct mdm_fat *f, uint32_t dir, const char *want, uint32_t *f
                         shortname[n++] = (char)d[k];
                 }
                 shortname[n] = 0;
-                if ((have_long && same(longname, want)) || same(shortname, want)) {
-                    *first = le16(d + 26);
-                    *size = le32(d + 28);
+                if ((have_long && same_name(longname, want)) || same_name(shortname, want)) {
+                    *first = get_le16(d + 26);
+                    *size = get_le32(d + 28);
                     *is_dir = (d[11] & 0x10) != 0;
                     return 0;
                 }
@@ -172,7 +172,7 @@ static int lookup(struct mdm_fat *f, uint32_t dir, const char *want, uint32_t *f
         }
         if (dir == 0)
             return ENOENT_MDM;
-        c = next(f, c);
+        c = next_cluster(f, c);
         if (c == 0 || ++hops > f->clusters)
             return ENOENT_MDM;
     }
@@ -193,7 +193,7 @@ int mdm_fat_open(struct mdm_fat *f, const char *path, struct mdm_file *out)
             return EINVAL;
         memcpy(part, path, n);
         part[n] = 0;
-        e = lookup(f, dir, part, &first, &size, &is_dir);
+        e = find_entry(f, dir, part, &first, &size, &is_dir);
         if (e) {
             mdm_say(f->p, "fat: no \"%s\"", part);
             return e;
@@ -232,7 +232,7 @@ int mdm_fat_read(struct mdm_fat *f, struct mdm_file *file, uint64_t offset, void
         c = file->first;
     }
     for (uint32_t k = 0; k < index; k++) {
-        c = next(f, c);
+        c = next_cluster(f, c);
         if (c == 0)
             return EIO;
     }
@@ -242,7 +242,7 @@ int mdm_fat_read(struct mdm_fat *f, struct mdm_file *file, uint64_t offset, void
     while (length) {
         uint32_t run = 1, take;
         int e;
-        while ((uint64_t)run * f->cluster_bytes < offset + length && next(f, c + run - 1) == c + run)
+        while ((uint64_t)run * f->cluster_bytes < offset + length && next_cluster(f, c + run - 1) == c + run)
             run++;
         take = (uint64_t)run * f->cluster_bytes - offset < length ? (uint32_t)((uint64_t)run * f->cluster_bytes - offset)
                                                                     : length;
@@ -253,7 +253,7 @@ int mdm_fat_read(struct mdm_fat *f, struct mdm_file *file, uint64_t offset, void
         length -= take;
         offset = 0;
         if (length) {
-            c = next(f, c + run - 1);
+            c = next_cluster(f, c + run - 1);
             if (c == 0)
                 return EIO;
             file->at_cluster = c;

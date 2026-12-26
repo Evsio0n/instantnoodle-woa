@@ -74,19 +74,19 @@ static const ULONG Cbcr[5] = { 0x18004, 0x18008, 0x23138, 0x23140, 0x1839c };
 static volatile UCHAR *Gcc, *Tlmm, *Se;   /* GCC 0x100000..+0x60000 (vote register at +0x52008); TLMM SOUTH pins 0..72; SE11 */
 static ULONG TxWm;
 
-static ULONG Rd(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
-static VOID Wr(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
+static ULONG ReadReg(volatile UCHAR *base, ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)(base + off)); }
+static VOID WriteReg(volatile UCHAR *base, ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)(base + off), v); KeMemoryBarrier(); }
 static volatile UCHAR *GccAt(ULONG off) { return Gcc + off; }
 static ULONG GccRd(ULONG off) { return READ_REGISTER_ULONG((volatile ULONG *)GccAt(off)); }
 static VOID GccWr(ULONG off, ULONG v) { WRITE_REGISTER_ULONG((volatile ULONG *)GccAt(off), v); KeMemoryBarrier(); }
 static ULONG PinCfgOff(ULONG pin) { return 0x1000u * pin; }
-static ULONG SeRd(ULONG off) { return Rd(Se, off); }
-static VOID SeWr(ULONG off, ULONG v) { Wr(Se, off, v); }
-static VOID Us(ULONG us) { KeStallExecutionProcessor(us); }
-static VOID Ms(ULONG ms) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)ms * 10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
+static ULONG ReadSeReg(ULONG off) { return ReadReg(Se, off); }
+static VOID WriteSeReg(ULONG off, ULONG v) { WriteReg(Se, off, v); }
+static VOID DelayUs(ULONG us) { KeStallExecutionProcessor(us); }
+static VOID SleepMs(ULONG ms) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)ms * 10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
 
 static PUNICODE_STRING ServiceKey;
-static VOID Put(PCWSTR name, ULONG v)
+static VOID SaveValue(PCWSTR name, ULONG v)
 {
     RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, ServiceKey->Buffer, name, REG_DWORD, &v, sizeof(v));
 }
@@ -101,7 +101,7 @@ static BOOLEAN ClocksOn(VOID)
             on &= !(v & (1u << 31)) || (v & (1u << 1));   /* CLK_OFF clear, or under hardware control */
         }
         if (on) return TRUE;
-        Us(10);
+        DelayUs(10);
     }
     return FALSE;
 }
@@ -126,7 +126,7 @@ static LONG ClockLevel(VOID)
     }
     GccWr(RCG + 4, (GccRd(RCG + 4) & ~(0x1fu | 7u << 8 | 3u << 12 | 1u << 20)) | 1u);
     GccWr(RCG, GccRd(RCG) | 1);
-    for (ULONG t = 0; t < 500 && (GccRd(RCG) & 1); t++) Us(2);
+    for (ULONG t = 0; t < 500 && (GccRd(RCG) & 1); t++) DelayUs(2);
     return (GccRd(RCG) & 1) ? -1 : 0;
 }
 
@@ -134,39 +134,39 @@ static LONG ClockLevel(VOID)
 static ULONG Message(BOOLEAN reading, UCHAR *rx, const UCHAR *tx, ULONG len, BOOLEAN stretch)
 {
     ULONG at = 0, seen = 0;
-    SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
-    SeWr(reading ? I2C_RX_TRANS_LEN : I2C_TX_TRANS_LEN, len);
-    SeWr(GENI_M_CMD0, (reading ? OP_I2C_READ : OP_I2C_WRITE) << 27 | (stretch ? STOP_STRETCH : 0) | (ULONG)AW_ADDRESS << SLV_ADDR_SHIFT);
-    if (!reading) SeWr(GENI_TX_WATERMARK, 1);
+    WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(reading ? I2C_RX_TRANS_LEN : I2C_TX_TRANS_LEN, len);
+    WriteSeReg(GENI_M_CMD0, (reading ? OP_I2C_READ : OP_I2C_WRITE) << 27 | (stretch ? STOP_STRETCH : 0) | (ULONG)AW_ADDRESS << SLV_ADDR_SHIFT);
+    if (!reading) WriteSeReg(GENI_TX_WATERMARK, 1);
     for (ULONG t = 0; t < 20000; t++) {           /* 20000 x 20 us = 400 ms */
-        ULONG m = SeRd(GENI_M_IRQ_STATUS), rxs = SeRd(GENI_RX_FIFO_STATUS);
+        ULONG m = ReadSeReg(GENI_M_IRQ_STATUS), rxs = ReadSeReg(GENI_RX_FIFO_STATUS);
         if (reading && (m & (M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST))) {
             for (ULONG j = 0; j < (rxs & 0x01ffffff) && at < len; j++) {
-                ULONG w = SeRd(GENI_RX_FIFO);
+                ULONG w = ReadSeReg(GENI_RX_FIFO);
                 for (ULONG p = 0; p < 4 && at < len; p++, w >>= 8) rx[at++] = (UCHAR)w;
             }
         } else if (!reading && (m & M_TX_FIFO_WATERMARK)) {
             for (ULONG j = 0; j < TxWm && at < len; j++) {
                 ULONG w = 0;
                 for (ULONG p = 0; p < 4 && at < len; p++) w |= (ULONG)tx[at++] << (8 * p);
-                SeWr(GENI_TX_FIFO, w);
+                WriteSeReg(GENI_TX_FIFO, w);
             }
-            if (at == len) SeWr(GENI_TX_WATERMARK, 0);
+            if (at == len) WriteSeReg(GENI_TX_WATERMARK, 0);
         }
-        if (m) SeWr(GENI_M_IRQ_CLEAR, m);
+        if (m) WriteSeReg(GENI_M_IRQ_CLEAR, m);
         seen |= m;
         if (seen & (M_CMD_DONE | M_CMD_CANCEL | M_CMD_ABORT)) break;
-        Us(20);
+        DelayUs(20);
     }
-    SeWr(GENI_TX_WATERMARK, 0);
+    WriteSeReg(GENI_TX_WATERMARK, 0);
     if (!(seen & M_CMD_DONE)) {                    /* cancel, then abort */
-        SeWr(GENI_M_CMD_CTRL, 1u << 2);
-        for (ULONG t = 0; t < 5000 && !(SeRd(GENI_M_IRQ_STATUS) & M_CMD_CANCEL); t++) Us(20);
-        if (!(SeRd(GENI_M_IRQ_STATUS) & M_CMD_CANCEL)) {
-            SeWr(GENI_M_CMD_CTRL, 1u << 1);
-            for (ULONG t = 0; t < 5000 && !(SeRd(GENI_M_IRQ_STATUS) & M_CMD_ABORT); t++) Us(20);
+        WriteSeReg(GENI_M_CMD_CTRL, 1u << 2);
+        for (ULONG t = 0; t < 5000 && !(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_CANCEL); t++) DelayUs(20);
+        if (!(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_CANCEL)) {
+            WriteSeReg(GENI_M_CMD_CTRL, 1u << 1);
+            for (ULONG t = 0; t < 5000 && !(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_ABORT); t++) DelayUs(20);
         }
-        SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
+        WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
         return 3;
     }
     if (seen & M_ERRORS) return (seen & M_ERRORS) == M_GP_IRQ_1 ? 1 : 2;
@@ -189,19 +189,19 @@ static ULONG WriteRegs(UCHAR reg, const UCHAR *v, ULONG n)
     return Message(FALSE, NULL, buf, n + 1, FALSE);
 }
 static ULONG LastErr, LastReg;
-static BOOLEAN Get(UCHAR r, UCHAR *v) { ULONG e = ReadRegs(r, v, 1); if (e) { LastErr = e; LastReg = r; } return !e; }
-static BOOLEAN Poke(UCHAR r, UCHAR v) { ULONG e = WriteRegs(r, &v, 1); if (e) { LastErr = e; LastReg = r; } return !e; }
+static BOOLEAN ReadChipReg(UCHAR r, UCHAR *v) { ULONG e = ReadRegs(r, v, 1); if (e) { LastErr = e; LastReg = r; } return !e; }
+static BOOLEAN WriteChipReg(UCHAR r, UCHAR v) { ULONG e = WriteRegs(r, &v, 1); if (e) { LastErr = e; LastReg = r; } return !e; }
 static BOOLEAN PutR(UCHAR r, UCHAR v)   /* written and read back */
 {
     UCHAR b = 0;
-    if (!Poke(r, v) || !Get(r, &b)) return FALSE;
+    if (!WriteChipReg(r, v) || !ReadChipReg(r, &b)) return FALSE;
     if (b != v) { LastErr = 0x100 | b; LastReg = r; return FALSE; }
     return TRUE;
 }
 static BOOLEAN PutBits(UCHAR r, UCHAR mask, UCHAR v)
 {
     UCHAR b = 0;
-    return Get(r, &b) && PutR(r, (UCHAR)((b & ~mask) | (v & mask)));
+    return ReadChipReg(r, &b) && PutR(r, (UCHAR)((b & ~mask) | (v & mask)));
 }
 #define A7_SYSINT 0x02
 #define A7_SYSINTM 0x03
@@ -233,10 +233,10 @@ static BOOLEAN WaitStandby(ULONG ms)
     StatesSeen = 0;
     for (ULONG w = 0; w <= ms; w += 2) {
         UCHAR st = 0xff;
-        if (!Get(A7_GLB_STATE, &st)) return FALSE;
+        if (!ReadChipReg(A7_GLB_STATE, &st)) return FALSE;
         StatesSeen |= 1u << (st & 0x0f);
         if ((st & 0x0f) == 0) return TRUE;
-        Ms(2);
+        SleepMs(2);
     }
     return FALSE;
 }
@@ -244,8 +244,8 @@ static BOOLEAN A7Sleep(VOID) { return PutBits(A7_SYSINTM, 0x20, 0x20) && PutBits
 static BOOLEAN Configure(UCHAR trim)
 {
     UCHAR stale = 0, det = 1;
-    if (!Get(A7_SYSINT, &stale)) return FALSE;
-    Put(L"FlagsBefore", stale);
+    if (!ReadChipReg(A7_SYSINT, &stale)) return FALSE;
+    SaveValue(L"FlagsBefore", stale);
     if (!PutBits(A7_BSTDBG4, 0x3e, 0x11 << 1) || !PutR(A7_DATDBG, A7_GAIN) || !A7Sleep() || !PutBits(A7_PWMDBG, 0x60, 0x40) ||
         !PutR(0x31, 0x30) || !PutR(0x32, 0xeb) || !PutR(0x33, 0xd4) || !PutR(0x4d, 0x12) || !PutR(0x5d, 0x68) ||
         !PutBits(A7_ANADBG, 0x0f, 0x0f) || !PutBits(A7_BSTCFG, 0x07, 0x07) || !PutBits(A7_DETCTRL, 0x20, 0x20) ||
@@ -253,11 +253,11 @@ static BOOLEAN Configure(UCHAR trim)
         return FALSE;
     if (!PutR(A7_TRIM_LRA, trim))
         return FALSE;
-    if (!PutBits(A7_SYSCTRL, 0x20, 0x20) || !Get(A7_DETCTRL, &det) || !Poke(A7_DETCTRL, (UCHAR)(det | 0x01)))
+    if (!PutBits(A7_SYSCTRL, 0x20, 0x20) || !ReadChipReg(A7_DETCTRL, &det) || !WriteChipReg(A7_DETCTRL, (UCHAR)(det | 0x01)))
         return FALSE;
     for (ULONG i = 0; i < 2000 && (det & 0x01); i++)
-        if (!Get(A7_DETCTRL, &det)) return FALSE;
-    Put(L"OffsetCalDone", !(det & 0x01));
+        if (!ReadChipReg(A7_DETCTRL, &det)) return FALSE;
+    SaveValue(L"OffsetCalDone", !(det & 0x01));
     if (det & 1) return FALSE;
     return PutBits(A7_SYSCTRL, 0x20, 0x00) && PutBits(A7_ADCTEST, 0x40, 0x40) && PutR(A7_WAVSEQ2, 0x00);
 }
@@ -281,7 +281,7 @@ static BOOLEAN LoadWaveforms(VOID)
 {
     ULONG sum = 0;
     for (ULONG i = 2; i < WaveLen; i++) sum += Wave[i];
-    Put(L"WaveSum", sum & 0xffff);
+    SaveValue(L"WaveSum", sum & 0xffff);
     if ((sum & 0xffff) != ((ULONG)Wave[0] << 8 | Wave[1])) { LastErr = 0x200; return FALSE; }
     ULONG base = (ULONG)Wave[2] << 8 | Wave[3], length = WaveLen - 4, ae = base >> 1, af = base - (base >> 2);
     UCHAR addr[2] = { (UCHAR)(base >> 8), (UCHAR)base }, back[64];
@@ -299,30 +299,30 @@ static BOOLEAN LoadWaveforms(VOID)
         ULONG n = length - at < sizeof(back) ? length - at : sizeof(back);
         if (ReadRegs(A7_RAMDATA, back, n)) { LastErr = 0x400; LastReg = at; return FALSE; }
         for (ULONG i = 0; i < n; i++)
-            if (back[i] != Wave[4 + at + i]) { LastErr = 0x500; LastReg = at + i; Put(L"RamMismatchAt", base + at + i); return FALSE; }
+            if (back[i] != Wave[4 + at + i]) { LastErr = 0x500; LastReg = at + i; SaveValue(L"RamMismatchAt", base + at + i); return FALSE; }
     }
-    Put(L"RamBytesVerified", length);
+    SaveValue(L"RamBytesVerified", length);
     return PutBits(A7_SYSCTRL, 0x20, 0x00);
 }
 static BOOLEAN PlayOnce(VOID)
 {
     UCHAR flags = 0;
     if (!WaitStandby(250) || !PutR(A7_WAVSEQ1, 1) || !PutR(A7_WAVSEQ2, 0) || !PutBits(A7_WAVLOOP1, 0xf0, 0) ||
-        !PutR(A7_DATDBG, A7_GAIN) || !PutBits(A7_SYSCTRL, 0x0f, 0x00) || !Get(A7_SYSINT, &flags))
+        !PutR(A7_DATDBG, A7_GAIN) || !PutBits(A7_SYSCTRL, 0x0f, 0x00) || !ReadChipReg(A7_SYSINT, &flags))
         return FALSE;
-    Put(L"FlagsBeforePlay", flags);
+    SaveValue(L"FlagsBeforePlay", flags);
     if (!PutBits(A7_SYSINTM, 0x20, 0x00) || !PutBits(A7_SYSCTRL, 0x02, 0x02)) return FALSE;
-    Ms(2);
-    if (!Poke(A7_GO, 0x01)) return FALSE;
+    SleepMs(2);
+    if (!WriteChipReg(A7_GO, 0x01)) return FALSE;
     BOOLEAN done = WaitStandby(3000);
-    Put(L"PlayStates", StatesSeen);
-    Put(L"PlayReturnedToStandby", done);
-    if (!done) { (void)Poke(A7_GO, 0x00); (void)WaitStandby(120); }
-    (void)Get(A7_SYSINT, &flags);
-    Put(L"FlagsAfterPlay", flags);
+    SaveValue(L"PlayStates", StatesSeen);
+    SaveValue(L"PlayReturnedToStandby", done);
+    if (!done) { (void)WriteChipReg(A7_GO, 0x00); (void)WaitStandby(120); }
+    (void)ReadChipReg(A7_SYSINT, &flags);
+    SaveValue(L"FlagsAfterPlay", flags);
     BOOLEAN slept = A7Sleep();
-    UCHAR st = 0xff; (void)Get(A7_GLB_STATE, &st);
-    Put(L"StateAfterSleep", st);
+    UCHAR st = 0xff; (void)ReadChipReg(A7_GLB_STATE, &st);
+    SaveValue(L"StateAfterSleep", st);
     return done && slept;
 }
 
@@ -345,7 +345,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     q[0].DefaultType = REG_DWORD | (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT); q[0].DefaultData = &deflt; q[0].DefaultLength = sizeof(deflt);
     NTSTATUS readMode = RtlQueryRegistryValues(RTL_REGISTRY_ABSOLUTE, registry->Buffer, q, NULL, NULL);
     if (!NT_SUCCESS(readMode)) return readMode;
-    Put(L"Mode", mode);
+    SaveValue(L"Mode", mode);
     if (!mode) return STATUS_SUCCESS;
     if (mode > 2) return STATUS_INVALID_PARAMETER;
     pa.QuadPart = GCC_PHYS; Gcc = MmMapIoSpaceEx(pa, 0x60000, PAGE_READWRITE | PAGE_NOCACHE);
@@ -353,49 +353,49 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     pa.QuadPart = SE11_PHYS; Se = MmMapIoSpaceEx(pa, 0x4000, PAGE_READWRITE | PAGE_NOCACHE);
     if (!Gcc || !Tlmm || !Se) { err = 1; goto done; }
     stage = 1;
-    Put(L"PinCfgSda", Rd(Tlmm, PinCfgOff(PIN_SDA))); Put(L"PinCfgScl", Rd(Tlmm, PinCfgOff(PIN_SCL)));
-    Put(L"PinCfgReset", Rd(Tlmm, PinCfgOff(PIN_RESET))); Put(L"PinIoReset", Rd(Tlmm, PinCfgOff(PIN_RESET) + 4));
-    Put(L"VoteBefore", GccRd(VOTE_REG)); Put(L"CbcrSe", GccRd(Cbcr[4]));
+    SaveValue(L"PinCfgSda", ReadReg(Tlmm, PinCfgOff(PIN_SDA))); SaveValue(L"PinCfgScl", ReadReg(Tlmm, PinCfgOff(PIN_SCL)));
+    SaveValue(L"PinCfgReset", ReadReg(Tlmm, PinCfgOff(PIN_RESET))); SaveValue(L"PinIoReset", ReadReg(Tlmm, PinCfgOff(PIN_RESET) + 4));
+    SaveValue(L"VoteBefore", GccRd(VOTE_REG)); SaveValue(L"CbcrSe", GccRd(Cbcr[4]));
     if (!ClocksOn()) { err = 2; goto done; }
     stage = 2;
-    ULONG proto = SeRd(GENI_FW_REVISION_RO) >> 8 & 0xff, ifd = SeRd(GENI_IF_DISABLE_RO), depth = SeRd(SE_HW_PARAM_0) >> 16 & 0x3f;
-    Put(L"Proto", proto); Put(L"IfDisable", ifd); Put(L"FifoDepth", depth); Put(L"GeniStatus", SeRd(GENI_STATUS));
+    ULONG proto = ReadSeReg(GENI_FW_REVISION_RO) >> 8 & 0xff, ifd = ReadSeReg(GENI_IF_DISABLE_RO), depth = ReadSeReg(SE_HW_PARAM_0) >> 16 & 0x3f;
+    SaveValue(L"Proto", proto); SaveValue(L"IfDisable", ifd); SaveValue(L"FifoDepth", depth); SaveValue(L"GeniStatus", ReadSeReg(GENI_STATUS));
     if (proto != 3 || (ifd & 1) || depth < 2) { err = 3; goto done; }
     stage = 3;
     LONG level = ClockLevel();
-    Put(L"ClkLevel", (ULONG)level);
+    SaveValue(L"ClkLevel", (ULONG)level);
     if (level < 0) { err = 4; goto done; }
     TxWm = depth - 1;
     /* geni_se_init(), packing 8 bits x 4 MSB-first, FIFO mode, qcom_geni_i2c_conf() for 400 kHz */
-    SeWr(SE_GSI_EVENT_EN, 0); SeWr(GENI_M_IRQ_CLEAR, 0xffffffff); SeWr(GENI_S_IRQ_CLEAR, 0xffffffff);
-    SeWr(SE_DMA_TX_IRQ_CLR, 0xffffffff); SeWr(SE_DMA_RX_IRQ_CLR, 0xffffffff); SeWr(SE_IRQ_EN, 0xffffffff);
-    SeWr(GENI_CGC_CTRL, SeRd(GENI_CGC_CTRL) | 0x7f); SeWr(SE_DMA_GENERAL_CFG, SeRd(SE_DMA_GENERAL_CFG) | 0xf);
-    SeWr(GENI_OUTPUT_CTRL, 0x7f); SeWr(GENI_FORCE_DEFAULT, 1); SeWr(SE_IRQ_EN, SeRd(SE_IRQ_EN) | 0xf);
-    SeWr(GENI_DMA_MODE_EN, SeRd(GENI_DMA_MODE_EN) & ~1u); SeWr(SE_GSI_EVENT_EN, 0);
-    SeWr(GENI_RX_WATERMARK, TxWm); SeWr(GENI_RX_RFR_WATERMARK, depth);
-    SeWr(GENI_M_IRQ_EN, SeRd(GENI_M_IRQ_EN) | M_COMMON_IRQS); SeWr(GENI_S_IRQ_EN, SeRd(GENI_S_IRQ_EN) | S_COMMON_IRQS);
-    SeWr(GENI_TX_PACKING_CFG0, 0x7f8fe); SeWr(GENI_TX_PACKING_CFG1, 0xffefe);
-    SeWr(GENI_RX_PACKING_CFG0, 0x7f8fe); SeWr(GENI_RX_PACKING_CFG1, 0xffefe); SeWr(GENI_BYTE_GRAN, 0);
-    SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
-    SeWr(GENI_M_IRQ_EN, SeRd(GENI_M_IRQ_EN) | M_CMD_DONE | M_TX_FIFO_WATERMARK | M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST);
-    SeWr(GENI_DMA_MODE_EN, SeRd(GENI_DMA_MODE_EN) & ~1u);
-    SeWr(GENI_CLK_SEL, (ULONG)level); SeWr(GENI_SER_M_CLK_CFG, 2u << 4 | 1); SeWr(I2C_SCL_COUNTERS, 5u << 20 | 12u << 10 | 24u);
+    WriteSeReg(SE_GSI_EVENT_EN, 0); WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff); WriteSeReg(GENI_S_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(SE_DMA_TX_IRQ_CLR, 0xffffffff); WriteSeReg(SE_DMA_RX_IRQ_CLR, 0xffffffff); WriteSeReg(SE_IRQ_EN, 0xffffffff);
+    WriteSeReg(GENI_CGC_CTRL, ReadSeReg(GENI_CGC_CTRL) | 0x7f); WriteSeReg(SE_DMA_GENERAL_CFG, ReadSeReg(SE_DMA_GENERAL_CFG) | 0xf);
+    WriteSeReg(GENI_OUTPUT_CTRL, 0x7f); WriteSeReg(GENI_FORCE_DEFAULT, 1); WriteSeReg(SE_IRQ_EN, ReadSeReg(SE_IRQ_EN) | 0xf);
+    WriteSeReg(GENI_DMA_MODE_EN, ReadSeReg(GENI_DMA_MODE_EN) & ~1u); WriteSeReg(SE_GSI_EVENT_EN, 0);
+    WriteSeReg(GENI_RX_WATERMARK, TxWm); WriteSeReg(GENI_RX_RFR_WATERMARK, depth);
+    WriteSeReg(GENI_M_IRQ_EN, ReadSeReg(GENI_M_IRQ_EN) | M_COMMON_IRQS); WriteSeReg(GENI_S_IRQ_EN, ReadSeReg(GENI_S_IRQ_EN) | S_COMMON_IRQS);
+    WriteSeReg(GENI_TX_PACKING_CFG0, 0x7f8fe); WriteSeReg(GENI_TX_PACKING_CFG1, 0xffefe);
+    WriteSeReg(GENI_RX_PACKING_CFG0, 0x7f8fe); WriteSeReg(GENI_RX_PACKING_CFG1, 0xffefe); WriteSeReg(GENI_BYTE_GRAN, 0);
+    WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(GENI_M_IRQ_EN, ReadSeReg(GENI_M_IRQ_EN) | M_CMD_DONE | M_TX_FIFO_WATERMARK | M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST);
+    WriteSeReg(GENI_DMA_MODE_EN, ReadSeReg(GENI_DMA_MODE_EN) & ~1u);
+    WriteSeReg(GENI_CLK_SEL, (ULONG)level); WriteSeReg(GENI_SER_M_CLK_CFG, 2u << 4 | 1); WriteSeReg(I2C_SCL_COUNTERS, 5u << 20 | 12u << 10 | 24u);
     /* the pins to the engine: function 1 (qup11), no pull, 2 mA */
-    Wr(Tlmm, PinCfgOff(PIN_SDA), 1u << 2);
-    Wr(Tlmm, PinCfgOff(PIN_SCL), 1u << 2);
+    WriteReg(Tlmm, PinCfgOff(PIN_SDA), 1u << 2);
+    WriteReg(Tlmm, PinCfgOff(PIN_SCL), 1u << 2);
     stage = 4;
     /* reset released as Android's driver does: low 5 ms, then high (output, GPIO function, 2 mA, no pull) */
-    Wr(Tlmm, PinCfgOff(PIN_RESET) + 4, 0); Wr(Tlmm, PinCfgOff(PIN_RESET), 1u << 9);
-    Ms(5);
-    Wr(Tlmm, PinCfgOff(PIN_RESET) + 4, 2);
-    Ms(10);
+    WriteReg(Tlmm, PinCfgOff(PIN_RESET) + 4, 0); WriteReg(Tlmm, PinCfgOff(PIN_RESET), 1u << 9);
+    SleepMs(5);
+    WriteReg(Tlmm, PinCfgOff(PIN_RESET) + 4, 2);
+    SleepMs(10);
     stage = 5;
     UCHAR id = 0, st[2] = {0};
     err = ReadRegs(0x00, &id, 1);
-    Put(L"ChipId", id);
+    SaveValue(L"ChipId", id);
     if (err) { err = 0x10 + err; goto done; }
     err = ReadRegs(0x01, st, 2);
-    Put(L"SysSt", st[0] | (ULONG)st[1] << 8);
+    SaveValue(L"SysSt", st[0] | (ULONG)st[1] << 8);
     if (err) { err = 0x20 + err; goto done; }
     stage = 6;
     if (id != 0x97) { err = 0x29; goto done; }
@@ -419,8 +419,8 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING registry)
     if (!PlayOnce()) { err = 0x50; goto done; }
     stage = 9;
 done:
-    if (err && stage >= 5) Wr(Tlmm, PinCfgOff(PIN_RESET) + 4, 0);
-    Put(L"LastErr", LastErr); Put(L"LastReg", LastReg);
-    Put(L"Stage", stage); Put(L"Err", err);
+    if (err && stage >= 5) WriteReg(Tlmm, PinCfgOff(PIN_RESET) + 4, 0);
+    SaveValue(L"LastErr", LastErr); SaveValue(L"LastReg", LastReg);
+    SaveValue(L"Stage", stage); SaveValue(L"Err", err);
     return STATUS_SUCCESS;
 }

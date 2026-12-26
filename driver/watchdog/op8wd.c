@@ -10,7 +10,7 @@ static KTIMER T[MAXC]; static KDPC D[MAXC];
 static volatile LONG64 Last[MAXC];
 static ULONG N, ThresholdMs = 8000;
 static volatile LONG Fired, Stopping;
-static VOID Tick(PKDPC d, PVOID ctx, PVOID a, PVOID b)
+static VOID OnTimer(PKDPC d, PVOID ctx, PVOID a, PVOID b)
 {
     UNREFERENCED_PARAMETER(d); UNREFERENCED_PARAMETER(a); UNREFERENCED_PARAMETER(b);
     ULONG i = (ULONG)(ULONG_PTR)ctx; LONG64 now = (LONG64)KeQueryInterruptTime();
@@ -28,9 +28,9 @@ NTSYSAPI NTSTATUS NTAPI ZwQuerySystemInformation(ULONG, PVOID, ULONG, PULONG);
 static HANDLE StormThread; static KEVENT StormStop; static ULONG StormPer100ms = 20000, StormSamples = 3;
 static UNICODE_STRING KeyCopy;
 static volatile UCHAR *Gicd, *Gicr0, *Mdss, *DispCc, *Mark;
-static VOID PutV(PCWSTR n, ULONG v) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, KeyCopy.Buffer, n, REG_DWORD, &v, sizeof(v)); }
-static volatile UCHAR *MapPa(ULONGLONG pa, SIZE_T n) { PHYSICAL_ADDRESS a; a.QuadPart = (LONGLONG)pa; return MmMapIoSpaceEx(a, n, PAGE_READWRITE | PAGE_NOCACHE); }
-static ULONG R32(volatile UCHAR *b, ULONG o) { return READ_REGISTER_ULONG((volatile ULONG *)(b + o)); }
+static VOID SaveValue(PCWSTR n, ULONG v) { RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, KeyCopy.Buffer, n, REG_DWORD, &v, sizeof(v)); }
+static volatile UCHAR *MapRegisters(ULONGLONG pa, SIZE_T n) { PHYSICAL_ADDRESS a; a.QuadPart = (LONGLONG)pa; return MmMapIoSpaceEx(a, n, PAGE_READWRITE | PAGE_NOCACHE); }
+static ULONG ReadReg(volatile UCHAR *b, ULONG o) { return READ_REGISTER_ULONG((volatile ULONG *)(b + o)); }
 static VOID MarkerAttach(VOID)   /* op8usb's marker page +0xF000 ('OP8USB01'); text is appended after what is there */
 {
     UCHAR table[44] = {0}; ULONG length = 0; UINT64 address;
@@ -38,10 +38,10 @@ static VOID MarkerAttach(VOID)   /* op8usb's marker page +0xF000 ('OP8USB01'); t
         table[0] != 'O' || table[1] != 'P' || table[2] != '8' || table[3] != 'H') return;
     RtlCopyMemory(&address, table + 36, sizeof(address));
     if (address < 0x80000000ULL || address > 0xffff0000ULL || (address & 4095)) return;
-    Mark = MapPa(address + 0xf000, 0x1000);
+    Mark = MapRegisters(address + 0xf000, 0x1000);
 }
 static CHAR Text[3072]; static SIZE_T TextAt;
-static VOID Note(PCSTR f, ...)
+static VOID LogPrint(PCSTR f, ...)
 {
     va_list a; size_t left; va_start(a, f); RtlStringCbVPrintfExA(Text + TextAt, sizeof(Text) - TextAt, NULL, &left, 0, f, a); va_end(a);
     TextAt = sizeof(Text) - left;
@@ -70,29 +70,29 @@ static VOID StormMain(PVOID ctx)
         if (tick % 5) continue;                  /* Baseline at start; first delta after 20 ms, then every fifth wait. */
         if (!NT_SUCCESS(ZwQuerySystemInformation(8, cur, sizeof(OP8_PPI) * N, &len))) continue;
         ULONG c0 = cur[0].InterruptCount - prev[0].InterruptCount;
-        if (c0 > peak) { peak = c0; PutV(L"StormPeakPer100ms", peak); }
+        if (c0 > peak) { peak = c0; SaveValue(L"StormPeakPer100ms", peak); }
         hot = c0 > StormPer100ms ? hot + 1 : 0;
         RtlCopyMemory(prev, cur, sizeof(OP8_PPI) * N);
         if (hot < StormSamples || Fired) continue;
         /* a storm on CPU0: what is pending / active right now */
-        ULONG firstActive = 0, mdssStatus = 0xffffffff, gdsc = DispCc ? R32(DispCc, 0x3000) : 0;
-        Note("\nop8wd STORM: CPU0 %lu interrupts in 100 ms (%lu samples over %lu); other CPUs:", c0, hot, StormPer100ms);
-        for (ULONG i = 1; i < N; i++) Note(" %lu", cur[i].InterruptCount);
-        Note("\n  dispcc MDSS GDSC %08lx\n", gdsc);
+        ULONG firstActive = 0, mdssStatus = 0xffffffff, gdsc = DispCc ? ReadReg(DispCc, 0x3000) : 0;
+        LogPrint("\nop8wd STORM: CPU0 %lu interrupts in 100 ms (%lu samples over %lu); other CPUs:", c0, hot, StormPer100ms);
+        for (ULONG i = 1; i < N; i++) LogPrint(" %lu", cur[i].InterruptCount);
+        LogPrint("\n  dispcc MDSS GDSC %08lx\n", gdsc);
         for (ULONG k = 0; k < 5; k++) {
-            Note("  sample %lu:", k);
-            if (Gicr0) Note(" gicr0 pend %08lx act %08lx |", R32(Gicr0, 0x200), R32(Gicr0, 0x300));
+            LogPrint("  sample %lu:", k);
+            if (Gicr0) LogPrint(" gicr0 pend %08lx act %08lx |", ReadReg(Gicr0, 0x200), ReadReg(Gicr0, 0x300));
             for (ULONG w = 1; w < 32 && Gicd; w++) {
-                ULONG pe = R32(Gicd, 0x200 + 4 * w), ac = R32(Gicd, 0x300 + 4 * w);
-                if (pe | ac) Note(" spi%lu-%lu pend %08lx act %08lx;", 32 * w, 32 * w + 31, pe, ac);
+                ULONG pe = ReadReg(Gicd, 0x200 + 4 * w), ac = ReadReg(Gicd, 0x300 + 4 * w);
+                if (pe | ac) LogPrint(" spi%lu-%lu pend %08lx act %08lx;", 32 * w, 32 * w + 31, pe, ac);
                 if (ac && !firstActive) for (ULONG b = 0; b < 32; b++) if (ac >> b & 1) { firstActive = 32 * w + b; break; }
             }
-            if (Mdss && (gdsc >> 31 & 1)) { mdssStatus = R32(Mdss, 0x10); Note(" | mdss intr %08lx", mdssStatus); }
-            Note("\n");
+            if (Mdss && (gdsc >> 31 & 1)) { mdssStatus = ReadReg(Mdss, 0x10); LogPrint(" | mdss intr %08lx", mdssStatus); }
+            LogPrint("\n");
             KeStallExecutionProcessor(1000);
         }
         MarkerAppend();
-        PutV(L"StormCpu0Per100ms", c0); PutV(L"StormFirstActiveSpi", firstActive); PutV(L"StormMdss", mdssStatus);
+        SaveValue(L"StormCpu0Per100ms", c0); SaveValue(L"StormFirstActiveSpi", firstActive); SaveValue(L"StormMdss", mdssStatus);
         if (!InterlockedExchange(&Fired, 1))
             KeBugCheckEx(MANUALLY_INITIATED_CRASH, 0x4f503853, firstActive, c0, mdssStatus);
     }
@@ -124,7 +124,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
     LONG64 now = (LONG64)KeQueryInterruptTime();
     for (ULONG i = 0; i < N; i++) {
         PROCESSOR_NUMBER pn; KeGetProcessorNumberFromIndex(i, &pn);
-        KeInitializeDpc(&D[i], Tick, (PVOID)(ULONG_PTR)i);
+        KeInitializeDpc(&D[i], OnTimer, (PVOID)(ULONG_PTR)i);
         KeSetTargetProcessorDpcEx(&D[i], &pn);
         KeSetImportanceDpc(&D[i], HighImportance);
         KeInitializeTimerEx(&T[i], SynchronizationTimer);
@@ -147,8 +147,8 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
         if (v1 != zz) sp = v1; if (v2 != zz && v2 >= 1 && v2 <= 50) ss = v2;
         StormPer100ms = sp; StormSamples = ss;
         if (StormPer100ms) {
-            Gicd = MapPa(0x17a00000ULL, 0x1000); Gicr0 = MapPa(0x17a70000ULL, 0x1000);   /* GICR0 SGI frame = RD 0x17a60000 + 0x10000 */
-            Mdss = MapPa(0x0ae00000ULL, 0x1000); DispCc = MapPa(0x0af00000ULL, 0x4000);
+            Gicd = MapRegisters(0x17a00000ULL, 0x1000); Gicr0 = MapRegisters(0x17a70000ULL, 0x1000);   /* GICR0 SGI frame = RD 0x17a60000 + 0x10000 */
+            Mdss = MapRegisters(0x0ae00000ULL, 0x1000); DispCc = MapRegisters(0x0af00000ULL, 0x4000);
             MarkerAttach();
             KeInitializeEvent(&StormStop, NotificationEvent, FALSE);
             OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);

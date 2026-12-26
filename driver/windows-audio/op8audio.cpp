@@ -38,7 +38,7 @@ struct ENDPOINT {
 static ENDPOINT *Render, *Record;
 static PCALLBACK_OBJECT AudioCb;
 static PUNICODE_STRING SvcKey; static WCHAR SvcKeyBuf[256]; static UNICODE_STRING SvcKeyStr;
-static VOID Note(PCWSTR name, ULONG v)
+static VOID SaveValue(PCWSTR name, ULONG v)
 {
     if (SvcKey) RtlWriteRegistryValue(RTL_REGISTRY_ABSOLUTE, SvcKey->Buffer, name, REG_DWORD, &v, sizeof(v));
 }
@@ -48,7 +48,7 @@ static BOOLEAN CallbackOpen(VOID)
     UNICODE_STRING n; RtlInitUnicodeString(&n, OP8_AUDIO_CALLBACK);
     OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, &n, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);
     NTSTATUS s = ExCreateCallback(&AudioCb, &oa, TRUE, TRUE);
-    Note(L"CallbackStatus", (ULONG)s);
+    SaveValue(L"CallbackStatus", (ULONG)s);
     return NT_SUCCESS(s);
 }
 
@@ -141,7 +141,7 @@ public:
         if (AudioCb) ExNotifyCallback(AudioCb, (PVOID)(ULONG_PTR)(Capture ? OP8_AUDIO_CAPTURE_STOP : OP8_AUDIO_STOP), Sh);
         for (ULONG i = 0; i < 100 && Sh->Streaming; i++) { LARGE_INTEGER t; t.QuadPart = -100000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
         BOOLEAN stopped = Endpoint->Reclaim();
-        Note(Capture ? L"CapStopStreaming" : L"StopStreaming", stopped ? 0 : 1);
+        SaveValue(Capture ? L"CapStopStreaming" : L"StopStreaming", stopped ? 0 : 1);
         return stopped;
     }
     VOID ReleaseBuffer(BOOLEAN stopped)
@@ -167,7 +167,7 @@ public:
     STDMETHODIMP_(NTSTATUS) SetFormat(PKSDATAFORMAT) { return STATUS_NOT_SUPPORTED; }
     STDMETHODIMP_(NTSTATUS) SetState(KSSTATE s)
     {
-        Note(Capture ? L"CapLastState" : L"LastState", (ULONG)s);
+        SaveValue(Capture ? L"CapLastState" : L"LastState", (ULONG)s);
         if (s == KSSTATE_RUN && State != KSSTATE_RUN) {
             if (!Va) return STATUS_INVALID_DEVICE_STATE;
             if (!Endpoint->Reclaim()) return STATUS_DEVICE_BUSY;
@@ -201,7 +201,7 @@ public:
         if (!Va) { Port->FreePagesFromMdl(Mdl); Mdl = NULL; return STATUS_INSUFFICIENT_RESOURCES; }
         RtlZeroMemory(Va, n);
         Bytes = n; *mdl = Mdl; *actual = n; *offset = 0; *cache = MmCached;
-        Note(L"RequestedBytes", req); Note(L"RingBytes", n);
+        SaveValue(L"RequestedBytes", req); SaveValue(L"RingBytes", n);
         UNREFERENCED_PARAMETER(lo);
         return STATUS_SUCCESS;
     }
@@ -239,7 +239,7 @@ public:
         if ((capture != 0) != (Capture != 0) || pin != (Capture ? 1u : 0u) || !fmt || fmt->FormatSize < sizeof(KSDATAFORMAT_WAVEFORMATEX))
             return STATUS_INVALID_PARAMETER;
         WAVEFORMATEX *w = &((KSDATAFORMAT_WAVEFORMATEX *)fmt)->WaveFormatEx;
-        Note(Capture ? L"CapFormatChannels" : L"FormatChannels", w->nChannels); Note(Capture ? L"CapFormatRate" : L"FormatRate", w->nSamplesPerSec);
+        SaveValue(Capture ? L"CapFormatChannels" : L"FormatChannels", w->nChannels); SaveValue(Capture ? L"CapFormatRate" : L"FormatRate", w->nSamplesPerSec);
         if (w->nChannels != (Capture ? 1 : 2) || w->nSamplesPerSec != 48000 || w->wBitsPerSample != 16) return STATUS_NO_MATCH;
         ENDPOINT *ep = Capture ? Record : Render;
         if (!ep || InterlockedCompareExchange(&ep->Open, 1, 0)) return STATUS_DEVICE_BUSY;
@@ -276,20 +276,20 @@ static NTSTATUS StartDevice(PDEVICE_OBJECT dev, PIRP irp, PRESOURCELIST res)
         (*p)->Shared.Magic = OP8_AUDIO_MAGIC; (*p)->Shared.Size = sizeof(OP8_AUDIO_SHARED);
     }
     CallbackOpen();
-    s = PcNewPort(&topoPort, CLSID_PortTopology); Note(L"TopoPort", (ULONG)s);
-    if (NT_SUCCESS(s)) { s = topoPort->Init(dev, irp, (PUNKNOWN)(IMiniportTopology *)topo, NULL, res); Note(L"TopoInit", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"Topology", topoPort); Note(L"TopoRegister", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcNewPort(&wavePort, CLSID_PortWaveRT); Note(L"WavePort", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = wavePort->Init(dev, irp, (PUNKNOWN)(IMiniportWaveRT *)wave, NULL, res); Note(L"WaveInit", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"Wave", wavePort); Note(L"WaveRegister", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcRegisterPhysicalConnection(dev, wavePort, 1, topoPort, 0); Note(L"Connect", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcNewPort(&micTopoPort, CLSID_PortTopology); Note(L"MicTopoPort", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = micTopoPort->Init(dev, irp, (PUNKNOWN)(IMiniportTopology *)micTopo, NULL, res); Note(L"MicTopoInit", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"TopologyMic", micTopoPort); Note(L"MicTopoRegister", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcNewPort(&micPort, CLSID_PortWaveRT); Note(L"MicPort", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = micPort->Init(dev, irp, (PUNKNOWN)(IMiniportWaveRT *)mic, NULL, res); Note(L"MicInit", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"WaveIn", micPort); Note(L"MicRegister", (ULONG)s); }
-    if (NT_SUCCESS(s)) { s = PcRegisterPhysicalConnection(dev, micTopoPort, 1, micPort, 0); Note(L"MicConnect", (ULONG)s); }
+    s = PcNewPort(&topoPort, CLSID_PortTopology); SaveValue(L"TopoPort", (ULONG)s);
+    if (NT_SUCCESS(s)) { s = topoPort->Init(dev, irp, (PUNKNOWN)(IMiniportTopology *)topo, NULL, res); SaveValue(L"TopoInit", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"Topology", topoPort); SaveValue(L"TopoRegister", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcNewPort(&wavePort, CLSID_PortWaveRT); SaveValue(L"WavePort", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = wavePort->Init(dev, irp, (PUNKNOWN)(IMiniportWaveRT *)wave, NULL, res); SaveValue(L"WaveInit", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"Wave", wavePort); SaveValue(L"WaveRegister", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcRegisterPhysicalConnection(dev, wavePort, 1, topoPort, 0); SaveValue(L"Connect", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcNewPort(&micTopoPort, CLSID_PortTopology); SaveValue(L"MicTopoPort", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = micTopoPort->Init(dev, irp, (PUNKNOWN)(IMiniportTopology *)micTopo, NULL, res); SaveValue(L"MicTopoInit", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"TopologyMic", micTopoPort); SaveValue(L"MicTopoRegister", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcNewPort(&micPort, CLSID_PortWaveRT); SaveValue(L"MicPort", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = micPort->Init(dev, irp, (PUNKNOWN)(IMiniportWaveRT *)mic, NULL, res); SaveValue(L"MicInit", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcRegisterSubdevice(dev, L"WaveIn", micPort); SaveValue(L"MicRegister", (ULONG)s); }
+    if (NT_SUCCESS(s)) { s = PcRegisterPhysicalConnection(dev, micTopoPort, 1, micPort, 0); SaveValue(L"MicConnect", (ULONG)s); }
 done:
     if (topo) topo->Release();
     if (wave) wave->Release();
@@ -304,7 +304,7 @@ done:
         if (newRecord) { delete Record; Record = NULL; }
         if (newRender) { delete Render; Render = NULL; }
     }
-    Note(L"StartStatus", (ULONG)s);
+    SaveValue(L"StartStatus", (ULONG)s);
     return s;
 }
 static NTSTATUS AddDevice(PDRIVER_OBJECT drv, PDEVICE_OBJECT pdo)
@@ -318,6 +318,6 @@ extern "C" NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
         SvcKeyStr.Buffer = SvcKeyBuf; SvcKeyStr.Length = reg->Length; SvcKeyStr.MaximumLength = sizeof(SvcKeyBuf); SvcKey = &SvcKeyStr;
     }
     NTSTATUS s = PcInitializeAdapterDriver(drv, reg, (PDRIVER_ADD_DEVICE)AddDevice);
-    Note(L"DriverEntry", (ULONG)s);
+    SaveValue(L"DriverEntry", (ULONG)s);
     return s;
 }

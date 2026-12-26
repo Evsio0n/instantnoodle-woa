@@ -32,13 +32,13 @@ static EVT_WDF_TIMER SyPoll;
 static EVT_VHF_ASYNC_OPERATION SyFeature;
 
 // Drive low or release to the external pull-up. Allow 4 us after each change.
-static VOID Wire(TOUCH *t,ULONG pin,BOOLEAN release) {
+static VOID SetLine(TOUCH *t,ULONG pin,BOOLEAN release) {
     if(!release) WRITE_REGISTER_ULONG(t->pin[pin]+1,0);
     WRITE_REGISTER_ULONG(t->pin[pin],release?0:1u<<9);
     KeStallExecutionProcessor(4);
 }
 static BOOLEAN ClockHigh(TOUCH *t) {
-    Wire(t,SCL,TRUE);
+    SetLine(t,SCL,TRUE);
     for(ULONG i=0;i<1000;i++) {
         if(READ_REGISTER_ULONG(t->pin[SCL]+1)&1)return TRUE;
         KeStallExecutionProcessor(1);
@@ -46,19 +46,19 @@ static BOOLEAN ClockHigh(TOUCH *t) {
     return FALSE;
 }
 static BOOLEAN StartBus(TOUCH *t) {
-    Wire(t,SDA,TRUE);
+    SetLine(t,SDA,TRUE);
     if(!ClockHigh(t) || !(READ_REGISTER_ULONG(t->pin[SDA]+1)&1))return FALSE;
-    Wire(t,SDA,FALSE);Wire(t,SCL,FALSE);
+    SetLine(t,SDA,FALSE);SetLine(t,SCL,FALSE);
     return TRUE;
 }
 static VOID StopBus(TOUCH *t) {
-    Wire(t,SDA,FALSE);ClockHigh(t);Wire(t,SDA,TRUE);
+    SetLine(t,SDA,FALSE);ClockHigh(t);SetLine(t,SDA,TRUE);
 }
 static BOOLEAN Pulse(TOUCH *t,BOOLEAN output,UCHAR *bit) {
-    Wire(t,SDA,output);
+    SetLine(t,SDA,output);
     if(!ClockHigh(t))return FALSE;
     *bit=(UCHAR)(READ_REGISTER_ULONG(t->pin[SDA]+1)&1);
-    Wire(t,SCL,FALSE);return TRUE;
+    SetLine(t,SCL,FALSE);return TRUE;
 }
 static BOOLEAN WriteByte(TOUCH *t,UCHAR value) {
     UCHAR bit=0;
@@ -189,7 +189,7 @@ static NTSTATUS SyStop(WDFDEVICE device,WDF_POWER_DEVICE_STATE next) {
     TOUCH *t=DeviceContext(device);
     WdfSpinLockAcquire(t->schedule);t->running=FALSE;WdfSpinLockRelease(t->schedule);
     WdfTimerStop(t->timer,TRUE);
-    ReleaseContacts(t);Wire(t,SDA,TRUE);Wire(t,SCL,TRUE);
+    ReleaseContacts(t);SetLine(t,SDA,TRUE);SetLine(t,SCL,TRUE);
     return STATUS_SUCCESS;
 }
 static NTSTATUS SyAdd(WDFDRIVER driver,PWDFDEVICE_INIT init) {

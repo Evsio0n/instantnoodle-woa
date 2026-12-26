@@ -21,7 +21,7 @@ static SERVICE_STATUS serviceStatus;
 static HANDLE stopEvent;
 typedef struct {DWORD magic,epoch,serial,stable,valid,native,up,down,power,errors;} State;
 
-static HANDLE openButtons(void){
+static HANDLE OpenButtons(void){
  HDEVINFO list=SetupDiGetClassDevsW(&gpioNotify,NULL,NULL,DIGCF_PRESENT|DIGCF_DEVICEINTERFACE);
  if(list==INVALID_HANDLE_VALUE)return INVALID_HANDLE_VALUE;
  SP_DEVICE_INTERFACE_DATA id={.cbSize=sizeof(id)};
@@ -34,7 +34,7 @@ static HANDLE openButtons(void){
  SetupDiDestroyDeviceInfoList(list);
  return file;
 }
-static BOOL sample(ReadBlock query,HANDLE block,DWORD *valid,DWORD *bits){
+static BOOL ReadKeyState(ReadBlock query,HANDLE block,DWORD *valid,DWORD *bits){
  union {ULONGLONG align;BYTE data[2048];} buf;
  ULONG size=sizeof(buf.data);
  if(query(block,&size,buf.data)!=ERROR_SUCCESS || size<offsetof(WNODE_ALL_DATA,FixedInstanceSize)+4 || size>sizeof(buf.data))return FALSE;
@@ -51,16 +51,16 @@ static BOOL sample(ReadBlock query,HANDLE block,DWORD *valid,DWORD *bits){
  if(d[0]!=0x4f || d[1]!=0x38 || (d[2]&~7) || (d[3]&~d[2]))return FALSE;
  *valid=d[2];*bits=d[3];return TRUE;
 }
-static void saveState(HANDLE f,State *s){
+static void SaveState(HANDLE f,State *s){
  DWORD n;s->serial++;SetFilePointer(f,0,NULL,FILE_BEGIN);WriteFile(f,s,sizeof(*s),&n,NULL);
 }
-static DWORD WINAPI control(DWORD code,DWORD type,void *data,void *ctx){
+static DWORD WINAPI ServiceControl(DWORD code,DWORD type,void *data,void *ctx){
  (void)type;(void)data;(void)ctx;
  if(code==SERVICE_CONTROL_STOP||code==SERVICE_CONTROL_SHUTDOWN){SetEvent(stopEvent);return NO_ERROR;}return ERROR_CALL_NOT_IMPLEMENTED;
 }
-static VOID WINAPI service(DWORD argc,WCHAR **argv){
+static VOID WINAPI ServiceMain(DWORD argc,WCHAR **argv){
  (void)argc;(void)argv;
- serviceHandle=RegisterServiceCtrlHandlerExW(L"OP8BoardKeys",control,NULL);if(!serviceHandle)return;
+ serviceHandle=RegisterServiceCtrlHandlerExW(L"OP8BoardKeys",ServiceControl,NULL);if(!serviceHandle)return;
  serviceStatus.dwServiceType=SERVICE_WIN32_OWN_PROCESS;serviceStatus.dwCurrentState=SERVICE_START_PENDING;serviceStatus.dwWaitHint=3000;SetServiceStatus(serviceHandle,&serviceStatus);
  stopEvent=CreateEventW(NULL,TRUE,FALSE,NULL);
  HANDLE f=CreateFileW(statePath,GENERIC_WRITE,FILE_SHARE_READ,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
@@ -72,13 +72,13 @@ static VOID WINAPI service(DWORD argc,WCHAR **argv){
  if(!stopEvent||f==INVALID_HANDLE_VALUE||!open||!query||!close){serviceStatus.dwWin32ExitCode=ERROR_PROC_NOT_FOUND;goto done;}
  serviceStatus.dwCurrentState=SERVICE_RUNNING;serviceStatus.dwControlsAccepted=SERVICE_ACCEPT_STOP|SERVICE_ACCEPT_SHUTDOWN;SetServiceStatus(serviceHandle,&serviceStatus);
  DWORD prev=0,previousValid=0,armed=0,ticks=0,sent=0;
- saveState(f,&s);
+ SaveState(f,&s);
  while(WaitForSingleObject(stopEvent,25)==WAIT_TIMEOUT){
   ticks++;
-  if(!block){if(open(&keyData,1,&block)!=0){block=NULL;s.errors++;saveState(f,&s);if(WaitForSingleObject(stopEvent,900)!=WAIT_TIMEOUT)break;continue;}}
+  if(!block){if(open(&keyData,1,&block)!=0){block=NULL;s.errors++;SaveState(f,&s);if(WaitForSingleObject(stopEvent,900)!=WAIT_TIMEOUT)break;continue;}}
   DWORD bits=0,valid=0;
-  if(!sample(query,block,&valid,&bits)){close(block);block=NULL;previousValid=0;s.valid=0;s.errors++;saveState(f,&s);if(WaitForSingleObject(stopEvent,200)!=WAIT_TIMEOUT)break;continue;}
-  if(buttons==INVALID_HANDLE_VALUE && !(s.stable&6) && (ticks%100==1)){buttons=openButtons();s.native=buttons!=INVALID_HANDLE_VALUE;saveState(f,&s);}
+  if(!ReadKeyState(query,block,&valid,&bits)){close(block);block=NULL;previousValid=0;s.valid=0;s.errors++;SaveState(f,&s);if(WaitForSingleObject(stopEvent,200)!=WAIT_TIMEOUT)break;continue;}
+  if(buttons==INVALID_HANDLE_VALUE && !(s.stable&6) && (ticks%100==1)){buttons=OpenButtons();s.native=buttons!=INVALID_HANDLE_VALUE;SaveState(f,&s);}
   DWORD original=s.stable,oldValid=s.valid;
   for(DWORD k=0;k<3;k++){
    DWORD mask=1u<<k;
@@ -98,7 +98,7 @@ static VOID WINAPI service(DWORD argc,WCHAR **argv){
    }
   }
   s.valid=valid;prev=bits;previousValid=valid;
-  if(original!=s.stable||oldValid!=valid||ticks%80==0)saveState(f,&s);
+  if(original!=s.stable||oldValid!=valid||ticks%80==0)SaveState(f,&s);
  }
 done:
  if(block&&close)close(block);
@@ -106,22 +106,22 @@ done:
  if(f!=INVALID_HANDLE_VALUE)CloseHandle(f);if(stopEvent)CloseHandle(stopEvent);
  serviceStatus.dwControlsAccepted=0;serviceStatus.dwCurrentState=SERVICE_STOPPED;SetServiceStatus(serviceHandle,&serviceStatus);
 }
-static void key(WORD vk,BOOL up){
+static void SendKey(WORD vk,BOOL up){
  INPUT in={0};in.type=INPUT_KEYBOARD;in.ki.wVk=vk;in.ki.dwFlags=up?KEYEVENTF_KEYUP:0;SendInput(1,&in,sizeof(in));
 }
-static void desktop(void){
+static void RunDesktopHelper(void){
  DWORD prev=0,epoch=0,sent=0;
  for(;;){
   State s={0};DWORD n=0;
   HANDLE f=CreateFileW(statePath,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
   if(f!=INVALID_HANDLE_VALUE){ReadFile(f,&s,sizeof(s),&n,NULL);CloseHandle(f);}
   if(n!=sizeof(s)||s.magic!=0x324b384f||s.native||s.epoch!=epoch){
-   for(DWORD k=1;k<=2;k++)if(sent&(1u<<k))key(k==1?VK_VOLUME_UP:VK_VOLUME_DOWN,TRUE);
+   for(DWORD k=1;k<=2;k++)if(sent&(1u<<k))SendKey(k==1?VK_VOLUME_UP:VK_VOLUME_DOWN,TRUE);
    sent=0;prev=s.stable;epoch=s.epoch;
   }else{
    for(DWORD k=1;k<=2;k++){DWORD mask=1u<<k;WORD vk=k==1?VK_VOLUME_UP:VK_VOLUME_DOWN;
-    if(!(s.valid&mask)){if(sent&mask){key(vk,TRUE);sent&=~mask;}continue;}
-    if((prev^s.stable)&mask){if(s.stable&mask){key(vk,FALSE);sent|=mask;}else if(sent&mask){key(vk,TRUE);sent&=~mask;}}
+    if(!(s.valid&mask)){if(sent&mask){SendKey(vk,TRUE);sent&=~mask;}continue;}
+    if((prev^s.stable)&mask){if(s.stable&mask){SendKey(vk,FALSE);sent|=mask;}else if(sent&mask){SendKey(vk,TRUE);sent&=~mask;}}
    }
    prev=s.stable;
   }
@@ -129,7 +129,7 @@ static void desktop(void){
  }
 }
 int wmain(int argc, wchar_t **argv){
- if(argc==2 && wcscmp(argv[1],L"--desktop")==0)desktop();
- else{SERVICE_TABLE_ENTRYW table[]={{L"OP8BoardKeys",service},{NULL,NULL}};StartServiceCtrlDispatcherW(table);}
+ if(argc==2 && wcscmp(argv[1],L"--desktop")==0)RunDesktopHelper();
+ else{SERVICE_TABLE_ENTRYW table[]={{L"OP8BoardKeys",ServiceMain},{NULL,NULL}};StartServiceCtrlDispatcherW(table);}
  return 0;
 }

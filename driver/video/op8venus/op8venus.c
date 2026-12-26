@@ -30,7 +30,7 @@ static ULONG ReadOption(PCWSTR name)
 
 /* Keep the stage in memory even when registry tracing is disabled. */
 static BOOLEAN Trace;
-void MarkR(VD4_RESULT *r, ULONG stage, BOOLEAN flush)
+void SetResultProgress(VD4_RESULT *r, ULONG stage, BOOLEAN flush)
 {
     r->Stage = stage;
     if (!flush || !Trace) return;
@@ -105,7 +105,7 @@ static VOID Decoder(PVOID context)
         c->codedHeight = r->StreamHeight = S.Height;
         c->codec = r->Codec = S.Codec;
         c->arenaBytes = PlanBytes(S.Codec, S.Width, S.Height) - PlanPictures(S.Codec, S.Width, S.Height) + 0x10000;       /* rounding of both plans */
-        r->TimerRes = ExSetTimerResolution(10000, TRUE);        /* 1 ms: Pump() and the waits sleep 1 ms at a time */
+        r->TimerRes = ExSetTimerResolution(10000, TRUE);        /* 1 ms: WaitForEvents() and the waits sleep 1 ms at a time */
         ULONG k = StepBegin(c, VD4_STEP_GATE, TRUE);
         PowerGate(r);
         StepEnd(c, k, r->GateOk ? 0 : VD4_ST_FAILED, r->GateMask);
@@ -113,7 +113,7 @@ static VOID Decoder(PVOID context)
         ExSetTimerResolution(0, FALSE);
         if (r->Leaked) S.Leaked = TRUE;
         r->WorkerUs = Since(c);
-        Mark(c, VD4_STEP_DONE, FALSE);
+        SetProgress(c, VD4_STEP_DONE, FALSE);
         if (Trace) {
             WriteValue(L"Result", REG_BINARY, r, sizeof(*r));   /* most recent decoder record */
             ZwFlushKey(ParametersKey);
@@ -131,7 +131,7 @@ static void Enter(void)
 static void Leave(void) { KeSetEvent(&S.Lock, IO_NO_INCREMENT, FALSE); KeLeaveCriticalRegion(); }
 
 /* Under the lock: end the decoder of `file` (any owner when NULL) and wait until its thread is gone. */
-static void Stop(PFILE_OBJECT file)
+static void StopSession(PFILE_OBJECT file)
 {
     if (!S.Thread || (file && S.Owner != file)) return;
     InterlockedExchange(&S.Closing, 1);
@@ -149,7 +149,7 @@ static BOOLEAN WaitOrGone(PKEVENT event)
     return KeWaitForMultipleObjects(2, objects, WaitAny, Executive, KernelMode, FALSE, NULL, NULL) == STATUS_WAIT_0;
 }
 
-static NTSTATUS Open(PFILE_OBJECT file, const OP8V_OPEN *in, OP8V_OPENED *out)
+static NTSTATUS OpenSession(PFILE_OBJECT file, const OP8V_OPEN *in, OP8V_OPENED *out)
 {
     OBJECT_ATTRIBUTES attrs;
     HANDLE thread;
@@ -186,7 +186,7 @@ static NTSTATUS Open(PFILE_OBJECT file, const OP8V_OPEN *in, OP8V_OPENED *out)
     ZwClose(thread);
     S.Owner = file;
     if (!WaitOrGone(&S.Ready) || !S.Opened) {
-        Stop(NULL);
+        StopSession(NULL);
         return STATUS_DEVICE_NOT_READY;
     }
     out->Version = OP8V_VERSION;
@@ -244,7 +244,7 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT device, PIRP irp)
         break;
     case IRP_MJ_CLEANUP:
         Enter();
-        Stop(at->FileObject);
+        StopSession(at->FileObject);
         Leave();
         break;
     case IRP_MJ_CLOSE:          /* CLEANUP already releases the file-owned decoder */
@@ -257,7 +257,7 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT device, PIRP irp)
         case IOCTL_OP8V_OPEN: {
             if (in != sizeof(OP8V_OPEN) || out < sizeof(OP8V_OPENED)) { status = STATUS_INVALID_PARAMETER; break; }
             OP8V_OPEN o = *(OP8V_OPEN *)buffer;
-            status = Open(at->FileObject, &o, buffer);
+            status = OpenSession(at->FileObject, &o, buffer);
             if (NT_SUCCESS(status)) done = sizeof(OP8V_OPENED);
             break;
         }
@@ -267,7 +267,7 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT device, PIRP irp)
             break;
         case IOCTL_OP8V_CLOSE:
             if (!S.Thread || S.Owner != at->FileObject) status = STATUS_INVALID_DEVICE_STATE;
-            else Stop(at->FileObject);
+            else StopSession(at->FileObject);
             break;
         default:
             status = STATUS_INVALID_DEVICE_REQUEST;

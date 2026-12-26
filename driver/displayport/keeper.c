@@ -31,8 +31,8 @@ static const struct { ULONGLONG pa; ULONG bytes; } Blocks[DP_BLOCKS] = {
     [DP_P0] = {0x0ae91000, 0x100}, [DP_INTF] = {0x0ae6b000, 0x300}, [DP_MDP] = {0x0ae01000, 0x100}, [DP_PANEL] = {0x0ae6b800, 0x300},
     [DP_CTL] = {0x0ae02000, 0xc00}};
 static volatile UCHAR *Block[DP_BLOCKS];
-static uint32_t IoRead(void *ctx, enum dp_block b, uint32_t o) { UNREFERENCED_PARAMETER(ctx); return Rd(Block[b], o); }
-static void IoWrite(void *ctx, enum dp_block b, uint32_t o, uint32_t v) { UNREFERENCED_PARAMETER(ctx); Wr(Block[b], o, v); }
+static uint32_t IoRead(void *ctx, enum dp_block b, uint32_t o) { UNREFERENCED_PARAMETER(ctx); return ReadReg(Block[b], o); }
+static void IoWrite(void *ctx, enum dp_block b, uint32_t o, uint32_t v) { UNREFERENCED_PARAMETER(ctx); WriteReg(Block[b], o, v); }
 static VOID Sleep(ULONG ms)
 {
     LARGE_INTEGER d;
@@ -65,11 +65,11 @@ static VOID Publish(BOOLEAN irq)
     if (Configured && Shown)
         word = 1u | (Cc + 1) << 8 | Pin << 16 | (Hpd ? 2u : 0) | (Hpd && irq ? 4u : 0);
     ExNotifyCallback(State.Object, (PVOID)(ULONG_PTR)word, (PVOID)(ULONG_PTR)0x38504431);
-    Put(L"Told", word);
+    SaveValue(L"Told", word);
 }
 
 /* ---- the plug ---- */
-static UCHAR T8(UCHAR reg) { UCHAR v = 0xee; return SpmiRead(Tc, reg, &v) ? v : 0xee; }
+static UCHAR ReadTypecReg(UCHAR reg) { UCHAR v = 0xee; return SpmiRead(Tc, reg, &v) ? v : 0xee; }
 static VOID VconnOff(VOID)
 {
     UCHAR v;
@@ -82,21 +82,21 @@ static VOID Detach(VOID)
     UCHAR m = 0x10;
     ULONG t;
     SpmiRead(Tc, 0x44, &m);
-    Say("[%5lu] plug: off for 1.5 s, so that the other side starts over\n", Now() - T0);
+    LogPrint("[%5lu] plug: off for 1.5 s, so that the other side starts over\n", NowMs() - T0);
     SpmiWrite(Tc, 0x44, 0x01);
     Sleep(1500);
-    for (t = Now(); !SpmiWrite(Tc, 0x44, m == 0x01 ? 0x10 : m) && Now() - t < 5000;)
+    for (t = NowMs(); !SpmiWrite(Tc, 0x44, m == 0x01 ? 0x10 : m) && NowMs() - t < 5000;)
         KeStallExecutionProcessor(1000);
-    DetachedAt = Now();
+    DetachedAt = NowMs();
 }
 /* on a crash: VCONN off, or the recovery mode is not seen by a computer afterwards. No mapping at this level. */
 static VOID NTAPI OnCrash(PVOID buffer, ULONG length)
 {
     ULONG k;
     UNREFERENCED_PARAMETER(buffer); UNREFERENCED_PARAMETER(length);
-    Wr(VconnPage, 0x10, 0x01);
-    Wr(VconnPage, 0, 0x46u << 4);
-    for (k = 0; k < 2000 && !(Rd(VconnPage, 8) & 1); k++)
+    WriteReg(VconnPage, 0x10, 0x01);
+    WriteReg(VconnPage, 0, 0x46u << 4);
+    for (k = 0; k < 2000 && !(ReadReg(VconnPage, 8) & 1); k++)
         KeStallExecutionProcessor(1);
 }
 
@@ -110,31 +110,31 @@ static BOOLEAN AskDisplay(VOID)
     BOOLEAN good = FALSE;
     dp_aux_start(&Io);
     r = dp_dpcd_write(&Io, 0x600, &on, 1, &raw);
-    Say("[%5lu] aux: display awake: %u (causes %08x)\n", Now() - T0, r, raw);
+    LogPrint("[%5lu] aux: display awake: %u (causes %08x)\n", NowMs() - T0, r, raw);
     r = dp_dpcd_read(&Io, 0, d, 15, &raw);
-    Put(L"Aux", r);
+    SaveValue(L"Aux", r);
     if (r != DP_AUX_OK) {
-        Say("[%5lu] aux: the display's abilities: %u (causes %08x)\n", Now() - T0, r, raw);
+        LogPrint("[%5lu] aux: the display's abilities: %u (causes %08x)\n", NowMs() - T0, r, raw);
         return FALSE;
     }
-    Say("[%5lu] aux: DPCD %02x, up to %u.%02u Gbit/s on %u lanes, port behind %02x\n", Now() - T0, d[0], d[1] * 27 / 100, d[1] * 27 % 100, d[2] & 0x1f, d[5]);
-    Say("[%5lu] aux: abilities %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", Now() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6],
+    LogPrint("[%5lu] aux: DPCD %02x, up to %u.%02u Gbit/s on %u lanes, port behind %02x\n", NowMs() - T0, d[0], d[1] * 27 / 100, d[1] * 27 % 100, d[2] & 0x1f, d[5]);
+    LogPrint("[%5lu] aux: abilities %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", NowMs() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6],
         d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14]);
-    Put(L"Rate", d[1]);
-    Put(L"Lanes", d[2] & 0x1f);
+    SaveValue(L"Rate", d[1]);
+    SaveValue(L"Lanes", d[2] & 0x1f);
     if ((d[14] & 0x80) && dp_dpcd_read(&Io, 0x2200, d, 16, &raw) == DP_AUX_OK)
-        Say("[%5lu] aux: more abilities %02x %02x %02x %02x %02x %02x %02x\n", Now() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
+        LogPrint("[%5lu] aux: more abilities %02x %02x %02x %02x %02x %02x %02x\n", NowMs() - T0, d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
     if (dp_dpcd_read(&Io, 0x200, d, 6, &raw) == DP_AUX_OK)
-        Say("[%5lu] aux: %u displays behind it, status %02x %02x %02x %02x\n", Now() - T0, d[0] & 0x3f, d[2], d[3], d[4], d[5]);
+        LogPrint("[%5lu] aux: %u displays behind it, status %02x %02x %02x %02x\n", NowMs() - T0, d[0] & 0x3f, d[2], d[3], d[4], d[5]);
     r = dp_edid_read(&Io, 0, edid, &raw);
     if (r == DP_AUX_OK)
         good = dp_edid_good(edid, 0);
-    Put(L"EdidGood", good);
+    SaveValue(L"EdidGood", good);
     if (good && dp_edid_mode(edid, &w, &h, &f)) {
-        Put(L"Width", w);
-        Put(L"Height", h);
+        SaveValue(L"Width", w);
+        SaveValue(L"Height", h);
     }
-    Say("[%5lu] aux: EDID %u (causes %08x), %s, wants %u x %u at %u.%02u, %u more blocks\n", Now() - T0, r, raw, good ? "right" : "NOT right", w, h, f / 100,
+    LogPrint("[%5lu] aux: EDID %u (causes %08x), %s, wants %u x %u at %u.%02u, %u more blocks\n", NowMs() - T0, r, raw, good ? "right" : "NOT right", w, h, f / 100,
         f % 100, good ? edid[126] : 0);
     RtlZeroMemory(edid, sizeof(edid));
     return TRUE;
@@ -143,25 +143,25 @@ static VOID HpdSet(ULONG hpd, BOOLEAN irq)
 {
     BOOLEAN rose = hpd && !Hpd, fell = !hpd && Hpd;
     Hpd = hpd;
-    Put(L"Hpd", hpd);
+    SaveValue(L"Hpd", hpd);
     if (rose && !AskDisplay()) {
-        LogOut();
+        LogFlush();
         return; /* a display that does not answer is not shown to Windows */
     }
     if (rose)
-        Shown = Get(L"Tell", 0) == 1;
+        Shown = ReadValue(L"Tell", 0) == 1;
     if (Shown && (rose || fell || irq)) {
-        Say("[%5lu] display driver told: %s%s\n", Now() - T0, hpd ? "a display is there" : "gone", irq ? ", it asks for attention" : "");
-        LogOut();
+        LogPrint("[%5lu] display driver told: %s%s\n", NowMs() - T0, hpd ? "a display is there" : "gone", irq ? ", it asks for attention" : "");
+        LogFlush();
         Publish(irq);
     }
-    LogOut();
+    LogFlush();
 }
 VOID MatchOutput(VOID)
 {
     static ULONG lines;
     if (dp_match_output(&Io) && lines++ < 40)
-        Say("[%5lu] pixel block: set as the display driver meant it\n", Now() - T0);
+        LogPrint("[%5lu] pixel block: set as the display driver meant it\n", NowMs() - T0);
 }
 
 VOID GuardPanel(VOID)
@@ -169,13 +169,13 @@ VOID GuardPanel(VOID)
     static ULONG lines;
     ULONG n = dp_panel_restore(&Io, &Panel);
     if (n && lines++ < 40)
-        Say("[%5lu] panel: %lu of its tear check words had been changed, put back\n", Now() - T0, n);
+        LogPrint("[%5lu] panel: %lu of its tear check words had been changed, put back\n", NowMs() - T0, n);
 }
 
 static VOID LeaveMode(PCSTR why)
 {
     BOOLEAN was = Shown;
-    Say("[%5lu] leaving DisplayPort mode: %s\n", Now() - T0, why);
+    LogPrint("[%5lu] leaving DisplayPort mode: %s\n", NowMs() - T0, why);
     Configured = FALSE;
     Hpd = 0;
     if (was) {
@@ -187,11 +187,11 @@ static VOID LeaveMode(PCSTR why)
     if (PhyTouched && !dp_clocks_missing(&Io))
         dp_phy_to_usb(&Io, &Kept);
     PhyTouched = FALSE;
-    PdOff();
+    PdStop();
     VconnOff();
     FsaSet(0);
-    Put(L"Hpd", 0);
-    Put(L"DpActive", 0);
+    SaveValue(L"Hpd", 0);
+    SaveValue(L"DpActive", 0);
 }
 
 static const ULONG Offer = 1u << 29 | 1u << 26 | 1u << 25 | 100u << 10 | 90u; /* 5 V 900 mA */
@@ -205,12 +205,12 @@ static ULONG Negotiate(UCHAR misc, UCHAR src)
     UCHAR v;
     if ((src & 4) && SpmiRead(Tc, 0x46, &v)) /* the adapter's own supply on the other CC pin */
         SpmiWrite(Tc, 0x46, (UCHAR)((v & ~7) | 3 | (misc & MISC_CC2 ? 0 : 4)));
-    PdOn();
+    PdStart();
     for (k = 0; k < 50 && !got && !Stop; k++) {
-        if ((T8(0x0b) & (MISC_ATTACHED | 0x40)) != (MISC_ATTACHED | 0x40))
+        if ((ReadTypecReg(0x0b) & (MISC_ATTACHED | 0x40)) != (MISC_ATTACHED | 0x40))
             return 80;
         if (PdSend(1, 1, &Offer)) {
-            for (t = Now(); !got && Now() - t < 150;)
+            for (t = NowMs(); !got && NowMs() - t < 150;)
                 got = PdWait(10, &header, o) && (header >> 12 & 7) && (header & 0x1f) == 2;
         } else
             Sleep(150);
@@ -245,28 +245,28 @@ static ULONG Negotiate(UCHAR misc, UCHAR src)
         return 86;
     Cc = misc & MISC_CC2 ? 1 : 0;
     Pin = pin == 4 ? 3 : 5;
-    Say("[%5lu] DisplayPort mode: plug side %lu, pins %c, status %08lx\n", Now() - T0, Cc + 1, pin == 4 ? 'C' : 'E', status);
+    LogPrint("[%5lu] DisplayPort mode: plug side %lu, pins %c, status %08lx\n", NowMs() - T0, Cc + 1, pin == 4 ? 'C' : 'E', status);
     if (FsaSet(Cc ? 2 : 1))
         return 87;
     missing = dp_clocks_missing(&Io);
     if (missing) {
-        Say("[%5lu] phy: clocks not on: %lx; nothing touched\n", Now() - T0, missing);
+        LogPrint("[%5lu] phy: clocks not on: %lx; nothing touched\n", NowMs() - T0, missing);
         return 88;
     }
     PhyTouched = TRUE;
     got = dp_phy_to_dp(&Io, &Kept, Cc);
-    Say("[%5lu] phy: was mode %x (1 USB3, 2 DP) side %x, USB clock %x, reference current %x; now %s\n", Now() - T0, Kept.mode, Kept.typec, Kept.usb, Kept.refgen,
+    LogPrint("[%5lu] phy: was mode %x (1 USB3, 2 DP) side %x, USB clock %x, reference current %x; now %s\n", NowMs() - T0, Kept.mode, Kept.typec, Kept.usb, Kept.refgen,
         got ? "DP" : "NOT DP");
     if (!got)
         return 89;
     Configured = TRUE;
-    Put(L"DpActive", 1);
+    SaveValue(L"DpActive", 1);
     if (status >> 7 & 1)
         HpdSet(1, FALSE);
     return 0;
 }
 /* in the mode: whatever the adapter says; FALSE: start over */
-static BOOLEAN Serve(VOID)
+static BOOLEAN AnswerMessages(VOID)
 {
     USHORT header;
     ULONG o[7], k, n, type, nak;
@@ -303,12 +303,12 @@ static VOID WatchLink(VOID)
     MatchOutput();
     now = dp_link_now(&Io);
     if (now != last && lines++ < 200)
-        Say("[%5lu] link: %s, %lu lanes, %s (%03lx)\n", Now() - T0, now & 1 ? "on" : "off", now >> 4 & 7,
+        LogPrint("[%5lu] link: %s, %lu lanes, %s (%03lx)\n", NowMs() - T0, now & 1 ? "on" : "off", now >> 4 & 7,
             now >> 23 & 1 ? "picture" : now >> 24 & 1 ? "idle" : now >> 16 ? "training" : "nothing", now >> 16);
     last = now;
 }
 /* the PHY's two supplies, shared with others: only looked at */
-static VOID SaySupplies(VOID)
+static VOID LogSupplies(VOID)
 {
     static const struct { ULONG peripheral; PCSTR name; } s[] = {{0x151, "L18A"}, {0x148, "L9A"}};
     ULONG k;
@@ -319,7 +319,7 @@ static VOID SaySupplies(VOID)
         SpmiRead(c, 0x41, &high);
         SpmiRead(c, 0x45, &mode);
         SpmiRead(c, 0x46, &on);
-        Say("[%5lu] supply %s: %u mV, mode %02x (7 full, 4 low), enable %02x\n", Now() - T0, s[k].name, low | high << 8, mode, on);
+        LogPrint("[%5lu] supply %s: %u mV, mode %02x (7 full, 4 low), enable %02x\n", NowMs() - T0, s[k].name, low | high << 8, mode, on);
     }
 }
 
@@ -331,24 +331,24 @@ static VOID KeeperMain(PVOID ctx)
     UNREFERENCED_PARAMETER(ctx);
     KeSetSystemAffinityThreadEx(0xf0);
     Publish(FALSE);
-    SaySupplies();
-    Say("[%5lu] panel: its tear check %s\n", Now() - T0, dp_panel_keep(&Io, &Panel) ? "kept" : "NOT kept, not a panel's own values");
+    LogSupplies();
+    LogPrint("[%5lu] panel: its tear check %s\n", NowMs() - T0, dp_panel_keep(&Io, &Panel) ? "kept" : "NOT kept, not a panel's own values");
     while (!Stop) {
         if (InterlockedExchange(&Replay, 0))
             Publish(FALSE);
         GuardPanel();
         if (state == ACTIVE && ++tick % 10) { /* messages every 5 ms, the plug every 50 */
-            if (!Serve()) {
+            if (!AnswerMessages()) {
                 LeaveMode("hard reset");
                 state = IDLE;
                 Detach();
             }
             WatchLink();
-            LogOut();
+            LogFlush();
             Sleep(5);
             continue;
         }
-        misc = T8(0x0b);
+        misc = ReadTypecReg(0x0b);
         if (misc == 0xee || (misc & (MISC_ATTACHED | 0x40)) != (MISC_ATTACHED | 0x40)) {
             if (misc == 0xee || (state == ACTIVE && ++gone < 3)) { /* unread, or not yet sure */
                 Sleep(20);
@@ -357,13 +357,13 @@ static VOID KeeperMain(PVOID ctx)
             if (state == ACTIVE)
                 LeaveMode("unplugged");
             if (state != IDLE)
-                Say("[%5lu] plug: nothing there (%02x)\n", Now() - T0, misc);
-            if (Now() - DetachedAt > 4000)
+                LogPrint("[%5lu] plug: nothing there (%02x)\n", NowMs() - T0, misc);
+            if (NowMs() - DetachedAt > 4000)
                 tries = 0;
             state = IDLE;
             gone = 0;
             first = FALSE;
-            LogOut();
+            LogFlush();
             Sleep(200);
             continue;
         }
@@ -372,13 +372,13 @@ static VOID KeeperMain(PVOID ctx)
             Sleep(state == ACTIVE ? 5 : 200);
             continue;
         }
-        src = T8(0x08);
+        src = ReadTypecReg(0x08);
         if ((misc & MISC_READY) != MISC_READY || src == 0xee || !(src & 0x1f)) {
             Sleep(50);
             continue;
         }
         if (!(src & 0x0c)) {
-            Say("[%5lu] plug: not an adapter (%02x): left alone\n", Now() - T0, src);
+            LogPrint("[%5lu] plug: not an adapter (%02x): left alone\n", NowMs() - T0, src);
             state = GIVEN_UP;
             continue;
         }
@@ -388,19 +388,19 @@ static VOID KeeperMain(PVOID ctx)
             continue;
         }
         Sleep(100);
-        Say("[%5lu] plug: an adapter (%02x %02x)\n", Now() - T0, misc, src);
+        LogPrint("[%5lu] plug: an adapter (%02x %02x)\n", NowMs() - T0, misc, src);
         KeSetPriorityThread(KeGetCurrentThread(), LOW_REALTIME_PRIORITY); /* the other side waits only milliseconds */
         e = Negotiate(misc, src);
         KeSetPriorityThread(KeGetCurrentThread(), 8);
-        Put(L"Err", e);
+        SaveValue(L"Err", e);
         if (!e)
             state = ACTIVE;
         else {
-            Say("[%5lu] no DisplayPort: step %lu\n", Now() - T0, e);
+            LogPrint("[%5lu] no DisplayPort: step %lu\n", NowMs() - T0, e);
             if (e >= 87)
                 LeaveMode("not complete");
             else {
-                PdOff();
+                PdStop();
                 VconnOff();
             }
             if (tries++ < 1)
@@ -408,12 +408,12 @@ static VOID KeeperMain(PVOID ctx)
             else
                 state = GIVEN_UP;
         }
-        LogOut();
+        LogFlush();
     }
     if (state == ACTIVE)
         LeaveMode("stopped");
-    Say("[%5lu] stopped\n", Now() - T0);
-    LogOut();
+    LogPrint("[%5lu] stopped\n", NowMs() - T0);
+    LogFlush();
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
@@ -441,11 +441,11 @@ NTSTATUS KeeperStart(VOID)
     KeInitializeEvent(&Wake, NotificationEvent, FALSE);
     KeInitializeCallbackRecord(&BugRecord);
     for (k = 0; k < DP_BLOCKS; k++)
-        if (!(Block[k] = Map(Blocks[k].pa, Blocks[k].bytes)))
+        if (!(Block[k] = MapRegisters(Blocks[k].pa, Blocks[k].bytes)))
             goto poor;
     Tc = SpmiChannel(0x215, TRUE);
     if (Tc < 0 || !PdFind()) {
-        Say("the power chip's Type-C or PD channel is not ours (%ld)\n", Tc);
+        LogPrint("the power chip's Type-C or PD channel is not ours (%ld)\n", Tc);
         s = STATUS_DEVICE_NOT_READY;
         goto out;
     }

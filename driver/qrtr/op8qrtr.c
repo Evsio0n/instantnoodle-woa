@@ -34,12 +34,12 @@ static void Store(PCWSTR name,ULONG type,const void *data,ULONG size)
     ZwSetValueKey(Key,&n,0,type,(PVOID)data,size);
 }
 
-static void Word(PCWSTR name,ULONG data){Store(name,REG_DWORD,&data,sizeof(data));}
+static void StoreDword(PCWSTR name,ULONG data){Store(name,REG_DWORD,&data,sizeof(data));}
 
-static void Stamp(PCWSTR name){ULONG64 ms=KeQueryInterruptTime()/10000;Store(name,REG_QWORD,&ms,sizeof(ms));}
+static void StoreUptime(PCWSTR name){ULONG64 ms=KeQueryInterruptTime()/10000;Store(name,REG_QWORD,&ms,sizeof(ms));}
 
 /* Caller holds Guard. Fields of the returned edge are read and written under Guard. */
-static EDGE *Find(ULONG64 token)
+static EDGE *FindEdge(ULONG64 token)
 {
     for(ULONG i=0;token && i<QrDomainCount;i++) if(Edges[i].token==token) return &Edges[i];
     return NULL;
@@ -73,14 +73,14 @@ static NTSTATUS Attach(enum qr_domain domain,ULONG64 *token)
 
 static void Detach(ULONG64 token)
 {
-    ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard); EDGE *e=FindEdge(token);
     if(e) RtlZeroMemory(e,sizeof(*e));
     ExReleaseFastMutex(&Guard); if(e) Publish((enum qr_domain)(e-Edges));
 }
 
 static bool Update(ULONG64 token,bool add,uint32_t service,uint32_t instance,uint32_t node,uint32_t port)
 {
-    ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard); EDGE *e=FindEdge(token);
     bool changed=e && op8_qrtr_server_event(&e->dir,add,service,instance,node,port);
     if(changed && e->node==node && e->port==port) e->client=0;
     ExReleaseFastMutex(&Guard); if(changed) Publish((enum qr_domain)(e-Edges));
@@ -89,14 +89,14 @@ static bool Update(ULONG64 token,bool add,uint32_t service,uint32_t instance,uin
 
 static void Forget(ULONG64 token,uint32_t node,bool all)
 {
-    ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard); EDGE *e=FindEdge(token);
     if(e){op8_qrtr_forget(&e->dir,node,all);if(all || e->node==node)e->client=0;}
     ExReleaseFastMutex(&Guard);if(e) Publish((enum qr_domain)(e-Edges));
 }
 
 static bool Lookup(ULONG64 token,bool address,uint32_t a,uint32_t b,struct op8_qrtr_server *out)
 {
-    ExAcquireFastMutex(&Guard); EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard); EDGE *e=FindEdge(token);
     const struct op8_qrtr_server *row=NULL;
     if(e) row=address ? op8_qrtr_at(&e->dir,a,b) : op8_qrtr_find(&e->dir,a,b);
     if(row)*out=*row;
@@ -106,16 +106,16 @@ static bool Lookup(ULONG64 token,bool address,uint32_t a,uint32_t b,struct op8_q
 C_ASSERT(sizeof(struct qr_snapshot)==sizeof(struct op8_qrtr_directory));
 static bool Snapshot(ULONG64 token,struct qr_snapshot *out)
 {
-    ExAcquireFastMutex(&Guard);EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard);EDGE *e=FindEdge(token);
     if(e)RtlCopyMemory(out,&e->dir,sizeof(*out));
     ExReleaseFastMutex(&Guard);return e!=NULL;
 }
 
 /* Each edge has one binding. A change of the bound server (same node and port), a BYE from its node
    or forgetting all nodes clears it. */
-static bool Bind(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
+static bool BindClient(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
 {
-    ExAcquireFastMutex(&Guard);EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard);EDGE *e=FindEdge(token);
     bool found=e && client && client<0xfffe && op8_qrtr_at(&e->dir,node,port)!=NULL;
     bool changed=found && (e->client!=client || e->node!=node || e->port!=port);
     if(changed){e->client=client;e->node=node;e->port=port;++e->binds;}
@@ -124,7 +124,7 @@ static bool Bind(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
 
 static bool Accept(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
 {
-    ExAcquireFastMutex(&Guard);EDGE *e=Find(token);
+    ExAcquireFastMutex(&Guard);EDGE *e=FindEdge(token);
     bool ok=e && client && e->client==client && e->node==node && e->port==port;
     /* Publish the first delivery and then every 1024th delivery after it. */
     bool sample=ok && ((++e->delivered & 1023)==1);
@@ -135,7 +135,7 @@ static bool Accept(ULONG64 token,uint32_t client,uint32_t node,uint32_t port)
 static bool Decode(ULONG64 token,const void *packet,unsigned bytes,unsigned maximum,struct hk_qrtr_wire_datagram *d)
 {
     ExAcquireFastMutex(&Guard);
-    bool active=Find(token)!=NULL;
+    bool active=FindEdge(token)!=NULL;
     ExReleaseFastMutex(&Guard);
     if(!active || hk_qrtr_wire_decode(packet,bytes,maximum,d)!=0)return false;
     if(d->version==HK_QRTR_WIRE_VERSION_2 && d->to_node==UINT16_MAX)d->to_node=UINT32_MAX;
@@ -150,7 +150,7 @@ static void Ready(ULONG64 token)
     ExReleaseFastMutex(&Guard);
 }
 
-static const struct qr_api Api={sizeof(Api),OP8_QRTR_ABI,Attach,Detach,Update,Forget,Lookup,Snapshot,Bind,Accept,Decode,Ready};
+static const struct qr_api Api={sizeof(Api),OP8_QRTR_ABI,Attach,Detach,Update,Forget,Lookup,Snapshot,BindClient,Accept,Decode,Ready};
 
 static NTSTATUS Dispatch(PDEVICE_OBJECT dev,PIRP irp)
 {
@@ -187,13 +187,13 @@ static NTSTATUS WaitReady(PKEVENT event,LONG seconds)
     return s==STATUS_WAIT_1 ? STATUS_SUCCESS : s==STATUS_WAIT_0 ? STATUS_CANCELLED : s;
 }
 
-static NTSTATUS Load(PCWSTR path)
+static NTSTATUS LoadDriver(PCWSTR path)
 {
     UNICODE_STRING n;RtlInitUnicodeString(&n,path); return ZwLoadDriver(&n);
 }
 
 /* A missing file or directory means no skip request. */
-static NTSTATUS Skipped(PCWSTR path,BOOLEAN *skip)
+static NTSTATUS ServiceIsSkipped(PCWSTR path,BOOLEAN *skip)
 {
     UNICODE_STRING n; OBJECT_ATTRIBUTES a; FILE_NETWORK_OPEN_INFORMATION b;
     RtlInitUnicodeString(&n,path);InitializeObjectAttributes(&a,&n,OBJ_CASE_INSENSITIVE|OBJ_KERNEL_HANDLE,NULL,NULL);
@@ -207,20 +207,20 @@ static NTSTATUS StartDsps(void)
     BOOLEAN noSlpi,noAdsp;
     NTSTATUS s=WaitReady(&Smmu,90);
     if(s!=STATUS_SUCCESS)return s;
-    Stamp(L"SmmuReadyMs");
-    s=Skipped(L"\\??\\C:\\op8\\noslpi",&noSlpi);if(!NT_SUCCESS(s))return s;
-    s=Skipped(L"\\??\\C:\\op8\\noadsp",&noAdsp);if(!NT_SUCCESS(s))return s;
+    StoreUptime(L"SmmuReadyMs");
+    s=ServiceIsSkipped(L"\\??\\C:\\op8\\noslpi",&noSlpi);if(!NT_SUCCESS(s))return s;
+    s=ServiceIsSkipped(L"\\??\\C:\\op8\\noadsp",&noAdsp);if(!NT_SUCCESS(s))return s;
     if(!noSlpi){
-        Stamp(L"SlpiStartMs");
-        s=Load(L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\op8slpi");
-        Word(L"SlpiLoadStatus",s);if(!NT_SUCCESS(s) && s!=STATUS_IMAGE_ALREADY_LOADED)return s;
+        StoreUptime(L"SlpiStartMs");
+        s=LoadDriver(L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\op8slpi");
+        StoreDword(L"SlpiLoadStatus",s);if(!NT_SUCCESS(s) && s!=STATUS_IMAGE_ALREADY_LOADED)return s;
         s=WaitReady(&SlpiReady,90);if(s!=STATUS_SUCCESS)return s;
-        Stamp(L"SlpiHandoffMs");
+        StoreUptime(L"SlpiHandoffMs");
     }
     if(!noAdsp){
-        Stamp(L"AdspStartMs");
-        s=Load(L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\op8adsp");
-        Word(L"AdspLoadStatus",s);if(s==STATUS_IMAGE_ALREADY_LOADED)s=STATUS_SUCCESS;
+        StoreUptime(L"AdspStartMs");
+        s=LoadDriver(L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\op8adsp");
+        StoreDword(L"AdspLoadStatus",s);if(s==STATUS_IMAGE_ALREADY_LOADED)s=STATUS_SUCCESS;
     }
     return s;
 }
@@ -228,7 +228,7 @@ static NTSTATUS StartDsps(void)
 static void StartWorker(PVOID unused)
 {
     UNREFERENCED_PARAMETER(unused);
-    NTSTATUS s=StartDsps();Word(L"LaunchStatus",s);Stamp(L"DispatchFinishedMs");PsTerminateSystemThread(s);
+    NTSTATUS s=StartDsps();StoreDword(L"LaunchStatus",s);StoreUptime(L"DispatchFinishedMs");PsTerminateSystemThread(s);
 }
 
 static void Unload(PDRIVER_OBJECT d)
@@ -263,7 +263,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT d,PUNICODE_STRING path)
     d->MajorFunction[IRP_MJ_CREATE]=d->MajorFunction[IRP_MJ_CLOSE]=Dispatch;
     d->MajorFunction[IRP_MJ_CLEANUP]=d->MajorFunction[IRP_MJ_INTERNAL_DEVICE_CONTROL]=Dispatch;
     d->DriverUnload=Unload; device->Flags&=~DO_DEVICE_INITIALIZING;
-    Generation=KeQueryInterruptTime();Stamp(L"RouterStartMs");Word(L"InterfaceVersion",OP8_QRTR_ABI);
+    Generation=KeQueryInterruptTime();StoreUptime(L"RouterStartMs");StoreDword(L"InterfaceVersion",OP8_QRTR_ABI);
     Publish(QrSlpi);Publish(QrAdsp);
 
     /* The directory also runs on its own when NativeLaunch is absent or zero. */

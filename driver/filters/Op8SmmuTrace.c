@@ -13,7 +13,7 @@ static volatile UINT64 *Marker;
 
 /* Word 44 allocates sequence numbers. Publish each of the six slots by writing
    its sequence last, after the timestamp and event/status pair. */
-static VOID Mark(UINT32 event, UINT32 value)
+static VOID RecordEvent(UINT32 event, UINT32 value)
 {
     if (!Marker)
         return;
@@ -49,14 +49,14 @@ static VOID MapMarker(VOID)
     Marker = candidate;
     for (ULONG i = 44; i < 64; ++i)
         Marker[i] = 0;
-    Mark(1, 0);
+    RecordEvent(1, 0);
 }
 
 static NTSTATUS Complete(PDEVICE_OBJECT device, PIRP irp, PVOID context)
 {
     FILTER_EXTENSION *extension = device->DeviceExtension;
     ULONG event = (ULONG)(ULONG_PTR)context;
-    Mark(event, (UINT32)irp->IoStatus.Status);
+    RecordEvent(event, (UINT32)irp->IoStatus.Status);
     if (irp->PendingReturned)
         IoMarkIrpPending(irp);
     IoReleaseRemoveLock(&extension->RemoveLock, irp);
@@ -80,7 +80,7 @@ static NTSTATUS Forward(PDEVICE_OBJECT device, PIRP irp)
         code = 0x20 | ((ULONG)stack->Parameters.Power.Type << 8) |
                ((ULONG)stack->Parameters.Power.State.DeviceState << 16);
     if (stack->MajorFunction == IRP_MJ_PNP && stack->MinorFunction == IRP_MN_REMOVE_DEVICE) {
-        Mark(0x30, 0);
+        RecordEvent(0x30, 0);
         IoSkipCurrentIrpStackLocation(irp);
         status = IoCallDriver(extension->Lower, irp);
         IoReleaseRemoveLockAndWait(&extension->RemoveLock, irp);
@@ -89,7 +89,7 @@ static NTSTATUS Forward(PDEVICE_OBJECT device, PIRP irp)
         return status;
     }
     if (code) {
-        Mark(code, 0);
+        RecordEvent(code, 0);
         IoCopyCurrentIrpStackLocationToNext(irp);
         IoSetCompletionRoutine(irp, Complete, (VOID *)(ULONG_PTR)(code | 0x80), TRUE, TRUE, TRUE);
         return IoCallDriver(extension->Lower, irp);
@@ -107,20 +107,20 @@ static NTSTATUS AddDevice(PDRIVER_OBJECT driver, PDEVICE_OBJECT pdo)
     PDEVICE_OBJECT filter = NULL;
     NTSTATUS status = IoCreateDevice(driver, sizeof(FILTER_EXTENSION), NULL, FILE_DEVICE_UNKNOWN, 0, FALSE, &filter);
     if (!NT_SUCCESS(status)) {
-        Mark(2, (UINT32)status);
+        RecordEvent(2, (UINT32)status);
         return status;
     }
     FILTER_EXTENSION *extension = filter->DeviceExtension;
     IoInitializeRemoveLock(&extension->RemoveLock, 'F8pO', 0, 0);
     status = IoAttachDeviceToDeviceStackSafe(filter, pdo, &extension->Lower);
     if (!NT_SUCCESS(status)) {
-        Mark(2, (UINT32)status);
+        RecordEvent(2, (UINT32)status);
         IoDeleteDevice(filter);
         return status;
     }
     filter->Flags |= extension->Lower->Flags & (DO_BUFFERED_IO | DO_DIRECT_IO | DO_POWER_PAGABLE);
     filter->Flags &= ~DO_DEVICE_INITIALIZING;
-    Mark(2, 0);
+    RecordEvent(2, 0);
     return STATUS_SUCCESS;
 }
 

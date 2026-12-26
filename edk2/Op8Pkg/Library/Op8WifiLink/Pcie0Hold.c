@@ -36,12 +36,12 @@ EFI_STATUS RadioVote(CONST CHAR8 *, UINT32, BOOLEAN);
 EFI_STATUS RadioBcm(BOOLEAN);
 
 static EFI_BOOT_SERVICES *bs;
-static inline uint32_t rd(UINTN a) { return *(volatile UINT32 *)a; }
-static inline void wr(UINTN a, UINT32 v) { *(volatile UINT32 *)a = v; __asm__ volatile("dsb sy" ::: "memory"); }
+static inline uint32_t ReadReg(UINTN a) { return *(volatile UINT32 *)a; }
+static inline void WriteReg(UINTN a, UINT32 v) { *(volatile UINT32 *)a = v; __asm__ volatile("dsb sy" ::: "memory"); }
 static void sleep_us(UINT32 n) { bs->Stall(n); }
-static UINTN pin(unsigned n) { return 0x0f900000UL + 4096UL * n; }
-static void mux(unsigned n, unsigned f, unsigned pull, unsigned ma) { wr(pin(n), pull | (f << 2) | ((ma / 2 - 1) << 6)); }
-static void output(unsigned n, bool high, unsigned pull, unsigned ma) { wr(pin(n) + 4, high ? 2 : 0); wr(pin(n), pull | ((ma / 2 - 1) << 6) | 0x200); }
+static UINTN PinRegister(unsigned n) { return 0x0f900000UL + 4096UL * n; }
+static void SetPinFunction(unsigned n, unsigned f, unsigned pull, unsigned ma) { WriteReg(PinRegister(n), pull | (f << 2) | ((ma / 2 - 1) << 6)); }
+static void SetPinOutput(unsigned n, bool high, unsigned pull, unsigned ma) { WriteReg(PinRegister(n) + 4, high ? 2 : 0); WriteReg(PinRegister(n), pull | ((ma / 2 - 1) << 6) | 0x200); }
 
 #define GCC_PHYS                0x00100000ul
 #define GCC_VOTE                0x52008
@@ -124,8 +124,8 @@ static const uint16_t phy_sequence[][2] = {
 	{ 0x844, 0x03 },
 };
 
-static UINTN gcc(UINT32 offset) { return GCC_PHYS + offset; }
-static void set_bits(UINTN a, UINT32 clear, UINT32 bits) { wr(a, (rd(a) & ~clear) | bits); (void)rd(a); }
+static UINTN GccRegister(UINT32 offset) { return GCC_PHYS + offset; }
+static void set_bits(UINTN a, UINT32 clear, UINT32 bits) { WriteReg(a, (ReadReg(a) & ~clear) | bits); (void)ReadReg(a); }
 static bool clocked, domain_attempted;
 static UINT32 clocks_before[5], gdsc_before;
 static const uint32_t clock_restore_offsets[] = { GCC_VOTE, GCC_PCIE0_REFGEN_CBCR, GCC_PCIE_WIFI_CLKREF,
@@ -134,7 +134,7 @@ static const uint32_t clock_restore_offsets[] = { GCC_VOTE, GCC_PCIE0_REFGEN_CBC
 static bool branch_on(UINTN enable, uint32_t bit, uint32_t cbcr)
 {
 	set_bits(enable, 0, bit);
-	for (unsigned us = 0; cbcr != 0 && (rd(gcc(cbcr)) & CBCR_OFF); us += 10) {
+	for (unsigned us = 0; cbcr != 0 && (ReadReg(GccRegister(cbcr)) & CBCR_OFF); us += 10) {
 		if (us > 2000)
 			return false;
 		sleep_us(10);
@@ -143,55 +143,55 @@ static bool branch_on(UINTN enable, uint32_t bit, uint32_t cbcr)
 }
 static bool rcg_set(uint32_t rcg, uint32_t source, uint32_t half_divider)
 {
-	uint32_t cfg = rd(gcc(rcg + 4));
+	uint32_t cfg = ReadReg(GccRegister(rcg + 4));
 	if ((cfg & 0x71f) == (source << 8 | half_divider))
 		return true;
-	wr(gcc(rcg + 4), (cfg & ~0x371fu) | source << 8 | half_divider);
-	set_bits(gcc(rcg), 0, RCG_UPDATE);
-	for (unsigned us = 0; rd(gcc(rcg)) & RCG_UPDATE; us += 10) {
+	WriteReg(GccRegister(rcg + 4), (cfg & ~0x371fu) | source << 8 | half_divider);
+	set_bits(GccRegister(rcg), 0, RCG_UPDATE);
+	for (unsigned us = 0; ReadReg(GccRegister(rcg)) & RCG_UPDATE; us += 10) {
 		if (us > 2000)
 			return false;
 		sleep_us(10);
 	}
 	return true;
 }
-static void reset_pulse(uint32_t bcr) { wr(gcc(bcr), 1); sleep_us(1000); wr(gcc(bcr), 0); sleep_us(1000); }
+static void reset_pulse(uint32_t bcr) { WriteReg(GccRegister(bcr), 1); sleep_us(1000); WriteReg(GccRegister(bcr), 0); sleep_us(1000); }
 static void clocks_off(void)
 {
 	for (unsigned i = 0; i < sizeof(clock_restore_offsets) / sizeof(clock_restore_offsets[0]); i++) {
 		uint32_t mask = i == 0 ? VOTES_ALL : 1;
-		set_bits(gcc(clock_restore_offsets[i]), mask, clocks_before[i] & mask);
+		set_bits(GccRegister(clock_restore_offsets[i]), mask, clocks_before[i] & mask);
 	}
 	sleep_us(100);
-	set_bits(gcc(GCC_PCIE_0_GDSCR), GDSC_COLLAPSE, gdsc_before & GDSC_COLLAPSE);
+	set_bits(GccRegister(GCC_PCIE_0_GDSCR), GDSC_COLLAPSE, gdsc_before & GDSC_COLLAPSE);
 	clocked = domain_attempted = false;
 	RadioBcm(FALSE);
 }
 static bool clocks_on(void)
 {
-	gdsc_before = rd(gcc(GCC_PCIE_0_GDSCR));
+	gdsc_before = ReadReg(GccRegister(GCC_PCIE_0_GDSCR));
 	for (unsigned i = 0; i < sizeof(clock_restore_offsets) / sizeof(clock_restore_offsets[0]); i++)
-		clocks_before[i] = rd(gcc(clock_restore_offsets[i]));
+		clocks_before[i] = ReadReg(GccRegister(clock_restore_offsets[i]));
 	domain_attempted = true;
 	if (EFI_ERROR(RadioBcm(TRUE)))
 		return false;
-	set_bits(gcc(GCC_PCIE_0_GDSCR), GDSC_COLLAPSE, 0);
-	for (unsigned us = 0; !(rd(gcc(GCC_PCIE_0_GDSCR)) & GDSC_ON); us += 10) {
+	set_bits(GccRegister(GCC_PCIE_0_GDSCR), GDSC_COLLAPSE, 0);
+	for (unsigned us = 0; !(ReadReg(GccRegister(GCC_PCIE_0_GDSCR)) & GDSC_ON); us += 10) {
 		if (us > 5000)
 			return false;
 		sleep_us(10);
 	}
 	if (!rcg_set(GCC_PCIE_0_AUX_RCG, 0, 1) || !rcg_set(GCC_PCIE_REFGEN_RCG, 1, 11))
 		return false;
-	if (!branch_on(gcc(GCC_AGGRE_NOC_PCIE_TBU), 1, GCC_AGGRE_NOC_PCIE_TBU) ||
-	    !branch_on(gcc(GCC_DDRSS_PCIE_SF_TBU), 1, GCC_DDRSS_PCIE_SF_TBU) ||
-	    !branch_on(gcc(GCC_PCIE_WIFI_CLKREF), 1, GCC_PCIE_WIFI_CLKREF) ||
-	    !branch_on(gcc(GCC_PCIE0_REFGEN_CBCR), 1, GCC_PCIE0_REFGEN_CBCR) ||
-	    !branch_on(gcc(GCC_VOTE), 1u << 3, GCC_PCIE_0_AUX_CBCR) ||
-	    !branch_on(gcc(GCC_VOTE), 1u << 2, GCC_PCIE_0_CFG_AHB_CBCR) ||
-	    !branch_on(gcc(GCC_VOTE), 1u << 1, GCC_PCIE_0_MSTR_AXI_CBCR) ||
-	    !branch_on(gcc(GCC_VOTE), 1u << 0, GCC_PCIE_0_SLV_AXI_CBCR) ||
-	    !branch_on(gcc(GCC_VOTE), 1u << 5, GCC_PCIE_0_SLV_Q2A_CBCR))
+	if (!branch_on(GccRegister(GCC_AGGRE_NOC_PCIE_TBU), 1, GCC_AGGRE_NOC_PCIE_TBU) ||
+	    !branch_on(GccRegister(GCC_DDRSS_PCIE_SF_TBU), 1, GCC_DDRSS_PCIE_SF_TBU) ||
+	    !branch_on(GccRegister(GCC_PCIE_WIFI_CLKREF), 1, GCC_PCIE_WIFI_CLKREF) ||
+	    !branch_on(GccRegister(GCC_PCIE0_REFGEN_CBCR), 1, GCC_PCIE0_REFGEN_CBCR) ||
+	    !branch_on(GccRegister(GCC_VOTE), 1u << 3, GCC_PCIE_0_AUX_CBCR) ||
+	    !branch_on(GccRegister(GCC_VOTE), 1u << 2, GCC_PCIE_0_CFG_AHB_CBCR) ||
+	    !branch_on(GccRegister(GCC_VOTE), 1u << 1, GCC_PCIE_0_MSTR_AXI_CBCR) ||
+	    !branch_on(GccRegister(GCC_VOTE), 1u << 0, GCC_PCIE_0_SLV_AXI_CBCR) ||
+	    !branch_on(GccRegister(GCC_VOTE), 1u << 5, GCC_PCIE_0_SLV_Q2A_CBCR))
 		return false;
 	reset_pulse(GCC_PCIE_0_BCR);
 	reset_pulse(GCC_PCIE_0_PHY_BCR);
@@ -205,16 +205,16 @@ static bool link_train(void)
 	set_bits(DBI_PHYS + DBI_GEN2_CTRL, 0x1f00, 1u << 8);
 	set_bits(DBI_PHYS + DBI_GEN3_RELATED, 1, 0);
 	set_bits(DBI_PHYS + DBI_MISC_CONTROL, 0, 1);
-	wr(DBI_PHYS + DBI_SPCIE_CAP, 0x55555555);
+	WriteReg(DBI_PHYS + DBI_SPCIE_CAP, 0x55555555);
 	set_bits(DBI_PHYS + DBI_MISC_CONTROL, 1, 0);
 	set_bits(DBI_PHYS + DBI_LINK_CONTROL2, 0xf, 2);
 	set_bits(DBI_PHYS + DBI_DEVICE_CONTROL, 0x7000, 5u << 12);
 	set_bits(PARF_PHYS + PARF_LTSSM, 0, 1u << 8);
 	for (unsigned tries = 0; tries <= 20; tries++) {
 		sleep_us(5000);
-		status = rd(DBI_PHYS + ELBI_SYS_STTS);
-		link = rd(DBI_PHYS + DBI_LINK_STATUS);
-		if ((status & XMLH_LINK_UP) && (link & 1u << 29) && rd(DBI_PHYS) != 0xffffffffu) {
+		status = ReadReg(DBI_PHYS + ELBI_SYS_STTS);
+		link = ReadReg(DBI_PHYS + DBI_LINK_STATUS);
+		if ((status & XMLH_LINK_UP) && (link & 1u << 29) && ReadReg(DBI_PHYS) != 0xffffffffu) {
 			link_status = link;
 			return true;
 		}
@@ -225,59 +225,59 @@ static bool link_train(void)
 static void iatu_region(unsigned region, UINT32 type, UINT32 base, UINT32 limit, UINT32 target, UINT32 enable)
 {
 	UINTN r = IATU_PHYS + region * 0x200u;
-	wr(r + IATU_CTRL2, 0);
-	wr(r + IATU_CTRL1, type);
-	wr(r + IATU_LBAR, base);
-	wr(r + IATU_UBAR, 0);
-	wr(r + IATU_LAR, limit);
-	wr(r + IATU_LTAR, target);
-	wr(r + IATU_UTAR, 0);
-	wr(r + IATU_CTRL2, enable);
+	WriteReg(r + IATU_CTRL2, 0);
+	WriteReg(r + IATU_CTRL1, type);
+	WriteReg(r + IATU_LBAR, base);
+	WriteReg(r + IATU_UBAR, 0);
+	WriteReg(r + IATU_LAR, limit);
+	WriteReg(r + IATU_LTAR, target);
+	WriteReg(r + IATU_UTAR, 0);
+	WriteReg(r + IATU_CTRL2, enable);
 }
 static bool pcie_on(void)
 {
 	uint32_t ready = 0;
-	output(PIN_PERST, false, 1, 2);
-	mux(PIN_CLKREQ, 1, 3, 2);
-	mux(PIN_WAKE, 0, 3, 2);
+	SetPinOutput(PIN_PERST, false, 1, 2);
+	SetPinFunction(PIN_CLKREQ, 1, 3, 2);
+	SetPinFunction(PIN_WAKE, 0, 3, 2);
 	sleep_us(1000);
 	if (!clocks_on())
 		return false;
-	wr(PARF_PHYS + PARF_DEVICE_TYPE, 0x4);
+	WriteReg(PARF_PHYS + PARF_DEVICE_TYPE, 0x4);
 	set_bits(PARF_PHYS + PARF_PM_CTRL, 1u << 5, 0);
 	set_bits(PARF_PHYS + PARF_PHY_CTRL, 1, 0);
-	wr(PARF_PHYS + PARF_DBI_BASE_ADDR, 0);
-	wr(PARF_PHYS + PARF_SYS_CTRL, 0x365e);
+	WriteReg(PARF_PHYS + PARF_DBI_BASE_ADDR, 0);
+	WriteReg(PARF_PHYS + PARF_SYS_CTRL, 0x365e);
 	set_bits(PARF_PHYS + PARF_MHI_CLOCK_RESET_CTRL, 0, 1u << 4);
-	wr(PARF_PHYS + PARF_INT_ALL_MASK, 0);
-	wr(PARF_PHYS + PARF_SLV_ADDR_SPACE_SIZE, 0x4000000);
+	WriteReg(PARF_PHYS + PARF_INT_ALL_MASK, 0);
+	WriteReg(PARF_PHYS + PARF_SLV_ADDR_SPACE_SIZE, 0x4000000);
 	set_bits(PARF_PHYS + PARF_AXI_MSTR_WR_ADDR_HALT, 0, 1u << 31);
 	for (unsigned i = 0; i < sizeof(phy_sequence) / sizeof(phy_sequence[0]); i++) {
-		wr(PHY_PHYS + phy_sequence[i][0], phy_sequence[i][1]);
-		(void)rd(PHY_PHYS + phy_sequence[i][0]);
+		WriteReg(PHY_PHYS + phy_sequence[i][0], phy_sequence[i][1]);
+		(void)ReadReg(PHY_PHYS + phy_sequence[i][0]);
 	}
 	sleep_us(1000);
-	branch_on(gcc(GCC_VOTE), 1u << 4, 0);
-	for (unsigned tries = 0; tries <= 10 && ((ready = rd(PHY_PHYS + PHY_STATUS)) & 1u << 6); tries++)
+	branch_on(GccRegister(GCC_VOTE), 1u << 4, 0);
+	for (unsigned tries = 0; tries <= 10 && ((ready = ReadReg(PHY_PHYS + PHY_STATUS)) & 1u << 6); tries++)
 		sleep_us(1000);
 	if (ready & 1u << 6)
 		return false;
 	sleep_us(10000);
-	output(PIN_PERST, true, 1, 2);
+	SetPinOutput(PIN_PERST, true, 1, 2);
 	sleep_us(1000);
 	if (!link_train())
 		return false;
 	/* root port as a PCI-PCI bridge with bus numbers 0/1/1 (Linux dw_pcie_setup_rc) */
 	set_bits(DBI_PHYS + DBI_MISC_CONTROL, 0, 1);
-	wr(DBI_PHYS + 0x08, (rd(DBI_PHYS + 0x08) & 0xff) | 0x06040000u);
+	WriteReg(DBI_PHYS + 0x08, (ReadReg(DBI_PHYS + 0x08) & 0xff) | 0x06040000u);
 	set_bits(DBI_PHYS + DBI_MISC_CONTROL, 1, 0);
-	wr(DBI_PHYS + 0x18, (rd(DBI_PHYS + 0x18) & 0xff000000u) | 0x00010100u);
+	WriteReg(DBI_PHYS + 0x18, (ReadReg(DBI_PHYS + 0x18) & 0xff000000u) | 0x00010100u);
 	iatu_region(0, 0x4, (UINT32)CONF_PHYS, (UINT32)CONF_PHYS + 0xfffff, 0, (1u << 31) | (1u << 28));
 	iatu_region(1, 0x0, (UINT32)MEM_PHYS, (UINT32)MEM_LIMIT, (UINT32)MEM_PHYS, 1u << 31);
-	return rd(CONF_PHYS) == 0x110117cbu;
+	return ReadReg(CONF_PHYS) == 0x110117cbu;
 }
 
-static EFI_STATUS install(UINT8 *table, UINTN length)
+static EFI_STATUS InstallTable(UINT8 *table, UINTN length)
 {
 	EFI_GUID id = EFI_ACPI_TABLE_PROTOCOL_GUID;
 	EFI_ACPI_TABLE_PROTOCOL *tables = NULL;
@@ -326,7 +326,7 @@ CONST UINT32 *Op8Pcie0Report(VOID) { return report; }
 #define PARF_BDF_TO_SID_CFG 0x2c00u   /* bit 0 bypasses the table (Linux sets it only in endpoint mode) */
 #define PCIE0_SID        0x1c00u
 #define PCIE0_SID_MASK   0x7fu
-static BOOLEAN mapped(UINTN address)
+static BOOLEAN IsMapped(UINTN address)
 {
 	UINT64 el, par;
 	__asm__ volatile("mrs %0, CurrentEL" : "=r"(el));
@@ -343,16 +343,16 @@ static void pcie0_stream(void)
 	/* PARF BDF-to-SID hash table (CRC-8, polynomial 0x07, of the big-endian BDF): BDF 0 hashes to 0 with an all-zero
 	   entry (offset 0), BDF 0x100 to 0x15: BDF << 16 | (0x1c01 - 0x1c00) << 8 | next 0. */
 	for (unsigned i = 0; i < 256; i++)
-		wr(PARF_PHYS + PARF_BDF_TO_SID + 4 * i, 0);
-	wr(PARF_PHYS + PARF_BDF_TO_SID + 4 * 0x15, 0x0100u << 16 | 1u << 8);
-	report[15] = rd(PARF_PHYS + PARF_BDF_TO_SID + 4 * 0x15);
-	report[16] = rd(PARF_PHYS + PARF_BDF_TO_SID_CFG);
+		WriteReg(PARF_PHYS + PARF_BDF_TO_SID + 4 * i, 0);
+	WriteReg(PARF_PHYS + PARF_BDF_TO_SID + 4 * 0x15, 0x0100u << 16 | 1u << 8);
+	report[15] = ReadReg(PARF_PHYS + PARF_BDF_TO_SID + 4 * 0x15);
+	report[16] = ReadReg(PARF_PHYS + PARF_BDF_TO_SID_CFG);
 	set_bits(PARF_PHYS + PARF_BDF_TO_SID_CFG, 1, 0);
-	report[17] = rd(PARF_PHYS + PARF_BDF_TO_SID_CFG);
+	report[17] = ReadReg(PARF_PHYS + PARF_BDF_TO_SID_CFG);
 	report[8] = 1;
-	if (!mapped(SMMU_PHYS) || !mapped(SMMU_PHYS + 0x1000))
+	if (!IsMapped(SMMU_PHYS) || !IsMapped(SMMU_PHYS + 0x1000))
 		return;
-	UINT32 scr0 = rd(SMMU_PHYS), idr0 = rd(SMMU_PHYS + 0x20), idr1 = rd(SMMU_PHYS + 0x24);
+	UINT32 scr0 = ReadReg(SMMU_PHYS), idr0 = ReadReg(SMMU_PHYS + 0x20), idr1 = ReadReg(SMMU_PHYS + 0x24);
 	report[9] = scr0; report[10] = idr0; report[11] = idr1;
 	report[8] = 2;
 	/* stream matching (IDR0.SMS), 15-bit SMRs (SCR0.EXIDENABLE clear), a plausible group/bank count */
@@ -364,7 +364,7 @@ static void pcie0_stream(void)
 	report[8] = 3;
 	int slot = -1;
 	for (int i = (int)groups - 1; i >= 0; i--) {
-		UINT32 smr = rd(SMMU_PHYS + SMMU_SMR + 4 * i);
+		UINT32 smr = ReadReg(SMMU_PHYS + SMMU_SMR + 4 * i);
 		if (!(smr & 1u << 31)) {
 			if (slot < 0)
 				slot = i;
@@ -373,7 +373,7 @@ static void pcie0_stream(void)
 		UINT32 id = smr & 0x7fff, mask = smr >> 16 & 0x7fff;
 		if (((id ^ PCIE0_SID) & ~(mask | PCIE0_SID_MASK) & 0x7fff) == 0) {   /* something already claims these streams */
 			report[12] = (UINT32)i | 3u << 16;
-			report[13] = rd(SMMU_PHYS + SMMU_S2CR + 4 * i);
+			report[13] = ReadReg(SMMU_PHYS + SMMU_S2CR + 4 * i);
 			report[14] = smr;
 			report[8] = 4;
 			return;
@@ -390,44 +390,44 @@ static void pcie0_stream(void)
 	UINT64 current_el;
 	__asm__ volatile("mrs %0, CurrentEL" : "=r"(current_el));
 	if (current_el != 8)
-		wr(s2cr, 1u << 16 | 0xff);                   /* TYPE bypass, CBNDX 0xff, PRIVCFG default */
-	if (current_el == 8 || (rd(s2cr) >> 16 & 3) != 1) {
+		WriteReg(s2cr, 1u << 16 | 0xff);                   /* TYPE bypass, CBNDX 0xff, PRIVCFG default */
+	if (current_el == 8 || (ReadReg(s2cr) >> 16 & 3) != 1) {
 		/* bypass not kept: emulate it with a free context bank in 57..63 (S1 translate / S2 bypass, SCTLR.M = 0) */
 		UINTN page = (idr1 & 1u << 31) ? 0x10000 : 0x1000;
 		UINT32 cb = 0;
 		for (UINT32 c = (banks < 64 ? banks : 64) - 1; c >= 57 && !cb; c--) {
 			/* QHEE shows an unused bank's CBAR as 0; the hardware at EL2 holds 0x00020000 there (S1 translate, S2 fault, VMID 0),
 			   so at EL2 that value counts as unused too. */
-			UINT32 cbar = rd(SMMU_PHYS + page + 4 * c);
+			UINT32 cbar = ReadReg(SMMU_PHYS + page + 4 * c);
 			if (cbar != 0 && !(current_el == 8 && cbar == 0x00020000u))   /* GR1 CBAR not at reset */
 				continue;
 			BOOLEAN routed = FALSE;
 			for (UINT32 i = 0; i < groups && !routed; i++)
-				routed = (rd(SMMU_PHYS + SMMU_SMR + 4 * i) & 1u << 31) && (rd(SMMU_PHYS + SMMU_S2CR + 4 * i) & 0x300ff) == c;
+				routed = (ReadReg(SMMU_PHYS + SMMU_SMR + 4 * i) & 1u << 31) && (ReadReg(SMMU_PHYS + SMMU_S2CR + 4 * i) & 0x300ff) == c;
 			if (!routed)
 				cb = c;
 		}
 		UINTN cbregs = SMMU_PHYS + page * (2ul << (idr1 >> 28 & 7)) + page * cb;
-		if (!cb || !mapped(cbregs)) {
-			wr(s2cr, 2u << 16 | 0xff);                   /* leave the slot as it was: fault, SMR invalid */
+		if (!cb || !IsMapped(cbregs)) {
+			WriteReg(s2cr, 2u << 16 | 0xff);                   /* leave the slot as it was: fault, SMR invalid */
 			return;
 		}
-		wr(cbregs, 2u << 22 | 1u << 20 | 0xfu << 16);    /* SCTLR: M 0, bypass attributes Normal WB, inner shareable */
+		WriteReg(cbregs, 2u << 22 | 1u << 20 | 0xfu << 16);    /* SCTLR: M 0, bypass attributes Normal WB, inner shareable */
 		/* GR1 CBAR: S1 translate, S2 bypass. At EL2 this is the hardware's own stage-2 bypass, whose attributes come from CBAR
 		   (QHEE supplied them at EL1). MemAttr 0 there would be Device-nGnRnE, the strongest type, and wins when combined with
 		   the SCTLR attributes above; so, as Linux arm_smmu_write_context_bank does for every stage-1 bank, the weakest types
 		   are given (BPSHCFG non-shareable, MemAttr write-back) and the SCTLR attributes decide. */
-		wr(SMMU_PHYS + page + 4 * cb, current_el == 8 ? (1u << 16 | 0xfu << 12 | 3u << 8) : 1u << 16);
-		wr(s2cr, cb);                                    /* TYPE translate to that bank */
+		WriteReg(SMMU_PHYS + page + 4 * cb, current_el == 8 ? (1u << 16 | 0xfu << 12 | 3u << 8) : 1u << 16);
+		WriteReg(s2cr, cb);                                    /* TYPE translate to that bank */
 		mode = 2 | (current_el == 8 ? 4u : 0u) | cb << 8;   /* 4: chosen at EL2 without trying bypass */
-		report[18] = rd(SMMU_PHYS + page + 4 * cb);
-		report[19] = rd(cbregs);
+		report[18] = ReadReg(SMMU_PHYS + page + 4 * cb);
+		report[19] = ReadReg(cbregs);
 	}
-	wr(smr, 1u << 31 | PCIE0_SID_MASK << 16 | PCIE0_SID);
+	WriteReg(smr, 1u << 31 | PCIE0_SID_MASK << 16 | PCIE0_SID);
 	__asm__ volatile("dsb sy; isb" ::: "memory");
 	report[12] = (UINT32)slot | mode << 16;
-	report[13] = rd(s2cr);
-	report[14] = rd(smr);
+	report[13] = ReadReg(s2cr);
+	report[14] = ReadReg(smr);
 	report[8] = 5;
 }
 VOID Op8Pcie0Publish(UINT64 marker)
@@ -458,17 +458,17 @@ EFI_STATUS Op8HoldPcie0ForWindows(EFI_BOOT_SERVICES *services, EFI_SYSTEM_TABLE 
 	}
 	report[0] = 2;
 	sleep_us(100000);
-	output(PIN_WLAN_EN, true, 3, 16);
+	SetPinOutput(PIN_WLAN_EN, true, 3, 16);
 	sleep_us(1000);
 	s = EFI_DEVICE_ERROR;
 	if (!pcie_on())
 		goto unwind;
 	report[0] = 3;
 	report[1] = link_status;
-	report[2] = rd(CONF_PHYS);
-	report[3] = rd(CONF_PHYS + 0x2c);
+	report[2] = ReadReg(CONF_PHYS);
+	report[3] = ReadReg(CONF_PHYS + 0x2c);
 	pcie0_stream();
-	s = install((UINT8 *)Pcie0Aml, sizeof(Pcie0Aml));
+	s = InstallTable((UINT8 *)Pcie0Aml, sizeof(Pcie0Aml));
 	report[4] = (UINT32)s;
 	if (EFI_ERROR(s))
 		goto unwind;
@@ -490,7 +490,7 @@ EFI_STATUS Op8HoldPcie0ForWindows(EFI_BOOT_SERVICES *services, EFI_SYSTEM_TABLE 
 		for (UINTN i = 0; i < sizeof(mcfg); i++)
 			sum += mcfg[i];
 		mcfg[9] = (UINT8)(0 - sum);
-		s = install(mcfg, sizeof(mcfg));
+		s = InstallTable(mcfg, sizeof(mcfg));
 		report[5] = (UINT32)s;
 	}
 	report[0] = 4;
@@ -498,14 +498,14 @@ EFI_STATUS Op8HoldPcie0ForWindows(EFI_BOOT_SERVICES *services, EFI_SYSTEM_TABLE 
 unwind:
 	report[7] = (UINT32)s;
 	if (acquired == 7) {
-		output(PIN_PERST, false, 1, 2);
+		SetPinOutput(PIN_PERST, false, 1, 2);
 		if (clocked) {
-			wr(PHY_PHYS + PHY_POWER_DOWN, 0);
+			WriteReg(PHY_PHYS + PHY_POWER_DOWN, 0);
 			set_bits(PARF_PHYS + PARF_PHY_CTRL, 0, 1);
 		}
 		if (domain_attempted)
 			clocks_off();
-		output(PIN_WLAN_EN, false, 1, 2);
+		SetPinOutput(PIN_WLAN_EN, false, 1, 2);
 	}
 	/* smpa6/smpf2/smpa5/smpc8 stay: Bluetooth holds them. Only the PCIe-only rails go. */
 	if (acquired >= 7)

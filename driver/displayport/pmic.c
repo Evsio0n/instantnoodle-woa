@@ -9,12 +9,12 @@
 
 static struct { ULONGLONG pa; volatile UCHAR *va; } Pages[8];
 
-static volatile UCHAR *Page(ULONGLONG pa)
+static volatile UCHAR *MapSpmiPage(ULONGLONG pa)
 {
     ULONG k;
     for (k = 0; k < RTL_NUMBER_OF(Pages); k++) {
         if (!Pages[k].va) {
-            Pages[k].va = Map(pa, 0x1000);
+            Pages[k].va = MapRegisters(pa, 0x1000);
             Pages[k].pa = pa;
         }
         if (Pages[k].pa == pa)
@@ -35,13 +35,13 @@ VOID SpmiUnmap(VOID)
 
 LONG SpmiChannel(ULONG peripheral, BOOLEAN writable)
 {
-    volatile UCHAR *core = Map(SPMI_CORE, 0x2000), *cnfg = Map(SPMI_CNFG, 0x1000);
+    volatile UCHAR *core = MapRegisters(SPMI_CORE, 0x2000), *cnfg = MapRegisters(SPMI_CNFG, 0x1000);
     LONG channel = -1;
     ULONG n;
-    if (core && cnfg && Rd(core, 0) >> 28 == 5)
+    if (core && cnfg && ReadReg(core, 0) >> 28 == 5)
         for (n = 0; n < 512 && channel < 0; n++) {
-            ULONG map = Rd(core, 0x900 + 4 * n);
-            if (map && (map >> 8 & 0xfff) == peripheral && (!writable || !(Rd(cnfg, 0x700 + 4 * n) & 7)))
+            ULONG map = ReadReg(core, 0x900 + 4 * n);
+            if (map && (map >> 8 & 0xfff) == peripheral && (!writable || !(ReadReg(cnfg, 0x700 + 4 * n) & 7)))
                 channel = (LONG)n;
         }
     if (core)
@@ -50,11 +50,11 @@ LONG SpmiChannel(ULONG peripheral, BOOLEAN writable)
         MmUnmapIoSpace((PVOID)cnfg, 0x1000);
     return channel;
 }
-static BOOLEAN Done(volatile UCHAR *c)
+static BOOLEAN WaitForTransfer(volatile UCHAR *c)
 {
     ULONG k, st;
     for (k = 0; k < 2000; k++) {
-        st = Rd(c, 8);
+        st = ReadReg(c, 8);
         if (st & 1)
             return !(st & 0xe);
         KeStallExecutionProcessor(1);
@@ -64,14 +64,14 @@ static BOOLEAN Done(volatile UCHAR *c)
 BOOLEAN SpmiReadOnce(LONG channel, UCHAR reg, UCHAR *value)
 {
     ULONGLONG a = SPMI_OBS + 0x80ULL * (ULONG)channel;
-    volatile UCHAR *page = channel < 0 ? NULL : Page(a & ~0xfffULL);
+    volatile UCHAR *page = channel < 0 ? NULL : MapSpmiPage(a & ~0xfffULL);
     if (!page)
         return FALSE;
     page += a & 0xfff;
-    Wr(page, 0, 1u << 27 | (ULONG)reg << 4);
-    if (!Done(page))
+    WriteReg(page, 0, 1u << 27 | (ULONG)reg << 4);
+    if (!WaitForTransfer(page))
         return FALSE;
-    *value = (UCHAR)Rd(page, 0x18);
+    *value = (UCHAR)ReadReg(page, 0x18);
     return TRUE;
 }
 BOOLEAN SpmiRead(LONG channel, UCHAR reg, UCHAR *value)
@@ -90,15 +90,15 @@ BOOLEAN SpmiRead(LONG channel, UCHAR reg, UCHAR *value)
     }
     return FALSE;
 }
-volatile UCHAR *SpmiWritePage(LONG channel) { return channel < 0 ? NULL : Page(SPMI_CHNLS + 0x10000ULL * (ULONG)channel); }
+volatile UCHAR *SpmiWritePage(LONG channel) { return channel < 0 ? NULL : MapSpmiPage(SPMI_CHNLS + 0x10000ULL * (ULONG)channel); }
 BOOLEAN SpmiWrite(LONG channel, UCHAR reg, UCHAR value)
 {
     volatile UCHAR *w = SpmiWritePage(channel);
     ULONG k;
     for (k = 0; w && k < TRIES; k++) {
-        Wr(w, 0x10, value);
-        Wr(w, 0, (ULONG)reg << 4);
-        if (Done(w))
+        WriteReg(w, 0x10, value);
+        WriteReg(w, 0, (ULONG)reg << 4);
+        if (WaitForTransfer(w))
             return TRUE;
         KeStallExecutionProcessor(50);
     }

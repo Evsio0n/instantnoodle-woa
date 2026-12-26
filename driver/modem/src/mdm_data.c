@@ -19,7 +19,7 @@ uint32_t mdm_qmap_frame(uint8_t *out, uint32_t size, uint8_t mux, const uint8_t 
 }
 
 /* a packet of our mux: counted and handed on */
-static void packet(struct mdm_data *d, const uint8_t *p, uint32_t n)
+static void forward_packet(struct mdm_data *d, const uint8_t *p, uint32_t n)
 {
     d->from_modem++;
     d->bytes_from_modem += n;
@@ -29,7 +29,7 @@ static void packet(struct mdm_data *d, const uint8_t *p, uint32_t n)
 
 /* a packet the modem sent on a reverse link (mdm_run.c, Wi-Fi calling): counted by what it is for, read
    from the protocol and the destination port alone. then handed to the program that carries them. */
-static void reverse(struct mdm_data *d, uint8_t mux, const uint8_t *p, uint32_t n)
+static void forward_reverse_packet(struct mdm_data *d, uint8_t mux, const uint8_t *p, uint32_t n)
 {
     uint32_t at = 0, kind = 3;
     d->rev_packets++;
@@ -60,11 +60,11 @@ void mdm_data_packet(struct mdm_data *d, const uint8_t *data, uint32_t length)
         if (data[o] & 0x80)
             d->commands++;
         else if (size > pad && data[o + 1] >= MDM_REV_MUX && data[o + 1] < MDM_REV_MUX + MDM_REV_LINKS)
-            reverse(d, data[o + 1], data + o + 4, size - pad);
+            forward_reverse_packet(d, data[o + 1], data + o + 4, size - pad);
         else if (size > pad && data[o + 1] != MDM_DATA_MUX)
             d->other_mux++;
         else if (size > pad)
-            packet(d, data + o + 4, size - pad);
+            forward_packet(d, data + o + 4, size - pad);
         o += 4 + size;
     }
 }

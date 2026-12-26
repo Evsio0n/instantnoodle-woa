@@ -10,4 +10,4 @@
 extern PDRIVER_OBJECT DrvObj;
 extern OP8_WD Wd;
 extern ULONG El2Path;
-VOID Boot(VOID);
+VOID BootDsp(VOID);

@@ -55,7 +55,7 @@ ULONG Op8GnssWant(struct op8gnss *g)
 }
 
 /* Sessions given up: one by its number, or all of a handle that is closed; with none left the last place is wiped. */
-static BOOLEAN End(struct op8gnss *g, WDFFILEOBJECT file, const ULONG *id)
+static BOOLEAN EndSessions(struct op8gnss *g, WDFFILEOBJECT file, const ULONG *id)
 {
     KIRQL irql;
     BOOLEAN any = FALSE, left = FALSE;
@@ -82,7 +82,7 @@ static void Number(double *to, const struct mdm_fix *f, ULONG which)
 }
 
 /* the place as the location service reads it; zero where the receiver said nothing, as the header has no "unknown" */
-static void Fill(GNSS_EVENT_2 *e, const struct mdm_fix *f, ULONG id)
+static void FillPlace(GNSS_EVENT_2 *e, const struct mdm_fix *f, ULONG id)
 {
     GNSS_FIXDATA_2 *d = &e->FixData2;
     ULONGLONG at;
@@ -192,7 +192,7 @@ static BOOLEAN Answer(struct op8gnss *g, WDFREQUEST request)
             wait = TRUE;
         } else {
             RtlZeroMemory(out, bytes);
-            Fill(out, &g->fix, id);
+            FillPlace(out, &g->fix, id);
             k->serial = g->fix.serial;
             k->done = k->type == GNSS_FixSession_SingleShot && g->fix.status == 0;
         }
@@ -220,7 +220,7 @@ static void Move(WDFQUEUE from, WDFQUEUE to, struct op8gnss *g) /* (g: answered 
 }
 
 /* The waiting requests looked at once each: after a new place, and after a session's end. */
-static void Look(struct op8gnss *g)
+static void AnswerRequests(struct op8gnss *g)
 {
     Move(g->fixes, g->hold, g);
     Move(g->hold, g->fixes, NULL);
@@ -236,7 +236,7 @@ void Op8GnssTell(struct op8gnss *g, const struct mdm_fix *f)
         g->fix = *f;
     KeReleaseSpinLock(&g->lock, irql);
     if (any)
-        Look(g);
+        AnswerRequests(g);
 }
 
 /* A session begun, or its interval changed (MODIFY). One of each kind at a time, as the capability says. */
@@ -321,8 +321,8 @@ static VOID Ioctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n,
             GNSS_DRIVERCOMMAND_PARAM *c = b;
             if (c->CommandType != GNSS_SetLocationServiceEnabled)
                 s = STATUS_NOT_SUPPORTED;
-            else if (!*(UNALIGNED BOOL *)c->CommandData && End(g, file, NULL))
-                Look(g);
+            else if (!*(UNALIGNED BOOL *)c->CommandData && EndSessions(g, file, NULL))
+                AnswerRequests(g);
         }
         break;
     case IOCTL_GNSS_START_FIXSESSION:
@@ -334,8 +334,8 @@ static VOID Ioctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n,
     case IOCTL_GNSS_STOP_FIXSESSION:
         s = WdfRequestRetrieveInputBuffer(request, sizeof(GNSS_STOPFIXSESSION_PARAM), &b, NULL);
         if (NT_SUCCESS(s)) {
-            s = End(g, file, &((GNSS_STOPFIXSESSION_PARAM *)b)->FixSessionID) ? STATUS_SUCCESS : STATUS_NOT_FOUND;
-            Look(g);
+            s = EndSessions(g, file, &((GNSS_STOPFIXSESSION_PARAM *)b)->FixSessionID) ? STATUS_SUCCESS : STATUS_NOT_FOUND;
+            AnswerRequests(g);
         }
         break;
     case IOCTL_GNSS_GET_FIXDATA:
@@ -343,7 +343,7 @@ static VOID Ioctl(WDFQUEUE queue, WDFREQUEST request, size_t out_n, size_t in_n,
             return;
         s = WdfRequestForwardToIoQueue(request, g->fixes);
         if (NT_SUCCESS(s)) {
-            Look(g); /* (a place, or the session's end, may have come in between) */
+            AnswerRequests(g); /* (a place, or the session's end, may have come in between) */
             return;
         }
         break;
@@ -368,8 +368,8 @@ static VOID FileCleanup(WDFFILEOBJECT file)
 {
     struct op8gnss *g = Child(WdfFileObjectGetDevice(file))->g;
     WDFREQUEST request;
-    End(g, file, NULL);
-    Look(g); /* (its requests for places have no session any more) */
+    EndSessions(g, file, NULL);
+    AnswerRequests(g); /* (its requests for places have no session any more) */
     while (NT_SUCCESS(WdfIoQueueRetrieveRequestByFileObject(g->listeners, file, &request)))
         WdfRequestComplete(request, STATUS_CANCELLED);
 }

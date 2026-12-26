@@ -28,15 +28,15 @@ static BOOLEAN Reset;
 BOOLEAN PdFind(VOID) { Pd = SpmiChannel(0x217, TRUE); return Pd >= 0; }
 BOOLEAN PdWasReset(VOID) { BOOLEAN r = Reset; Reset = FALSE; return r; }
 
-static VOID SayMessage(PCSTR what, USHORT header, const ULONG *objects)
+static VOID LogMessage(PCSTR what, USHORT header, const ULONG *objects)
 {
     ULONG n = header >> 12 & 7, k;
-    Say("[%5lu] pd %s: %s %lu id %lu", Now() - T0, what, n ? "data" : "control", header & 0x1f, header >> 9 & 7);
+    LogPrint("[%5lu] pd %s: %s %lu id %lu", NowMs() - T0, what, n ? "data" : "control", header & 0x1f, header >> 9 & 7);
     for (k = 0; k < n; k++)
-        Say(" %08lx", objects[k]);
-    Say("\n");
+        LogPrint(" %08lx", objects[k]);
+    LogPrint("\n");
 }
-VOID PdOn(VOID)
+VOID PdStart(VOID)
 {
     TxId = 0;
     Reset = FALSE;
@@ -53,7 +53,7 @@ VOID PdOn(VOID)
     SpmiWrite(Pd, INT_CLEAR, 0x7f);
     SpmiWrite(Pd, RX_ACK, 0);
 }
-VOID PdOff(VOID)
+VOID PdStop(VOID)
 {
     SpmiWrite(Pd, TX_CONTROL, 0);
     SpmiWrite(Pd, FILTER, 0);
@@ -79,11 +79,11 @@ BOOLEAN PdSend(USHORT type, ULONG count, const ULONG *objects)
     SpmiWrite(Pd, TX_CONTROL, 0);
     SpmiReadOnce(Pd, TX_CONTROL, &st);
     SpmiWrite(Pd, TX_CONTROL, 3u << 5 | 1);
-    for (t = Now(), st = 0; Now() - t < 30 && !(st & 0x34); KeStallExecutionProcessor(50))
+    for (t = NowMs(), st = 0; NowMs() - t < 30 && !(st & 0x34); KeStallExecutionProcessor(50))
         if (!SpmiRead(Pd, INT_LATCHED, &st))
             st = 0;
     SpmiWrite(Pd, INT_CLEAR, st & 0x34);
-    SayMessage(st & 4 ? "sent" : st & 0x10 ? "NOT TAKEN" : st & 0x20 ? "THROWN AWAY" : "NOT SENT", header, objects);
+    LogMessage(st & 4 ? "sent" : st & 0x10 ? "NOT TAKEN" : st & 0x20 ? "THROWN AWAY" : "NOT SENT", header, objects);
     if (st & 4)
         TxId = (TxId + 1) & 7;
     return (st & 4) != 0;
@@ -97,7 +97,7 @@ BOOLEAN PdReceive(USHORT *header, ULONG objects[7])
     if (st & 0x42)
         SpmiWrite(Pd, INT_CLEAR, st & 0x42);
     if (st & 2) {
-        Say("[%5lu] pd: hard reset from the other side\n", Now() - T0);
+        LogPrint("[%5lu] pd: hard reset from the other side\n", NowMs() - T0);
         Reset = TRUE;
     }
     if (!(st & 8) || !SpmiRead(Pd, RX_SIZE, &size))
@@ -110,13 +110,13 @@ BOOLEAN PdReceive(USHORT *header, ULONG objects[7])
     *header = (USHORT)(b[0] | b[1] << 8);
     for (k = 0; k < 7; k++)
         objects[k] = b[2 + 4 * k] | (ULONG)b[3 + 4 * k] << 8 | (ULONG)b[4 + 4 * k] << 16 | (ULONG)b[5 + 4 * k] << 24;
-    SayMessage("got", *header, objects);
+    LogMessage("got", *header, objects);
     return TRUE;
 }
 BOOLEAN PdWait(ULONG ms, USHORT *header, ULONG objects[7])
 {
-    ULONG t = Now();
-    while (Now() - t < ms) {
+    ULONG t = NowMs();
+    while (NowMs() - t < ms) {
         if (PdReceive(header, objects))
             return TRUE;
         KeStallExecutionProcessor(100);
@@ -130,8 +130,8 @@ BOOLEAN PdVdm(ULONG svid, ULONG command, ULONG position, const ULONG *extra, ULO
     USHORT header;
     if (!PdSend(15, extra ? 2 : 1, o))
         return FALSE;
-    for (t = Now(); Now() - t < 100;) {
-        if (!PdWait(100 - min(Now() - t, 100), &header, reply))
+    for (t = NowMs(); NowMs() - t < 100;) {
+        if (!PdWait(100 - min(NowMs() - t, 100), &header, reply))
             break;
         *count = header >> 12 & 7;
         if (*count && (header & 0x1f) == 15 && (reply[0] & 0x1f) == command && (reply[0] >> 6 & 3))

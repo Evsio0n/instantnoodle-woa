@@ -22,18 +22,18 @@ extern ULONG El2Path;
 extern volatile UCHAR *Mutex;
 extern ULONG Part, PartSize, Theirs;
 
-VOID Boot(VOID);
-ULONG Ms(VOID);
+VOID BootDsp(VOID);
+ULONG ElapsedMs(VOID);
 VOID Sleep(ULONG us);
 BOOLEAN ReadAll(PCWSTR path, BLOB *b);
-ULONG Rd(volatile UCHAR *base, ULONG off);
-VOID Wr(volatile UCHAR *base, ULONG off, ULONG v);
-volatile UCHAR *Map(ULONGLONG phys, SIZE_T bytes);
+ULONG ReadReg(volatile UCHAR *base, ULONG off);
+VOID WriteReg(volatile UCHAR *base, ULONG off, ULONG v);
+volatile UCHAR *MapMemory(ULONGLONG phys, SIZE_T bytes);
 volatile UCHAR *MapRw(ULONGLONG phys, SIZE_T bytes);
 
-ULONG S32(ULONG off);
-USHORT S16(ULONG off);
-VOID SW(ULONG off, ULONG v);
+ULONG ReadSmem32(ULONG off);
+USHORT ReadSmem16(ULONG off);
+VOID WriteSmem32(ULONG off, ULONG v);
 ULONG PartFind(USHORT a, USHORT b, ULONG *size);
 ULONG ItemFind(ULONG p, ULONG size, USHORT want, ULONG *bytes);
 ULONG EntryValue(ULONG at, PCSTR name);
@@ -41,7 +41,7 @@ VOID Smp2pListen(VOID);
 VOID IpccSend(ULONG client, ULONG sig);
 
 SCM_RES ScmCall(UINT32 svc, UINT32 cmd, UINT64 arginfo, UINT64 a0, UINT64 a1, UINT64 a2);
-SCM_RES Pas(ULONG cmd, UINT64 arginfo, UINT64 a0, UINT64 a1, UINT64 a2, PCSTR what);
+SCM_RES PasCall(ULONG cmd, UINT64 arginfo, UINT64 a0, UINT64 a1, UINT64 a2, PCSTR what);
 ULONG QheCurrentEl(VOID);
 VOID El2BootAddress(VOID);
 BOOLEAN El2Start(VOID);

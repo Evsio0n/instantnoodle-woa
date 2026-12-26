@@ -20,7 +20,7 @@ void SleepMs(LONG ms)
 }
 
 ULONG Since(CTX *c) { return (ULONG)(NowUs() - c->t0); }
-void Mark(CTX *c, ULONG stage, BOOLEAN flush) { MarkR(c->r, stage, flush); }
+void SetProgress(CTX *c, ULONG stage, BOOLEAN flush) { SetResultProgress(c->r, stage, flush); }
 
 /* ---- step table --------------------------------------------------------------------------------------------- */
 ULONG StepBegin(CTX *c, ULONG id, BOOLEAN flush)
@@ -31,7 +31,7 @@ ULONG StepBegin(CTX *c, ULONG id, BOOLEAN flush)
         uint32_t *s = &r->Steps[i * VD4_STEP_WORDS];
         s[0] = id; s[1] = VD4_ST_PENDING; s[2] = Since(c); s[3] = 0; s[4] = 0;
     }
-    Mark(c, id, flush);
+    SetProgress(c, id, flush);
     return i;
 }
 ULONG StepEnd(CTX *c, ULONG i, ULONG status, ULONG detail)
@@ -83,12 +83,12 @@ static volatile ULONG *VenusReg(VENUS_IO *io, ULONG off)
     if (index > 2 || (off & 0xF003) || !io->Page[index]) return NULL;
     return (volatile ULONG *)(io->Page[index] + (off & 0xFFF));
 }
-ULONG VR(VENUS_IO *io, ULONG off)
+ULONG ReadVenusReg(VENUS_IO *io, ULONG off)
 {
     volatile ULONG *p = VenusReg(io, off);
     return p ? READ_REGISTER_ULONG(p) : 0xFFFFFFFFu;
 }
-void VW(VENUS_IO *io, ULONG off, ULONG value)
+void WriteVenusReg(VENUS_IO *io, ULONG off, ULONG value)
 {
     volatile ULONG *p = VenusReg(io, off);
     if (p) WRITE_REGISTER_ULONG(p, value);
@@ -98,7 +98,7 @@ void VW(VENUS_IO *io, ULONG off, ULONG value)
 static void SoftInt(CTX *c)
 {
     DSB();                                   /* queue words and cursors before the doorbell */
-    VW(&c->io, CPU_IC_SOFTINT, 1);           /* venus_soft_int, hfi_venus.c:378-389 */
+    WriteVenusReg(&c->io, CPU_IC_SOFTINT, 1);           /* venus_soft_int, hfi_venus.c:378-389 */
     c->r->SoftInts++;
 }
 
@@ -397,18 +397,18 @@ static BOOLEAN DrainQueue(CTX *c, unsigned which)
 
 /* Bounded poll (no ISR): clear A2H like venus_isr (hfi_venus.c:1132-1168, IRIS2 writes A2HSOFTINTCLR only), drain
    both queues, stop on the wanted reply, a Flags/Flags2 bit, SYS_ERROR, watchdog, a bad queue, or a deadline. */
-ULONG Pump(CTX *c, ULONG ms, ULONG flagsMask, ULONG flags2Mask)
+ULONG WaitForEvents(CTX *c, ULONG ms, ULONG flagsMask, ULONG flags2Mask)
 {
     VD4_RESULT *r = c->r;
     ULONG64 start = NowUs(), limit = start + (ULONG64)ms * 1000;
     if (limit > c->t0 + c->deadline) limit = c->t0 + c->deadline;
     for (;;) {
         r->MsgPolls++;
-        ULONG status = VR(&c->io, WRAPPER_INTR_STATUS);
+        ULONG status = ReadVenusReg(&c->io, WRAPPER_INTR_STATUS);
         r->LastIntrStatus = status;
         if (status & (INTR_A2HCPU | INTR_A2HWD)) {
             if (!r->IntrClears) r->FirstIntrStatus = status;
-            VW(&c->io, CPU_CS_A2HSOFTINTCLR, 1);
+            WriteVenusReg(&c->io, CPU_CS_A2HSOFTINTCLR, 1);
             r->IntrClears++;
         }
         if (status & INTR_A2HWD) { r->Flags |= F_WATCHDOG; c->fatal = TRUE; }
@@ -432,13 +432,13 @@ ULONG Pump(CTX *c, ULONG ms, ULONG flagsMask, ULONG flags2Mask)
 }
 
 /* venus_iface_cmdq_write_nolock (hfi_venus.c:391-428): write, ring the doorbell if the firmware asked (rx_req). */
-ULONG Send(CTX *c, BOOLEAN sync)
+ULONG SendPacket(CTX *c, BOOLEAN sync)
 {
     int notify = 0;
     ULONG bytes = c->tx[0];
     enum venus_queue_result res = venus_queue_send(c->q, c->tx, bytes, sync, &notify);
     if (res == VenusQueueFull) {            /* 800 KiB ring: not expected; give the firmware 20 ms, retry once */
-        Pump(c, 20, 0, 0);
+        WaitForEvents(c, 20, 0, 0);
         res = venus_queue_send(c->q, c->tx, bytes, sync, &notify);
     }
     LogPkt(c, 1, 0, c->tx, res == VenusQueueOk ? bytes : 0);
@@ -454,8 +454,8 @@ ULONG Request(CTX *c, ULONG want, ULONG ms)
     c->wantType = want;
     c->got = FALSE;
     c->gotError = 0;
-    if (Send(c, TRUE)) { c->wantType = 0; return VD4_ST_SEND; }
-    ULONG p = Pump(c, ms, 0, 0);
+    if (SendPacket(c, TRUE)) { c->wantType = 0; return VD4_ST_SEND; }
+    ULONG p = WaitForEvents(c, ms, 0, 0);
     c->wantType = 0;
     if (c->got) return c->gotError;
     return p == PumpTimeout ? VD4_ST_TIMEOUT : VD4_ST_FATAL;
@@ -464,10 +464,10 @@ ULONG Request(CTX *c, ULONG want, ULONG ms)
 BOOLEAN Stopped(CTX *c) { return c->fatal || c->expired || c->sessionError; }
 
 /* SESSION_SET_PROPERTY (no reply; errors arrive as session-error events). Returns 0 or VD4_ST_SEND. */
-ULONG Prop(CTX *c, ULONG ptype, const uint32_t *payload, ULONG words)
+ULONG SetProperty(CTX *c, ULONG ptype, const uint32_t *payload, ULONG words)
 {
     pkt_session_set_property(c->tx, c->sid, ptype, payload, words);
-    return Send(c, FALSE);
+    return SendPacket(c, FALSE);
 }
 
 /* System initialization and firmware properties */
@@ -484,19 +484,19 @@ void SysInit(CTX *c)
     r->Flags |= F_SYS_INIT_SENT;
     if (r->SysInitNotify) SoftInt(c);
     ULONG64 start = NowUs();
-    ULONG p = Pump(c, 2000, F_INIT_DONE, 0);
+    ULONG p = WaitForEvents(c, 2000, F_INIT_DONE, 0);
     r->MsgElapsedUs = (ULONG)(NowUs() - start);
     StepEnd(c, k, (r->Flags & F_INIT_DONE) ? r->InitDoneError : p == PumpTimeout ? VD4_ST_TIMEOUT : VD4_ST_FATAL,
             r->InitDoneUs);
     if (!(r->Flags & F_INIT_DONE)) return;
-    Mark(c, VD4_STEP_SYS_INIT, TRUE);
+    SetProgress(c, VD4_STEP_SYS_INIT, TRUE);
 
     /* pkt_sys_image_version (hfi_cmds.c:154-160) */
     k = StepBegin(c, VD4_STEP_IMAGE_VERSION, FALSE);
     pkt_sys_get_property(c->tx, HFI_PROPERTY_SYS_IMAGE_VERSION);
-    r->VersionQueue = Send(c, FALSE);
-    if (!r->VersionQueue) Pump(c, 500, F_VERSION, 0);
-    Pump(c, 20, 0, 0);                       /* anything published right behind it */
+    r->VersionQueue = SendPacket(c, FALSE);
+    if (!r->VersionQueue) WaitForEvents(c, 500, F_VERSION, 0);
+    WaitForEvents(c, 20, 0, 0);                       /* anything published right behind it */
     StepEnd(c, k, r->VersionQueue ? VD4_ST_SEND : (r->Flags & F_QUEUE_BAD) ? VD4_ST_FATAL :
                   (r->Flags & F_VERSION) ? 0 : VD4_ST_TIMEOUT, r->FwRev);
 }
@@ -506,11 +506,11 @@ void SysProps(CTX *c)
     VD4_RESULT *r = c->r;
     ULONG k = StepBegin(c, VD4_STEP_SYS_PROPS, TRUE), e = 0;
     pkt_sys_debug_config(c->tx, HFI_DEBUG_MODE_QUEUE, r->FwDebugMask);   /* venus_sys_set_debug :859-869 */
-    e |= Send(c, FALSE);
+    e |= SendPacket(c, FALSE);
     pkt_sys_power_control(c->tx, 0);                                   /* venus_sys_set_power_control :899-910 */
-    e |= Send(c, FALSE);
+    e |= SendPacket(c, FALSE);
     /* sm8250 has no ubwc_conf (core.c), so no UBWC_CONFIG (hfi_venus.c:967-972) */
-    Pump(c, 20, 0, 0);
+    WaitForEvents(c, 20, 0, 0);
     StepEnd(c, k, e ? e : c->fatal ? VD4_ST_FATAL : 0, r->DbgCount);
     if (!e) r->Flags2 |= F2_SYS_PROPS;
 }

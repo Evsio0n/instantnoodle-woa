@@ -59,7 +59,7 @@ VOID RingAttach(VOID)
     OBJECT_ATTRIBUTES oa; InitializeObjectAttributes(&oa, &n, OBJ_CASE_INSENSITIVE | OBJ_PERMANENT, NULL, NULL);
     NTSTATUS s = ExCreateCallback(&RingCbObj, &oa, TRUE, TRUE);
     if (NT_SUCCESS(s)) RingCbReg = ExRegisterCallback(RingCbObj, RingCallback, NULL);
-    Say("[%6lu ms] ring: callback %#lx registered %p; %lu frames x %lu queued, hold %lu ms, gain +%lu dB before the guard\n", Ms(),
+    LogPrint("[%6lu ms] ring: callback %#lx registered %p; %lu frames x %lu queued, hold %lu ms, gain +%lu dB before the guard\n", ElapsedMs(),
         (ULONG)s, RingCbReg, RingPf, RingQ, RingHoldMs, RingGainDb);
 }
 VOID RingDetach(VOID)
@@ -106,10 +106,10 @@ static VOID RingCool(VOID)   /* after the hold: amplifiers powered down (set up)
     ExSetTimerResolution(0, FALSE);
     KeSetPriorityThread(KeGetCurrentThread(), 8);
     RingOn = FALSE;
-    Put(L"RingPeriods", RingPeriods); Put(L"Underflows", Underflows);
-    Put(L"GuardLeastGain", (ULONG)(Gd.leastGain >> 14)); Put(L"GuardLimited", Gd.limited);
-    Say("[%6lu ms] ring: cooled after %lu periods (%lu done, %lu write errors, %lu underflows; guard least gain %lu/65536, %lu frames limited)\n",
-        Ms(), RingPeriods, WriteDone, WriteErr, Underflows, (ULONG)(Gd.leastGain >> 14), Gd.limited);
+    SaveValue(L"RingPeriods", RingPeriods); SaveValue(L"Underflows", Underflows);
+    SaveValue(L"GuardLeastGain", (ULONG)(Gd.leastGain >> 14)); SaveValue(L"GuardLimited", Gd.limited);
+    LogPrint("[%6lu ms] ring: cooled after %lu periods (%lu done, %lu write errors, %lu underflows; guard least gain %lu/65536, %lu frames limited)\n",
+        ElapsedMs(), RingPeriods, WriteDone, WriteErr, Underflows, (ULONG)(Gd.leastGain >> 14), Gd.limited);
     LogFlush();
 }
 VOID RingStop(VOID)   /* Serve calls AmpStop after detaching the callback. */
@@ -121,16 +121,16 @@ VOID RingStop(VOID)   /* Serve calls AmpStop after detaching the callback. */
 /* feeding: for the endpoint, which asked to run. Not feeding: for a call, on silence until the endpoint plays. */
 static BOOLEAN RingStart(BOOLEAN feeding)
 {
-    OP8_AUDIO_SHARED *s = feeding ? RingShared : NULL; ULONG st = 0, err = 0, t0 = Ms();
+    OP8_AUDIO_SHARED *s = feeding ? RingShared : NULL; ULONG st = 0, err = 0, t0 = ElapsedMs();
     if (feeding && !s) return FALSE;
     if (!PortOn && AfeOn(&st) != 4) err = 1;
     else if (!RouteAudio()) err = 2;
     else if (!AmpPrepare()) err = 3;
     else if (!StreamOn(&st)) err = 4;
     if (err) {
-        Say("[%6lu ms] ring: could not start (step %lu, DSP status %#lx)\n", Ms(), err, st);
+        LogPrint("[%6lu ms] ring: could not start (step %lu, DSP status %#lx)\n", ElapsedMs(), err, st);
         StreamOff(); AmpStop(); AfeOff();
-        Put(L"RingErr", err);
+        SaveValue(L"RingErr", err);
         LogFlush();
         if (s) { s->Error = (LONG)err; RingRelease(&RingShared); }
         return FALSE;
@@ -139,20 +139,20 @@ static BOOLEAN RingStart(BOOLEAN feeding)
     KeSetPriorityThread(KeGetCurrentThread(), 24);
     Returned = 0; WriteDone = 0; WriteErr = 0; Underflows = 0; RingPeriods = 0;
     GuardReset(RingGainDb);
-    RingFeeding = feeding; RingIdleSince = Ms();
+    RingFeeding = feeding; RingIdleSince = ElapsedMs();
     for (ULONG p = 0; p < RingQ; p++) { RingFill(p); RingWrite(p); }
     RingAmpFailed = !AmpStart();
     RingOn = TRUE;   /* ASM still owns the periods and needs pumping and teardown. */
     if (RingAmpFailed) {
         if (s) s->Error = 5;
-        Put(L"RingErr", 5);
-        Say("[%6lu ms] ring: amplifier start failed (step 5), continuing DSP periods\n", Ms());
+        SaveValue(L"RingErr", 5);
+        LogPrint("[%6lu ms] ring: amplifier start failed (step 5), continuing DSP periods\n", ElapsedMs());
         LogFlush();
         return FALSE;
     }
     RingRuns++;
-    Put(L"RingRuns", RingRuns); Put(L"RingErr", 0); Put(L"RingStartMs", Ms() - t0);
-    Say("[%6lu ms] ring: cold start in %lu ms (amplifiers on%s)\n", Ms(), Ms() - t0, feeding ? "" : ", for a call");
+    SaveValue(L"RingRuns", RingRuns); SaveValue(L"RingErr", 0); SaveValue(L"RingStartMs", ElapsedMs() - t0);
+    LogPrint("[%6lu ms] ring: cold start in %lu ms (amplifiers on%s)\n", ElapsedMs(), ElapsedMs() - t0, feeding ? "" : ", for a call");
     return TRUE;
 }
 static VOID RingPump(VOID)
@@ -171,11 +171,11 @@ ULONG RingStep(VOID)
         if (want && !RingFeeding) {   /* back during the hold: no start needed */
             RingFeeding = TRUE;
             if (RingAmpFailed) s->Error = 5;
-            else { RingRuns++; Put(L"RingRuns", RingRuns); }
+            else { RingRuns++; SaveValue(L"RingRuns", RingRuns); }
         } else if (!want && RingFeeding) {   /* the endpoint stopped: the hold begins */
-            RingFeeding = FALSE; RingIdleSince = Ms();
-            Put(L"RingPeriods", RingPeriods); Put(L"Underflows", Underflows);
-        } else if (!want && !RingForCall && Ms() - RingIdleSince >= RingHoldMs) { RingCool(); return 100000; }
+            RingFeeding = FALSE; RingIdleSince = ElapsedMs();
+            SaveValue(L"RingPeriods", RingPeriods); SaveValue(L"Underflows", Underflows);
+        } else if (!want && !RingForCall && ElapsedMs() - RingIdleSince >= RingHoldMs) { RingCool(); return 100000; }
         RingPump();
         return 1000;
     }

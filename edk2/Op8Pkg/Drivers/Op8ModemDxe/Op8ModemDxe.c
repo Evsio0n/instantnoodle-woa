@@ -42,7 +42,7 @@ static CONST UINT32 pages[] = {
 static EFI_SYSTEM_TABLE *system;
 static BOOLEAN started;
 
-static UINT64 ticks(VOID) { UINT64 v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v; }
+static UINT64 ReadCounter(VOID) { UINT64 v; __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(v)); return v; }
 
 #define WIFI_ROOT       0x60000000u   // the root port's own registers; Pcie0Hold.c has the link up and held when this runs
 #define DBI_MISC        0x8bcu        // bit 0: the read-only registers can be written
@@ -81,7 +81,7 @@ static UINT32 ClearHotPlug(VOID) {
 
 static VOID StartModem(VOID) {
   EFI_BOOT_SERVICES *bs = system->BootServices;
-  UINT64 hz, el, start = ticks();
+  UINT64 hz, el, start = ReadCounter();
   EFI_STATUS s = EFI_SUCCESS;
   UINT32 slot = ClearHotPlug();
 
@@ -105,7 +105,7 @@ static VOID StartModem(VOID) {
     }
   }
   modemState[1] = (UINT32)s;
-  modemState[30] = hz ? (UINT32)((ticks() - start) * 1000 / hz) : 0;
+  modemState[30] = hz ? (UINT32)((ReadCounter() - start) * 1000 / hz) : 0;
   modemState[31] = (UINT32)el | slot << 16;
   PublishModemHandoff(bs);
 }

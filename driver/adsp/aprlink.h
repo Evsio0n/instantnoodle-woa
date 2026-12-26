@@ -21,7 +21,7 @@ BOOLEAN AprCall(UCHAR svc, ULONG opcode, const VOID *payload, ULONG plen, ULONG 
 BOOLEAN GlEmit(ULONG cmd, ULONG p1, ULONG p2, const VOID *body, ULONG n);
 BOOLEAN GlReuse(VOID);
 BOOLEAN GlAgreed(VOID);
-BOOLEAN GlUp(VOID);
+BOOLEAN GlinkIsUp(VOID);
 BOOLEAN GlBroken(VOID);
 /* For a command whose answer's port matters (voice.c): the token to send it with, then TRUE once it is answered. */
 ULONG AprBegin(VOID);

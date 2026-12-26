@@ -60,7 +60,7 @@ uint32_t mdm_diag_allow_count(void) { return (uint32_t)ALLOWED; }
 
 uint32_t mdm_diag_allow_at(uint32_t i) { return i < ALLOWED ? allowed[i] : 0xffffffffu; }
 
-static bool listed(const uint32_t *list, uint32_t high, uint32_t hash)
+static bool is_listed(const uint32_t *list, uint32_t high, uint32_t hash)
 {
     uint32_t low = 0;
     while (low < high) {
@@ -75,7 +75,7 @@ static bool listed(const uint32_t *list, uint32_t high, uint32_t hash)
     return false;
 }
 
-bool mdm_diag_allowed(uint32_t hash) { return listed(allowed, (uint32_t)ALLOWED, hash); }
+bool mdm_diag_allowed(uint32_t hash) { return is_listed(allowed, (uint32_t)ALLOWED, hash); }
 
 uint16_t mdm_diag_crc(const uint8_t *d, uint32_t n)
 {
@@ -116,7 +116,7 @@ void mdm_diag_init(struct mdm_diag *d, const struct mdm_platform *p, struct hk_m
     d->mhi = mhi;
 }
 
-static int request(struct mdm_diag *d, const uint8_t *payload, uint32_t n)
+static int send_request(struct mdm_diag *d, const uint8_t *payload, uint32_t n)
 {
     uint8_t out[2 * 24 + 5];
     uint32_t o = mdm_diag_frame(out, sizeof(out), payload, n);
@@ -128,12 +128,12 @@ int mdm_diag_switch(struct mdm_diag *d, bool on)
 {
     static const uint16_t subsystems[] = {91, 5000, 5005};
     static const uint8_t version[1] = {0x1c};
-    int error = on ? request(d, version, 1) : 0;
+    int error = on ? send_request(d, version, 1) : 0;
     for (unsigned i = 0; i < sizeof(subsystems) / sizeof(subsystems[0]); i++) {
         uint8_t mask = on ? 0xff : 0;
         uint8_t set[12] = {0x7d, 0x04, (uint8_t)subsystems[i], (uint8_t)(subsystems[i] >> 8), (uint8_t)subsystems[i],
                            (uint8_t)(subsystems[i] >> 8), 0, 0, mask, mask, mask, mask};
-        int e = request(d, set, sizeof(set));
+        int e = send_request(d, set, sizeof(set));
         if (!error)
             error = e;
     }
@@ -141,7 +141,7 @@ int mdm_diag_switch(struct mdm_diag *d, bool on)
     return error;
 }
 
-static void put32(uint8_t *b, uint32_t v)
+static void put_le32(uint8_t *b, uint32_t v)
 {
     b[0] = (uint8_t)v;
     b[1] = (uint8_t)(v >> 8);
@@ -149,16 +149,16 @@ static void put32(uint8_t *b, uint32_t v)
     b[3] = (uint8_t)(v >> 24);
 }
 
-static uint32_t get32(const uint8_t *b) { return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
+static uint32_t get_le32(const uint8_t *b) { return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
 
 /* the trace stream: its action's words after 0x4b 0x44 0x01 0x90 and their count */
 static int trace_request(struct mdm_diag *d, const uint32_t *words, uint32_t n)
 {
     uint8_t b[28] = {0x4b, 68, 0x01, 0x90};
-    put32(b + 4, n);
+    put_le32(b + 4, n);
     for (uint32_t i = 0; i < n && i < 5; i++)
-        put32(b + 8 + 4 * i, words[i]);
-    return request(d, b, 8 + 4 * n);
+        put_le32(b + 8 + 4 * i, words[i]);
+    return send_request(d, b, 8 + 4 * n);
 }
 
 /* the clients are 52 (the data systems) and 89 (IMS), as the modem's own code makes the buffers (0xd9dba098);
@@ -192,7 +192,7 @@ int mdm_diag_trace(struct mdm_diag *d, enum mdm_trace_ask what)
     return error;
 }
 
-static void count(struct mdm_diag *d, uint8_t command)
+static void count_answer(struct mdm_diag *d, uint8_t command)
 {
     unsigned i;
     for (i = 0; i < MDM_DIAG_KINDS && d->kinds[i].count && d->kinds[i].command != command; i++)
@@ -205,7 +205,7 @@ static void count(struct mdm_diag *d, uint8_t command)
     d->kinds[i].count++;
 }
 
-static void terse(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
+static void take_terse_message(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
 {
     struct mdm_diag_record r;
     uint32_t size = f[2] >> 4, many = f[2] & 15, i;
@@ -230,7 +230,7 @@ static void terse(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
 }
 
 /* a message with its text: where it came from, and nothing of what it says */
-static void place(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
+static void log_message_source(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
 {
     struct mdm_diag_record r;
     uint32_t at = 20 + 4u * f[2], hash = 2166136261u;
@@ -265,14 +265,14 @@ static uint32_t record_at(const uint8_t *w, uint32_t words, bool *message)
 
 static uint32_t record_ms(const uint8_t *w)
 {
-    uint64_t ticks = (uint64_t)(w[2] | (uint32_t)w[3] << 8) << 32 | get32(w + 4);
+    uint64_t ticks = (uint64_t)(w[2] | (uint32_t)w[3] << 8) << 32 | get_le32(w + 4);
     return (uint32_t)(ticks / 19200u);
 }
 
 enum { TRACE_ONE = 5, TRACE_CLOCKS = 13 }; /* a packet's kind */
 
 /* a message of neither list: counted, and for the first few different ones the number and how often */
-static void unlisted(struct mdm_diag *d, uint32_t number)
+static void count_unlisted(struct mdm_diag *d, uint32_t number)
 {
     unsigned i;
     d->unheard++;
@@ -285,7 +285,7 @@ static void unlisted(struct mdm_diag *d, uint32_t number)
 }
 
 /* one packet of the trace stream */
-static void trace(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
+static void take_trace_packet(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
 {
     uint32_t kind = f[1] & 31, head = kind == TRACE_ONE ? 4 : 8, words = (n - head) / 4, newest = 0, skew;
     const uint8_t *w = f + head;
@@ -315,17 +315,17 @@ static void trace(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
         if ((k = record_at(w + 4 * at, words - at, &message)) == 0)
             continue;
         memset(&r, 0, sizeof(r));
-        r.hash = get32(w + 4 * at + 8);
-        numbers = listed(traced, (uint32_t)TRACED, r.hash);
-        if (!numbers && !listed(heard, (uint32_t)HEARD, r.hash)) {
-            unlisted(d, r.hash);
+        r.hash = get_le32(w + 4 * at + 8);
+        numbers = is_listed(traced, (uint32_t)TRACED, r.hash);
+        if (!numbers && !is_listed(heard, (uint32_t)HEARD, r.hash)) {
+            count_unlisted(d, r.hash);
             continue;
         }
         r.ms = record_ms(w + 4 * at) + d->skew;
         r.kind = numbers ? 3 : 4;
         r.size = 4;
         for (uint32_t i = 0; numbers && i + 3 < k && i < MDM_DIAG_ARGS; i++, r.n++)
-            r.a[i] = get32(w + 4 * (at + 3 + i));
+            r.a[i] = get_le32(w + 4 * (at + 3 + i));
         if (numbers)
             d->traced++;
         else
@@ -335,7 +335,7 @@ static void trace(struct mdm_diag *d, const uint8_t *f, uint32_t n, uint32_t ms)
     }
 }
 
-static void frame(struct mdm_diag *d, uint32_t ms)
+static void take_frame(struct mdm_diag *d, uint32_t ms)
 {
     const uint8_t *f = d->frame;
     uint32_t n = d->used - 2;
@@ -349,15 +349,15 @@ static void frame(struct mdm_diag *d, uint32_t ms)
         f += 8;
         n -= 8;
     }
-    count(d, f[0]);
+    count_answer(d, f[0]);
     if (f[0] == 0x99 && n >= 16)
-        terse(d, f, n, ms);
+        take_terse_message(d, f, n, ms);
     else if (f[0] == 0x79 && n >= 22)
-        place(d, f, n, ms);
+        log_message_source(d, f, n, ms);
     else if (f[0] == 0x9d && n >= 8)
-        trace(d, f, n, ms);
+        take_trace_packet(d, f, n, ms);
     else if (f[0] == 0x4b && n >= 8 && f[1] == 68) /* the answer to a request for the trace stream */
-        mdm_say(d->p, "diag: the trace stream's answer: status %u (0 done, 1 not accepted, 3 logging off)", get32(f + 4));
+        mdm_say(d->p, "diag: the trace stream's answer: status %u (0 done, 1 not accepted, 3 logging off)", get_le32(f + 4));
     else if (f[0] == 0x7d && n >= 8 && f[1] == 0x04) /* the answer to a mask: which subsystems, and 1 = taken */
         mdm_say(d->p, "diag: the mask of subsystems %u to %u: status %u", f[2] | f[3] << 8, f[4] | f[5] << 8, f[6]);
     else if (f[0] >= 0x13 && f[0] <= 0x15 && n >= 2) /* bad command, bad parameters, bad length: the request follows */
@@ -373,7 +373,7 @@ void mdm_diag_packet(struct mdm_diag *d, const uint8_t *data, uint32_t n, uint32
             if (d->over)
                 d->too_long++;
             else if (d->used > 3)
-                frame(d, ms);
+                take_frame(d, ms);
             d->used = 0;
             d->escaped = d->over = false;
         } else if (b == 0x7d) {

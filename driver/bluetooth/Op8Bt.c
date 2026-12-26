@@ -11,28 +11,28 @@
 #define UART_BYTES 0x4000
 enum { FW_REV=0x68,GENI_STATE=0x40,TX_LEN=0x270,M_CMD=0x600,M_STATUS=0x610,M_CLEAR=0x618,
        S_CLEAR=0x648,TX_FIFO=0x700,RX_FIFO=0x780,TX_COUNT=0x800,RX_COUNT=0x804,IRQ_ROUTE=0xe1c,DMA_MODE=0x258 };
-static ULONG regRead(RADIO *r,ULONG offset){return READ_REGISTER_ULONG(r->uart+offset/4);}
-static void regWrite(RADIO *r,ULONG offset,ULONG value){WRITE_REGISTER_ULONG(r->uart+offset/4,value);}
-static void pauseTx(void){LARGE_INTEGER delay;delay.QuadPart=-5000;KeDelayExecutionThread(KernelMode,FALSE,&delay);}
-static BOOLEAN tx(RADIO *r,const UCHAR *bytes,ULONG n){
+static ULONG ReadUartReg(RADIO *r,ULONG offset){return READ_REGISTER_ULONG(r->uart+offset/4);}
+static void WriteUartReg(RADIO *r,ULONG offset,ULONG value){WRITE_REGISTER_ULONG(r->uart+offset/4,value);}
+static void PauseTransmit(void){LARGE_INTEGER delay;delay.QuadPart=-5000;KeDelayExecutionThread(KernelMode,FALSE,&delay);}
+static BOOLEAN SendBytes(RADIO *r,const UCHAR *bytes,ULONG n){
  if(!n||n>MAX_BODY+1)return FALSE;
- regWrite(r,M_CLEAR,0x31);regWrite(r,TX_LEN,n);regWrite(r,M_CMD,1UL<<27);
+ WriteUartReg(r,M_CLEAR,0x31);WriteUartReg(r,TX_LEN,n);WriteUartReg(r,M_CMD,1UL<<27);
  ULONG i=0;ULONGLONG end=KeQueryInterruptTime()+2500000;
  while(KeQueryInterruptTime()<end){
-  ULONG occupied=regRead(r,TX_COUNT)&0x0fffffff;
+  ULONG occupied=ReadUartReg(r,TX_COUNT)&0x0fffffff;
   if(occupied>16)break;
-  for(ULONG free=16-occupied;free&&i<n;free--){ULONG v=0;for(ULONG k=0;k<4&&i<n;k++,i++)v|=(ULONG)bytes[i]<<(8*k);regWrite(r,TX_FIFO,v);}
-  if(i==n&&(regRead(r,M_STATUS)&1)){regWrite(r,M_CLEAR,1);return TRUE;}
-  if(n<12)KeStallExecutionProcessor(3);else pauseTx();
+  for(ULONG free=16-occupied;free&&i<n;free--){ULONG v=0;for(ULONG k=0;k<4&&i<n;k++,i++)v|=(ULONG)bytes[i]<<(8*k);WriteUartReg(r,TX_FIFO,v);}
+  if(i==n&&(ReadUartReg(r,M_STATUS)&1)){WriteUartReg(r,M_CLEAR,1);return TRUE;}
+  if(n<12)KeStallExecutionProcessor(3);else PauseTransmit();
  }
  return FALSE;
 }
 typedef struct {WDFREQUEST request;NTSTATUS status;size_t size;} COMPLETION;
 typedef struct {ULONG used;COMPLETION items[24];} COMPLETIONS;
-static void finish(COMPLETIONS *c){
+static void CompleteRequests(COMPLETIONS *c){
  for(ULONG i=0;i<c->used;i++)WdfRequestCompleteWithInformation(c->items[i].request,c->items[i].status,c->items[i].size);
 }
-static void deliver(RADIO *r,ULONG ix,COMPLETIONS *complete){
+static void DeliverPacket(RADIO *r,ULONG ix,COMPLETIONS *complete){
  FRAME_RING *q=&r->inbox[ix];
  while(q->count&&complete->used<RTL_NUMBER_OF(complete->items)){
   WDFREQUEST request;
@@ -45,12 +45,12 @@ static void deliver(RADIO *r,ULONG ix,COMPLETIONS *complete){
   q->first=(q->first+1)%RING_SIZE;q->count--;r->delivered++;complete->items[complete->used++]=(COMPLETION){request,STATUS_SUCCESS,size};
  }
 }
-static BOOLEAN consume(RADIO *r,UCHAR b,COMPLETIONS *complete){
+static BOOLEAN ParseByte(RADIO *r,UCHAR b,COMPLETIONS *complete){
  r->rxBytes++;   /* Any byte resets the quiet count in Poll. */
  if(!r->type){
   if(b==0xfe){r->asleep=TRUE;r->ctrlSleeping=TRUE;r->pollStats[3]++;return TRUE;}
   r->ctrlSleeping=FALSE;
-  if(b==0xfd){r->pollStats[4]++;UCHAR ack=0xfc;return tx(r,&ack,1);}
+  if(b==0xfd){r->pollStats[4]++;UCHAR ack=0xfc;return SendBytes(r,&ack,1);}
   if(b==0xfc){r->asleep=FALSE;r->pollStats[5]++;return TRUE;}
   if(b!=HciPacketEvent&&b!=HciPacketAclData)return FALSE;
   r->type=b;r->used=0;r->expected=0;return TRUE;
@@ -62,31 +62,31 @@ static BOOLEAN consume(RADIO *r,UCHAR b,COMPLETIONS *complete){
   ULONG length=4UL+r->partial[2]+((ULONG)r->partial[3]<<8);if(length>MAX_BODY)return FALSE;r->expected=(USHORT)length;
  }
  if(r->expected&&r->used==r->expected){
-  ULONG ix=r->type==HciPacketAclData;FRAME_RING *q=&r->inbox[ix];deliver(r,ix,complete);if(q->count>=RING_SIZE)return FALSE;
+  ULONG ix=r->type==HciPacketAclData;FRAME_RING *q=&r->inbox[ix];DeliverPacket(r,ix,complete);if(q->count>=RING_SIZE)return FALSE;
   H4_FRAME *f=&q->frames[(q->first+q->count)%RING_SIZE];f->length=r->used;RtlCopyMemory(f->body,r->partial,r->used);q->count++;
   if(ix)r->aclRx++;else{
    r->events++;if(r->used>=6 && r->partial[0]==0x0e){r->lastEventOp=r->partial[3]|((ULONG)r->partial[4]<<8);r->lastHciStatus=r->partial[5];}
-  }r->type=0;deliver(r,ix,complete);
+  }r->type=0;DeliverPacket(r,ix,complete);
  }
  return TRUE;
 }
-static BOOLEAN pump(RADIO *r,COMPLETIONS *complete){
+static BOOLEAN DrainReceiver(RADIO *r,COMPLETIONS *complete){
  for(ULONG batch=0;batch<4;batch++){
-  ULONG flags=regRead(r,RX_COUNT),words=flags&0x01ffffff;
+  ULONG flags=ReadUartReg(r,RX_COUNT),words=flags&0x01ffffff;
   if(!words)return TRUE;if(words>32)return FALSE;
   for(ULONG j=0;j<words;j++){
-   ULONG v=regRead(r,RX_FIFO),n=4;if(j+1==words&&(flags>>31)&&((flags>>28)&7))n=(flags>>28)&7;
-   if(n>4)return FALSE;for(ULONG k=0;k<n;k++)if(!consume(r,(UCHAR)(v>>(8*k)),complete))return FALSE;
+   ULONG v=ReadUartReg(r,RX_FIFO),n=4;if(j+1==words&&(flags>>31)&&((flags>>28)&7))n=(flags>>28)&7;
+   if(n>4)return FALSE;for(ULONG k=0;k<n;k++)if(!ParseByte(r,(UCHAR)(v>>(8*k)),complete))return FALSE;
   }
-  regWrite(r,S_CLEAR,(1UL<<26)|(1UL<<27));
+  WriteUartReg(r,S_CLEAR,(1UL<<26)|(1UL<<27));
  }
  return TRUE;
 }
-static void rejectReads(RADIO *r,NTSTATUS st){
+static void RejectReads(RADIO *r,NTSTATUS st){
  for(ULONG i=0;i<2;i++){WDFREQUEST req;while(r->reads[i]&&NT_SUCCESS(WdfIoQueueRetrieveNextRequest(r->reads[i],&req)))WdfRequestComplete(req,st);}
 }
 /* With the lock held, slow down only after 0xfe (sleep) and three quiet polls. */
-static void arm(RADIO *r){
+static void StartPollTimer(RADIO *r){
  BOOLEAN slow=r->ctrlSleeping&&r->quietPolls>=IDLE_QUIET_POLLS;r->slowArmed=slow;
  if(slow){r->pollStats[2]++;WdfTimerStart(r->idle,WDF_REL_TIMEOUT_IN_MS(IDLE_POLL_MS));}
  else{r->pollStats[1]++;WdfTimerStart(r->poll,WDF_REL_TIMEOUT_IN_MS(1));}
@@ -95,15 +95,15 @@ static EVT_WDF_TIMER Poll;
 static VOID Poll(WDFTIMER timer){
  COMPLETIONS complete={0};RADIO *r=GetRadio((WDFDEVICE)WdfTimerGetParentObject(timer));WdfWaitLockAcquire(r->lock,NULL);
  ULONG seen=r->rxBytes;
- if(r->running&&!r->failed){deliver(r,0,&complete);deliver(r,1,&complete);if(!pump(r,&complete)){r->failed=TRUE;r->parseErrors++;}}
+ if(r->running&&!r->failed){DeliverPacket(r,0,&complete);DeliverPacket(r,1,&complete);if(!DrainReceiver(r,&complete)){r->failed=TRUE;r->parseErrors++;}}
  if(r->rxBytes!=seen)r->quietPolls=0;else if(r->quietPolls<0xffffffffUL)r->quietPolls++;
  ULONGLONG now=KeQueryInterruptTime();BOOLEAN save=now>=r->nextSnapshot;
  if(save)r->nextSnapshot=now+50000000;
- BOOLEAN again=r->running&&!r->failed,failed=r->failed;WdfWaitLockRelease(r->lock);finish(&complete);if(failed)rejectReads(r,STATUS_DEVICE_DATA_ERROR);
- if(save||failed)snapshotTransport((WDFDEVICE)WdfTimerGetParentObject(timer));
- if(again){WdfWaitLockAcquire(r->lock,NULL);if(r->running&&!r->failed)arm(r);WdfWaitLockRelease(r->lock);}
+ BOOLEAN again=r->running&&!r->failed,failed=r->failed;WdfWaitLockRelease(r->lock);CompleteRequests(&complete);if(failed)RejectReads(r,STATUS_DEVICE_DATA_ERROR);
+ if(save||failed)SnapshotTransport((WDFDEVICE)WdfTimerGetParentObject(timer));
+ if(again){WdfWaitLockAcquire(r->lock,NULL);if(r->running&&!r->failed)StartPollTimer(r);WdfWaitLockRelease(r->lock);}
 }
-static NTSTATUS writePacket(RADIO *r,WDFREQUEST request,SIZE_T *info,COMPLETIONS *complete){
+static NTSTATUS WritePacket(RADIO *r,WDFREQUEST request,SIZE_T *info,COMPLETIONS *complete){
  PBTHX_HCI_READ_WRITE_CONTEXT src=NULL;size_t n=0,off=FIELD_OFFSET(BTHX_HCI_READ_WRITE_CONTEXT,Data);ULONG *out=NULL;
  NTSTATUS st=WdfRequestRetrieveInputBuffer(request,off+1,(PVOID*)&src,&n);if(!NT_SUCCESS(st))return st;
  st=WdfRequestRetrieveOutputBuffer(request,sizeof(ULONG),(PVOID*)&out,NULL);if(!NT_SUCCESS(st))return st;
@@ -115,13 +115,13 @@ static NTSTATUS writePacket(RADIO *r,WDFREQUEST request,SIZE_T *info,COMPLETIONS
  if(r->asleep){
   UCHAR wake=0xfd;BOOLEAN awake=FALSE;
   for(ULONG ntry=0;ntry<8&&!awake;ntry++){
-   if(!tx(r,&wake,1))break;ULONGLONG end=KeQueryInterruptTime()+200000;
-   while(KeQueryInterruptTime()<end){if(!pump(r,complete))return STATUS_DEVICE_DATA_ERROR;if(!r->asleep){awake=TRUE;break;}pauseTx();}
+   if(!SendBytes(r,&wake,1))break;ULONGLONG end=KeQueryInterruptTime()+200000;
+   while(KeQueryInterruptTime()<end){if(!DrainReceiver(r,complete))return STATUS_DEVICE_DATA_ERROR;if(!r->asleep){awake=TRUE;break;}PauseTransmit();}
   }
   if(!awake)return STATUS_IO_TIMEOUT;
  }
- if(!tx(r,pkt,bytes+1))return STATUS_IO_TIMEOUT;
- if(r->slowArmed&&WdfTimerStop(r->idle,FALSE)){r->pollStats[6]++;r->quietPolls=0;arm(r);}   /* Resume fast polling for the reply. */
+ if(!SendBytes(r,pkt,bytes+1))return STATUS_IO_TIMEOUT;
+ if(r->slowArmed&&WdfTimerStop(r->idle,FALSE)){r->pollStats[6]++;r->quietPolls=0;StartPollTimer(r);}   /* Resume fast polling for the reply. */
  if(pkt[0]==HciPacketCommand){r->commands++;r->lastOp=pkt[1]|((ULONG)pkt[2]<<8);}else r->aclTx++;*out=bytes;*info=sizeof(*out);return STATUS_SUCCESS;
 }
 static EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL HciIo;
@@ -140,17 +140,17 @@ static VOID HciIo(WDFQUEUE queue,WDFREQUEST request,size_t outSize,size_t inSize
  case IOCTL_BTHX_SET_VERSION:{PBTHX_VERSION v;st=WdfRequestRetrieveInputBuffer(request,sizeof(*v),(PVOID*)&v,NULL);if(NT_SUCCESS(st)&&v->Version!=BTHX_DDI_VERSION_1)st=STATUS_REVISION_MISMATCH;break;}
  case IOCTL_BTHX_QUERY_CAPABILITIES:{PBTHX_CAPABILITIES cap;st=WdfRequestRetrieveOutputBuffer(request,sizeof(*cap),(PVOID*)&cap,NULL);if(NT_SUCCESS(st)){RtlZeroMemory(cap,sizeof(*cap));cap->MaxAclTransferInSize=MAX_BODY;// Advertise SCO bypass. This UART carries no SCO audio.
    cap->ScoSupport=ScoSupportHCIBypass;cap->MaxScoChannels=1;r->sawGetCaps=1;info=sizeof(*cap);}break;}
- case IOCTL_BTHX_WRITE_HCI:st=writePacket(r,request,&info,complete);break;
+ case IOCTL_BTHX_WRITE_HCI:st=WritePacket(r,request,&info,complete);break;
  case IOCTL_BTHX_READ_HCI:{
   BTHX_HCI_PACKET_TYPE *type;st=WdfRequestRetrieveInputBuffer(request,sizeof(*type),(PVOID*)&type,NULL);if(!NT_SUCCESS(st))break;
   if(*type!=HciPacketAclData&&*type!=HciPacketEvent){st=STATUS_INVALID_PARAMETER;break;}
   ULONG ix=(*type==HciPacketAclData);st=WdfRequestForwardToIoQueue(request,r->reads[ix]);if(!NT_SUCCESS(st))break;
-  deliver(r,ix,complete);WdfWaitLockRelease(r->lock);finish(complete);return;
+  DeliverPacket(r,ix,complete);WdfWaitLockRelease(r->lock);CompleteRequests(complete);return;
  }
  }
-done:r->lastStatus=st;if(!NT_SUCCESS(st)&&!r->firstFailure)r->firstFailure=st;WdfWaitLockRelease(r->lock);finish(complete);WdfRequestCompleteWithInformation(request,st,info);
+done:r->lastStatus=st;if(!NT_SUCCESS(st)&&!r->firstFailure)r->firstFailure=st;WdfWaitLockRelease(r->lock);CompleteRequests(complete);WdfRequestCompleteWithInformation(request,st,info);
 }
-static NTSTATUS createRadio(WDFDEVICE device,RADIO *r){
+static NTSTATUS CreateRadio(WDFDEVICE device,RADIO *r){
  DECLARE_CONST_UNICODE_STRING(hardware,L"OP8BTH\\QCA6390");DECLARE_CONST_UNICODE_STRING(compat,L"MS_BTHX_BTHMINI");DECLARE_CONST_UNICODE_STRING(instance,L"1");
  PWDFDEVICE_INIT init=WdfPdoInitAllocate(device);if(!init)return STATUS_INSUFFICIENT_RESOURCES;
  WdfDeviceInitSetDeviceType(init,FILE_DEVICE_BLUETOOTH);
@@ -184,9 +184,9 @@ static NTSTATUS Prepare(WDFDEVICE dev,WDFCMRESLIST raw,WDFCMRESLIST resources){
 static EVT_WDF_DEVICE_D0_ENTRY Start;
 static NTSTATUS Start(WDFDEVICE dev,WDF_POWER_DEVICE_STATE prev){
  UNREFERENCED_PARAMETER(prev);RADIO *r=GetRadio(dev);
- if(((regRead(r,FW_REV)>>8)&255)!=2 || !(regRead(r,GENI_STATE)&(1u<<12)) || regRead(r,DMA_MODE)&1 || regRead(r,IRQ_ROUTE)!=0)return STATUS_DEVICE_NOT_READY;
+ if(((ReadUartReg(r,FW_REV)>>8)&255)!=2 || !(ReadUartReg(r,GENI_STATE)&(1u<<12)) || ReadUartReg(r,DMA_MODE)&1 || ReadUartReg(r,IRQ_ROUTE)!=0)return STATUS_DEVICE_NOT_READY;
  WdfWaitLockAcquire(r->lock,NULL);r->running=TRUE;r->failed=FALSE;r->slowArmed=FALSE;r->quietPolls=0;WdfWaitLockRelease(r->lock);
- NTSTATUS st=r->child?STATUS_SUCCESS:createRadio(dev,r);
+ NTSTATUS st=r->child?STATUS_SUCCESS:CreateRadio(dev,r);
  if(NT_SUCCESS(st))WdfTimerStart(r->poll,WDF_REL_TIMEOUT_IN_MS(1));else r->running=FALSE;return st;
 }
 static EVT_WDF_DEVICE_D0_EXIT Stop;

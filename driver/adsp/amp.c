@@ -82,19 +82,19 @@ static const ULONG Cbcr[5] = { 0x1e004, 0x1e008, 0x23270, 0x23278, 0x1e13c };
 
 static volatile UCHAR *Gcc, *TlmmS, *TlmmN, *Se;
 static UCHAR Addr; static ULONG TxWm; static BOOLEAN BusUp, AmpBroken;
-static ULONG SeRd(ULONG off) { return Rd(Se, off); }
-static VOID SeWr(ULONG off, ULONG v) { Wr(Se, off, v); }
-static VOID Us(ULONG us) { KeStallExecutionProcessor(us); }
+static ULONG ReadSeReg(ULONG off) { return ReadReg(Se, off); }
+static VOID WriteSeReg(ULONG off, ULONG v) { WriteReg(Se, off, v); }
+static VOID DelayUs(ULONG us) { KeStallExecutionProcessor(us); }
 static VOID AmpSleep(ULONG ms) { LARGE_INTEGER t; t.QuadPart = -(LONGLONG)ms * 10000; KeDelayExecutionThread(KernelMode, FALSE, &t); }
 
 static BOOLEAN SeClocksOn(VOID)
 {
-    Wr(Gcc, VOTE_REG, Rd(Gcc, VOTE_REG) | VOTES);
+    WriteReg(Gcc, VOTE_REG, ReadReg(Gcc, VOTE_REG) | VOTES);
     for (ULONG t = 0; t < 1000; t++) {
         BOOLEAN on = TRUE;
-        for (ULONG c = 0; c < 5; c++) { ULONG v = Rd(Gcc, Cbcr[c]); on &= !(v & (1u << 31)) || (v & (1u << 1)); }
+        for (ULONG c = 0; c < 5; c++) { ULONG v = ReadReg(Gcc, Cbcr[c]); on &= !(v & (1u << 31)) || (v & (1u << 1)); }
         if (on) return TRUE;
-        Us(10);
+        DelayUs(10);
     }
     return FALSE;
 }
@@ -109,52 +109,52 @@ static ULONG RcgRate(ULONG cfg, ULONG m, ULONG nmm)
 }
 static LONG SeClockLevel(VOID)
 {
-    if (Rd(Gcc, RCG + 0x14) & 1) {
+    if (ReadReg(Gcc, RCG + 0x14) & 1) {
         for (ULONG l = 0; l < 8; l++)
-            if (RcgRate(Rd(Gcc, RCG + 0x1c + 4 * l), Rd(Gcc, RCG + 0x5c + 4 * l), Rd(Gcc, RCG + 0x9c + 4 * l)) == 19200000) return (LONG)l;
+            if (RcgRate(ReadReg(Gcc, RCG + 0x1c + 4 * l), ReadReg(Gcc, RCG + 0x5c + 4 * l), ReadReg(Gcc, RCG + 0x9c + 4 * l)) == 19200000) return (LONG)l;
         return -1;
     }
-    Wr(Gcc, RCG + 4, (Rd(Gcc, RCG + 4) & ~(0x1fu | 7u << 8 | 3u << 12 | 1u << 20)) | 1u);
-    Wr(Gcc, RCG, Rd(Gcc, RCG) | 1);
-    for (ULONG t = 0; t < 500 && (Rd(Gcc, RCG) & 1); t++) Us(2);
-    return (Rd(Gcc, RCG) & 1) ? -1 : 0;
+    WriteReg(Gcc, RCG + 4, (ReadReg(Gcc, RCG + 4) & ~(0x1fu | 7u << 8 | 3u << 12 | 1u << 20)) | 1u);
+    WriteReg(Gcc, RCG, ReadReg(Gcc, RCG) | 1);
+    for (ULONG t = 0; t < 500 && (ReadReg(Gcc, RCG) & 1); t++) DelayUs(2);
+    return (ReadReg(Gcc, RCG) & 1) ? -1 : 0;
 }
 static ULONG Message(BOOLEAN reading, UCHAR *rx, const UCHAR *tx, ULONG len, BOOLEAN stretch)
 {
     ULONG at = 0, seen = 0;
-    SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
-    SeWr(reading ? I2C_RX_TRANS_LEN : I2C_TX_TRANS_LEN, len);
-    SeWr(GENI_M_CMD0, (reading ? OP_I2C_READ : OP_I2C_WRITE) << 27 | (stretch ? STOP_STRETCH : 0) | (ULONG)Addr << SLV_ADDR_SHIFT);
-    if (!reading) SeWr(GENI_TX_WATERMARK, 1);
+    WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(reading ? I2C_RX_TRANS_LEN : I2C_TX_TRANS_LEN, len);
+    WriteSeReg(GENI_M_CMD0, (reading ? OP_I2C_READ : OP_I2C_WRITE) << 27 | (stretch ? STOP_STRETCH : 0) | (ULONG)Addr << SLV_ADDR_SHIFT);
+    if (!reading) WriteSeReg(GENI_TX_WATERMARK, 1);
     for (ULONG t = 0; t < 20000; t++) {
-        ULONG m = SeRd(GENI_M_IRQ_STATUS), rxs = SeRd(GENI_RX_FIFO_STATUS);
+        ULONG m = ReadSeReg(GENI_M_IRQ_STATUS), rxs = ReadSeReg(GENI_RX_FIFO_STATUS);
         if (reading && (m & (M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST))) {
             for (ULONG j = 0; j < (rxs & 0x01ffffff) && at < len; j++) {
-                ULONG w = SeRd(GENI_RX_FIFO);
+                ULONG w = ReadSeReg(GENI_RX_FIFO);
                 for (ULONG p = 0; p < 4 && at < len; p++, w >>= 8) rx[at++] = (UCHAR)w;
             }
         } else if (!reading && (m & M_TX_FIFO_WATERMARK)) {
             for (ULONG j = 0; j < TxWm && at < len; j++) {
                 ULONG w = 0;
                 for (ULONG p = 0; p < 4 && at < len; p++) w |= (ULONG)tx[at++] << (8 * p);
-                SeWr(GENI_TX_FIFO, w);
+                WriteSeReg(GENI_TX_FIFO, w);
             }
-            if (at == len) SeWr(GENI_TX_WATERMARK, 0);
+            if (at == len) WriteSeReg(GENI_TX_WATERMARK, 0);
         }
-        if (m) SeWr(GENI_M_IRQ_CLEAR, m);
+        if (m) WriteSeReg(GENI_M_IRQ_CLEAR, m);
         seen |= m;
         if (seen & (M_CMD_DONE | M_CMD_CANCEL | M_CMD_ABORT)) break;
-        Us(20);
+        DelayUs(20);
     }
-    SeWr(GENI_TX_WATERMARK, 0);
+    WriteSeReg(GENI_TX_WATERMARK, 0);
     if (!(seen & M_CMD_DONE)) {
-        SeWr(GENI_M_CMD_CTRL, 1u << 2);
-        for (ULONG t = 0; t < 5000 && !(SeRd(GENI_M_IRQ_STATUS) & M_CMD_CANCEL); t++) Us(20);
-        if (!(SeRd(GENI_M_IRQ_STATUS) & M_CMD_CANCEL)) {
-            SeWr(GENI_M_CMD_CTRL, 1u << 1);
-            for (ULONG t = 0; t < 5000 && !(SeRd(GENI_M_IRQ_STATUS) & M_CMD_ABORT); t++) Us(20);
+        WriteSeReg(GENI_M_CMD_CTRL, 1u << 2);
+        for (ULONG t = 0; t < 5000 && !(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_CANCEL); t++) DelayUs(20);
+        if (!(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_CANCEL)) {
+            WriteSeReg(GENI_M_CMD_CTRL, 1u << 1);
+            for (ULONG t = 0; t < 5000 && !(ReadSeReg(GENI_M_IRQ_STATUS) & M_CMD_ABORT); t++) DelayUs(20);
         }
-        SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
+        WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
         return 3;
     }
     if (seen & M_ERRORS) return (seen & M_ERRORS) == M_GP_IRQ_1 ? 1 : 2;
@@ -162,14 +162,14 @@ static ULONG Message(BOOLEAN reading, UCHAR *rx, const UCHAR *tx, ULONG len, BOO
 }
 static VOID ResetPin(volatile UCHAR *tile, ULONG pin, BOOLEAN high)   /* GPIO function, output, 2 mA, no pull */
 {
-    Wr(tile, 0x1000u * pin + 4, high ? 2 : 0);
-    Wr(tile, 0x1000u * pin, 1u << 9);
+    WriteReg(tile, 0x1000u * pin + 4, high ? 2 : 0);
+    WriteReg(tile, 0x1000u * pin, 1u << 9);
 }
 static VOID AmpHold(PCSTR why)
 {
     if (!TlmmS || !TlmmN) return;
     ResetPin(TlmmS, PIN_RESET34, TRUE); ResetPin(TlmmN, PIN_RESET35, TRUE);
-    Say("[%6lu ms] amp: both held in reset (%s)\n", Ms(), why);
+    LogPrint("[%6lu ms] amp: both held in reset (%s)\n", ElapsedMs(), why);
 }
 static BOOLEAN AmpBus(VOID)
 {
@@ -179,27 +179,27 @@ static BOOLEAN AmpBus(VOID)
     pa.QuadPart = TLMM_SOUTH; TlmmS = MmMapIoSpaceEx(pa, 0x1000 * (PIN_RESET34 + 1), PAGE_READWRITE | PAGE_NOCACHE);
     pa.QuadPart = TLMM_NORTH; TlmmN = MmMapIoSpaceEx(pa, 0x1000 * (PIN_RESET35 + 1), PAGE_READWRITE | PAGE_NOCACHE);
     pa.QuadPart = SE15_PHYS; Se = MmMapIoSpaceEx(pa, 0x4000, PAGE_READWRITE | PAGE_NOCACHE);
-    if (!Gcc || !TlmmS || !TlmmN || !Se) { Say("amp: mapping failed\n"); return FALSE; }
-    if (!SeClocksOn()) { Say("amp: SE15 clocks do not come on\n"); return FALSE; }
-    ULONG proto = SeRd(GENI_FW_REVISION_RO) >> 8 & 0xff, ifd = SeRd(GENI_IF_DISABLE_RO), depth = SeRd(SE_HW_PARAM_0) >> 16 & 0x3f;
+    if (!Gcc || !TlmmS || !TlmmN || !Se) { LogPrint("amp: mapping failed\n"); return FALSE; }
+    if (!SeClocksOn()) { LogPrint("amp: SE15 clocks do not come on\n"); return FALSE; }
+    ULONG proto = ReadSeReg(GENI_FW_REVISION_RO) >> 8 & 0xff, ifd = ReadSeReg(GENI_IF_DISABLE_RO), depth = ReadSeReg(SE_HW_PARAM_0) >> 16 & 0x3f;
     LONG level = SeClockLevel();
-    if (proto != 3 || (ifd & 1) || depth < 2 || level < 0) { Say("amp: SE15 proto %lu ifd %#lx depth %lu level %ld\n", proto, ifd, depth, level); return FALSE; }
+    if (proto != 3 || (ifd & 1) || depth < 2 || level < 0) { LogPrint("amp: SE15 proto %lu ifd %#lx depth %lu level %ld\n", proto, ifd, depth, level); return FALSE; }
     TxWm = depth - 1;
-    SeWr(SE_GSI_EVENT_EN, 0); SeWr(GENI_M_IRQ_CLEAR, 0xffffffff); SeWr(GENI_S_IRQ_CLEAR, 0xffffffff);
-    SeWr(SE_DMA_TX_IRQ_CLR, 0xffffffff); SeWr(SE_DMA_RX_IRQ_CLR, 0xffffffff); SeWr(SE_IRQ_EN, 0xffffffff);
-    SeWr(GENI_CGC_CTRL, SeRd(GENI_CGC_CTRL) | 0x7f); SeWr(SE_DMA_GENERAL_CFG, SeRd(SE_DMA_GENERAL_CFG) | 0xf);
-    SeWr(GENI_OUTPUT_CTRL, 0x7f); SeWr(GENI_FORCE_DEFAULT, 1); SeWr(SE_IRQ_EN, SeRd(SE_IRQ_EN) | 0xf);
-    SeWr(GENI_DMA_MODE_EN, SeRd(GENI_DMA_MODE_EN) & ~1u); SeWr(SE_GSI_EVENT_EN, 0);
-    SeWr(GENI_RX_WATERMARK, TxWm); SeWr(GENI_RX_RFR_WATERMARK, depth);
-    SeWr(GENI_M_IRQ_EN, SeRd(GENI_M_IRQ_EN) | M_COMMON_IRQS); SeWr(GENI_S_IRQ_EN, SeRd(GENI_S_IRQ_EN) | S_COMMON_IRQS);
-    SeWr(GENI_TX_PACKING_CFG0, 0x7f8fe); SeWr(GENI_TX_PACKING_CFG1, 0xffefe);
-    SeWr(GENI_RX_PACKING_CFG0, 0x7f8fe); SeWr(GENI_RX_PACKING_CFG1, 0xffefe); SeWr(GENI_BYTE_GRAN, 0);
-    SeWr(GENI_M_IRQ_CLEAR, 0xffffffff);
-    SeWr(GENI_M_IRQ_EN, SeRd(GENI_M_IRQ_EN) | M_CMD_DONE | M_TX_FIFO_WATERMARK | M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST);
-    SeWr(GENI_DMA_MODE_EN, SeRd(GENI_DMA_MODE_EN) & ~1u);
-    SeWr(GENI_CLK_SEL, (ULONG)level); SeWr(GENI_SER_M_CLK_CFG, 2u << 4 | 1); SeWr(I2C_SCL_COUNTERS, 5u << 20 | 12u << 10 | 24u);
-    Wr(TlmmS, 0x1000u * PIN_SDA, 1u << 2 | 3);
-    Wr(TlmmS, 0x1000u * PIN_SCL, 1u << 2 | 3);
+    WriteSeReg(SE_GSI_EVENT_EN, 0); WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff); WriteSeReg(GENI_S_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(SE_DMA_TX_IRQ_CLR, 0xffffffff); WriteSeReg(SE_DMA_RX_IRQ_CLR, 0xffffffff); WriteSeReg(SE_IRQ_EN, 0xffffffff);
+    WriteSeReg(GENI_CGC_CTRL, ReadSeReg(GENI_CGC_CTRL) | 0x7f); WriteSeReg(SE_DMA_GENERAL_CFG, ReadSeReg(SE_DMA_GENERAL_CFG) | 0xf);
+    WriteSeReg(GENI_OUTPUT_CTRL, 0x7f); WriteSeReg(GENI_FORCE_DEFAULT, 1); WriteSeReg(SE_IRQ_EN, ReadSeReg(SE_IRQ_EN) | 0xf);
+    WriteSeReg(GENI_DMA_MODE_EN, ReadSeReg(GENI_DMA_MODE_EN) & ~1u); WriteSeReg(SE_GSI_EVENT_EN, 0);
+    WriteSeReg(GENI_RX_WATERMARK, TxWm); WriteSeReg(GENI_RX_RFR_WATERMARK, depth);
+    WriteSeReg(GENI_M_IRQ_EN, ReadSeReg(GENI_M_IRQ_EN) | M_COMMON_IRQS); WriteSeReg(GENI_S_IRQ_EN, ReadSeReg(GENI_S_IRQ_EN) | S_COMMON_IRQS);
+    WriteSeReg(GENI_TX_PACKING_CFG0, 0x7f8fe); WriteSeReg(GENI_TX_PACKING_CFG1, 0xffefe);
+    WriteSeReg(GENI_RX_PACKING_CFG0, 0x7f8fe); WriteSeReg(GENI_RX_PACKING_CFG1, 0xffefe); WriteSeReg(GENI_BYTE_GRAN, 0);
+    WriteSeReg(GENI_M_IRQ_CLEAR, 0xffffffff);
+    WriteSeReg(GENI_M_IRQ_EN, ReadSeReg(GENI_M_IRQ_EN) | M_CMD_DONE | M_TX_FIFO_WATERMARK | M_RX_FIFO_WATERMARK | M_RX_FIFO_LAST);
+    WriteSeReg(GENI_DMA_MODE_EN, ReadSeReg(GENI_DMA_MODE_EN) & ~1u);
+    WriteSeReg(GENI_CLK_SEL, (ULONG)level); WriteSeReg(GENI_SER_M_CLK_CFG, 2u << 4 | 1); WriteSeReg(I2C_SCL_COUNTERS, 5u << 20 | 12u << 10 | 24u);
+    WriteReg(TlmmS, 0x1000u * PIN_SDA, 1u << 2 | 3);
+    WriteReg(TlmmS, 0x1000u * PIN_SCL, 1u << 2 | 3);
     BusUp = TRUE;
     return TRUE;
 }
@@ -225,7 +225,7 @@ static BOOLEAN TfaGet(UCHAR a, UCHAR reg, USHORT *v)
     ULONG e = Message(FALSE, NULL, &reg, 1, TRUE);
     if (!e) e = Message(TRUE, b, NULL, 2, FALSE);
     *v = (USHORT)(b[0] << 8 | b[1]);
-    if (e) Say("amp %#x: register %#04x: read error %lu\n", a, reg, e);
+    if (e) LogPrint("amp %#x: register %#04x: read error %lu\n", a, reg, e);
     return e == 0;
 }
 static BOOLEAN Readable(UCHAR reg) { return reg != REG_KEY_HIDDEN && reg != REG_KEY1 && reg != REG_KEY2 && reg != (BF_RST >> 8); }
@@ -233,10 +233,10 @@ static BOOLEAN TfaPut(UCHAR a, UCHAR reg, USHORT v, BOOLEAN check)
 {
     UCHAR b[3] = { reg, (UCHAR)(v >> 8), (UCHAR)v }; Addr = a;
     ULONG e = Message(FALSE, NULL, b, 3, FALSE);
-    if (e) { Say("amp %#x: register %#04x = %#06x: write error %lu\n", a, reg, v, e); return FALSE; }
+    if (e) { LogPrint("amp %#x: register %#04x = %#06x: write error %lu\n", a, reg, v, e); return FALSE; }
     if (check) {
         USHORT back = 0;
-        if (!TfaGet(a, reg, &back) || back != v) { Say("amp %#x: register %#04x = %#06x reads back %#06x\n", a, reg, v, back); return FALSE; }
+        if (!TfaGet(a, reg, &back) || back != v) { LogPrint("amp %#x: register %#04x = %#06x reads back %#06x\n", a, reg, v, back); return FALSE; }
     }
     return TRUE;
 }
@@ -269,49 +269,49 @@ static BOOLEAN SetMasked(UCHAR a, UCHAR reg, USHORT v, USHORT m)
 #define DSC_NO_INIT 24
 #define CONTAINER_INDEX 46
 static UCHAR *Cnt; static ULONG CntSize;
-static ULONG Le32(ULONG at) { return (ULONG)Cnt[at] | (ULONG)Cnt[at + 1] << 8 | (ULONG)Cnt[at + 2] << 16 | (ULONG)Cnt[at + 3] << 24; }
-static USHORT Le16(ULONG at) { return (USHORT)(Cnt[at] | Cnt[at + 1] << 8); }
+static ULONG ReadLe32(ULONG at) { return (ULONG)Cnt[at] | (ULONG)Cnt[at + 1] << 8 | (ULONG)Cnt[at + 2] << 16 | (ULONG)Cnt[at + 3] << 24; }
+static USHORT ReadLe16(ULONG at) { return (USHORT)(Cnt[at] | Cnt[at + 1] << 8); }
 static BOOLEAN ContainerValid(VOID)
 {
     if (CntSize < CONTAINER_INDEX || CntSize > 65536 || Cnt[0] != 'P' || Cnt[1] != 'M' ||
-        Le32(6) < CONTAINER_INDEX || Le32(6) > CntSize) {
-        Say("amp: not an NXP container\n"); return FALSE;
+        ReadLe32(6) < CONTAINER_INDEX || ReadLe32(6) > CntSize) {
+        LogPrint("amp: not an NXP container\n"); return FALSE;
     }
-    CntSize = Le32(6);   /* Keep descriptors inside the checked container. */
+    CntSize = ReadLe32(6);   /* Keep descriptors inside the checked container. */
     /* tfaContCrcCheckContainer_v6: ~crc32_le(~0u, &CRC + 4 bytes, size - 14). */
     ULONG crc = ~0u;
     for (ULONG i = 14; i < CntSize; i++) {
         crc ^= Cnt[i];
         for (ULONG bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
     }
-    if (~crc != Le32(10)) { Say("amp: container CRC mismatch (stored %#lx, computed %#lx)\n", Le32(10), ~crc); return FALSE; }
+    if (~crc != ReadLe32(10)) { LogPrint("amp: container CRC mismatch (stored %#lx, computed %#lx)\n", ReadLe32(10), ~crc); return FALSE; }
     return TRUE;
 }
-static BOOLEAN Dsc(ULONG at, ULONG *offset, UCHAR *type)
+static BOOLEAN ReadDescriptor(ULONG at, ULONG *offset, UCHAR *type)
 {
     if (at + 4 > CntSize) return FALSE;
-    *offset = Le32(at) & 0xffffff; *type = (UCHAR)(Le32(at) >> 24);
+    *offset = ReadLe32(at) & 0xffffff; *type = (UCHAR)(ReadLe32(at) >> 24);
     return *offset < CntSize;
 }
 static BOOLEAN DeviceList(UCHAR address, ULONG *list, ULONG *length)
 {
-    USHORT devices = Le16(40);
+    USHORT devices = ReadLe16(40);
     for (ULONG d = 0; d < devices; d++) {
         ULONG off; UCHAR type;
-        if (!Dsc(CONTAINER_INDEX + 4 * d, &off, &type) || type != 0 || off + 12 > CntSize) return FALSE;
+        if (!ReadDescriptor(CONTAINER_INDEX + 4 * d, &off, &type) || type != 0 || off + 12 > CntSize) return FALSE;
         if (Cnt[off + 1] == 0 && Cnt[off + 2] == address) {
             *list = off; *length = Cnt[off];
             return off + 12 + 4 * *length <= CntSize;
         }
     }
-    Say("amp: the container has no device %#x\n", address);
+    LogPrint("amp: the container has no device %#x\n", address);
     return FALSE;
 }
 static BOOLEAN WriteItem(UCHAR a, ULONG off, UCHAR type, BOOLEAN *was)
 {
     *was = TRUE;
-    if (type == DSC_REGISTER && off + 5 <= CntSize) return SetMasked(a, Cnt[off], Le16(off + 1), Le16(off + 3));
-    if (type == DSC_BITFIELD && off + 4 <= CntSize) return FieldSet(a, Le16(off + 2), Le16(off));
+    if (type == DSC_REGISTER && off + 5 <= CntSize) return SetMasked(a, Cnt[off], ReadLe16(off + 1), ReadLe16(off + 3));
+    if (type == DSC_BITFIELD && off + 4 <= CntSize) return FieldSet(a, ReadLe16(off + 2), ReadLe16(off));
     /* Ignore descriptors without a complete register or bitfield entry. */
     *was = FALSE;
     return TRUE;
@@ -321,12 +321,12 @@ static BOOLEAN WriteContainer(UCHAR a, ULONG list, ULONG length)
     static const CHAR want[] = "speaker";
     ULONG written = 0, off; UCHAR type; BOOLEAN was, inDevice = TRUE;
     for (ULONG i = 0; i < length; i++) {
-        if (!Dsc(list + 12 + 4 * i, &off, &type)) return FALSE;
+        if (!ReadDescriptor(list + 12 + 4 * i, &off, &type)) return FALSE;
         if (type == DSC_PATCH || type == DSC_FILE || type == DSC_PROFILE) inDevice = FALSE;
         if (inDevice) { if (!WriteItem(a, off, type, &was)) return FALSE; written += was; continue; }
         if (type != DSC_PROFILE || off + 8 > CntSize) continue;
         ULONG items = Cnt[off], noff; UCHAR ntype;
-        if (!Dsc(off + 4, &noff, &ntype)) continue;
+        if (!ReadDescriptor(off + 4, &noff, &ntype)) continue;
         BOOLEAN same = TRUE;
         for (ULONG k = 0; k < sizeof(want); k++) if (noff + k >= CntSize || Cnt[noff + k] != (UCHAR)want[k]) { same = FALSE; break; }
         if (!same) continue;
@@ -334,15 +334,15 @@ static BOOLEAN WriteContainer(UCHAR a, ULONG list, ULONG length)
         ULONG pw = 0;
         for (ULONG k = 0; k + 1 < items; k++) {
             ULONG io; UCHAR it;
-            if (!Dsc(off + 8 + 4 * k, &io, &it)) return FALSE;
+            if (!ReadDescriptor(off + 8 + 4 * k, &io, &it)) return FALSE;
             if (it == DSC_DEFAULT) break;
             if (!WriteItem(a, io, it, &was)) return FALSE;
             pw += was;
         }
-        Say("amp %#x: %lu device items and %lu items of the profile \"speaker\" written\n", a, written, pw);
+        LogPrint("amp %#x: %lu device items and %lu items of the profile \"speaker\" written\n", a, written, pw);
         return TRUE;
     }
-    Say("amp %#x: no profile \"speaker\"\n", a);
+    LogPrint("amp %#x: no profile \"speaker\"\n", a);
     return FALSE;
 }
 static const struct { USHORT rev; UCHAR count; struct { UCHAR reg; USHORT value; } w[16]; } Optimal[] = {
@@ -379,9 +379,9 @@ static BOOLEAN RememberProfile(ULONG list, ULONG length, PCSTR want, ULONG route
     ULONG off; UCHAR type;
     RouteCount[route] = 0;
     for (ULONG i = 0; i < length; i++) {
-        if (!Dsc(list + 12 + 4 * i, &off, &type) || type != DSC_PROFILE || off + 8 > CntSize) continue;
+        if (!ReadDescriptor(list + 12 + 4 * i, &off, &type) || type != DSC_PROFILE || off + 8 > CntSize) continue;
         ULONG items = Cnt[off], noff; UCHAR ntype; BOOLEAN same = TRUE;
-        if (!Dsc(off + 4, &noff, &ntype)) continue;
+        if (!ReadDescriptor(off + 4, &noff, &ntype)) continue;
         for (ULONG k = 0; same; k++) {
             if (noff + k >= CntSize || Cnt[noff + k] != (UCHAR)want[k]) same = FALSE;
             else if (!want[k]) break;
@@ -390,10 +390,10 @@ static BOOLEAN RememberProfile(ULONG list, ULONG length, PCSTR want, ULONG route
         if (!items || off + 8 + 4 * (items - 1) > CntSize) return FALSE;
         for (ULONG k = 0; k + 1 < items; k++) {
             ULONG io; UCHAR it;
-            if (!Dsc(off + 8 + 4 * k, &io, &it) || it == DSC_DEFAULT) break;
+            if (!ReadDescriptor(off + 8 + 4 * k, &io, &it) || it == DSC_DEFAULT) break;
             if (it != DSC_BITFIELD || io + 4 > CntSize || RouteCount[route] == PROFILE_FIELDS) { RouteCount[route] = 0; return FALSE; }
-            RouteFields[route][RouteCount[route]].field = Le16(io + 2);
-            RouteFields[route][RouteCount[route]].value = Le16(io);
+            RouteFields[route][RouteCount[route]].field = ReadLe16(io + 2);
+            RouteFields[route][RouteCount[route]].value = ReadLe16(io);
             RouteCount[route]++;
         }
         return RouteCount[route] != 0;
@@ -406,11 +406,11 @@ static BOOLEAN PrepareOne(ULONG i)
     UCHAR a = Amps[i].addr; ULONG list = 0, length = 0, off; UCHAR type; BOOLEAN init = TRUE;
     USHORT rev = 0, audfs = 0, fractdel = 0, v = 0, state = 0;
     if (!DeviceList(a, &list, &length)) return FALSE;
-    for (ULONG k = 0; k < length; k++) if (Dsc(list + 12 + 4 * k, &off, &type) && type == DSC_NO_INIT) init = FALSE;
+    for (ULONG k = 0; k < length; k++) if (ReadDescriptor(list + 12 + 4 * k, &off, &type) && type == DSC_NO_INIT) init = FALSE;
     volatile UCHAR *tile = Amps[i].north ? TlmmN : TlmmS;
     ResetPin(tile, Amps[i].pin, TRUE); AmpSleep(5);
     ResetPin(tile, Amps[i].pin, FALSE); AmpSleep(5);
-    if (!TfaGet(a, REG_REV, &rev) || (rev & 0xff) != 0x74) { Say("amp %s: revision %#x, not a TFA9874\n", Amps[i].where, rev); return FALSE; }
+    if (!TfaGet(a, REG_REV, &rev) || (rev & 0xff) != 0x74) { LogPrint("amp %s: revision %#x, not a TFA9874\n", Amps[i].where, rev); return FALSE; }
     if (!FieldGet(a, BF_AUDFS, &audfs) || !FieldGet(a, BF_FRACTDEL, &fractdel)) return FALSE;
     if (init) {
         if (!TfaPut(a, BF_I2CR >> 8, 1u << (BF_I2CR >> 4 & 15), FALSE) || !FieldSet(a, BF_RST, 1) ||
@@ -418,7 +418,7 @@ static BOOLEAN PrepareOne(ULONG i)
             !TfaPut(a, REG_KEY_HIDDEN, 0x5a6b, FALSE) || !TfaPut(a, REG_KEY2, 0x005a, FALSE) || !TfaPut(a, REG_KEY_HIDDEN, 0, FALSE)) return FALSE;
         ULONG r = 0;
         for (; r < sizeof(Optimal) / sizeof(Optimal[0]) && Optimal[r].rev != rev; r++) {}
-        if (r == sizeof(Optimal) / sizeof(Optimal[0])) Say("amp %s: no optimal settings for revision %#x\n", Amps[i].where, rev);
+        if (r == sizeof(Optimal) / sizeof(Optimal[0])) LogPrint("amp %s: no optimal settings for revision %#x\n", Amps[i].where, rev);
         for (ULONG w = 0; r < sizeof(Optimal) / sizeof(Optimal[0]) && w < Optimal[r].count; w++)
             if (!TfaPut(a, Optimal[r].w[w].reg, Optimal[r].w[w].value, TRUE)) return FALSE;
         if (!FieldSet(a, BF_AUDFS, audfs) || !FieldSet(a, BF_FRACTDEL, fractdel)) return FALSE;
@@ -429,15 +429,15 @@ static BOOLEAN PrepareOne(ULONG i)
     if (i == 0) {
         AmpRouteNow = ROUTE_BOTH;
         if (VoiceArmed && (!RememberProfile(list, length, "speaker", ROUTE_BOTH) || !RememberProfile(list, length, "receiver", ROUTE_EARPIECE))) {
-            Say("amp %s: no profiles to change its route with: it stays on the speakers\n", Amps[i].where);
+            LogPrint("amp %s: no profiles to change its route with: it stays on the speakers\n", Amps[i].where);
             RouteCount[ROUTE_EARPIECE] = 0;
         }
     }
     if (!FieldGet(a, BF_PWDN, &v) || !FieldGet(a, BF_MANSTATE, &state) || v != 1 || state != 0) {
-        Say("amp %s: PWDN %u state %u after the set-up\n", Amps[i].where, v, state); return FALSE;
+        LogPrint("amp %s: PWDN %u state %u after the set-up\n", Amps[i].where, v, state); return FALSE;
     }
     FieldGet(a, BF_AUDFS, &audfs);
-    Say("[%6lu ms] amp %s: revision %#x set up from the container, powered down, AUDFS %u\n", Ms(), Amps[i].where, rev, audfs);
+    LogPrint("[%6lu ms] amp %s: revision %#x set up from the container, powered down, AUDFS %u\n", ElapsedMs(), Amps[i].where, rev, audfs);
     return TRUE;
 }
 /* 0x35 can be given the earpiece's boost and gain, and its own back */
@@ -459,7 +459,7 @@ BOOLEAN AmpPrepare(VOID)
     if (!AmpBus()) { AmpBroken = TRUE; return FALSE; }
     if (!Cnt) {
         BLOB b;
-        if (!ReadAll(L"\\??\\C:\\op8\\adsp\\tfa98xx.cnt", &b)) { Say("amp: C:\\op8\\adsp\\tfa98xx.cnt not readable\n"); return FALSE; }
+        if (!ReadAll(L"\\??\\C:\\op8\\adsp\\tfa98xx.cnt", &b)) { LogPrint("amp: C:\\op8\\adsp\\tfa98xx.cnt not readable\n"); return FALSE; }
         Cnt = b.data; CntSize = b.size;
         if (!ContainerValid()) { ExFreePool(Cnt); Cnt = NULL; CntSize = 0; return FALSE; }
     }
@@ -467,7 +467,7 @@ BOOLEAN AmpPrepare(VOID)
         AmpPrepared[i] = PrepareOne(i);
         if (!AmpPrepared[i]) { AmpHold("set-up failed"); AmpBroken = TRUE; return FALSE; }
     }
-    if (VoiceArmed) Say("amp: hands-free %s (0x35's own profile sets %lu fields)\n", HandsfreeCan() ? "can be had" : "cannot be had", RouteCount[FIELDS_CHIP1]);
+    if (VoiceArmed) LogPrint("amp: hands-free %s (0x35's own profile sets %lu fields)\n", HandsfreeCan() ? "can be had" : "cannot be had", RouteCount[FIELDS_CHIP1]);
     return TRUE;
 }
 static BOOLEAN Reach(UCHAR a, USHORT want, ULONG ms, USHORT *state)
@@ -494,8 +494,8 @@ static BOOLEAN AmpRoute(ULONG route)
     BOOLEAN low0 = route != ROUTE_BOTH, low1 = route == ROUTE_HANDSFREE;
     if (AmpBroken || !AmpPrepared[0] || !AmpPrepared[1] || AmpStarted[0] || AmpStarted[1] || route > ROUTE_HANDSFREE) return FALSE;
     if (route == AmpRouteNow) return TRUE;
-    if (!RouteCount[ROUTE_BOTH] || !RouteCount[ROUTE_EARPIECE]) { Say("amp: no profile for the route %lu: it stays as it is\n", route); return FALSE; }
-    if (low1 && !HandsfreeCan()) { Say("amp: 0x35's profile does not set the boost and the gain: no hands-free, the route stays as it is\n"); return FALSE; }
+    if (!RouteCount[ROUTE_BOTH] || !RouteCount[ROUTE_EARPIECE]) { LogPrint("amp: no profile for the route %lu: it stays as it is\n", route); return FALSE; }
+    if (low1 && !HandsfreeCan()) { LogPrint("amp: 0x35's profile does not set the boost and the gain: no hands-free, the route stays as it is\n"); return FALSE; }
     if (low0 != AmpLow[0]) {
         if (!FieldsWrite(0, low0 ? ROUTE_EARPIECE : ROUTE_BOTH, ~0u)) goto bad;
         AmpLow[0] = low0;
@@ -505,7 +505,7 @@ static BOOLEAN AmpRoute(ULONG route)
         AmpLow[1] = low1;
     }
     AmpRouteNow = route;
-    Say("[%6lu ms] amp: the route is now %s\n", Ms(), route == ROUTE_EARPIECE ? "the earpiece (0x34 alone, profile \"receiver\")" :
+    LogPrint("[%6lu ms] amp: the route is now %s\n", ElapsedMs(), route == ROUTE_EARPIECE ? "the earpiece (0x34 alone, profile \"receiver\")" :
         route == ROUTE_HANDSFREE ? "hands-free (both chips with the earpiece profile's boost and gain)" : "both speakers (profile \"speaker\")");
     return TRUE;
 bad:
@@ -521,11 +521,11 @@ BOOLEAN AmpStart(VOID)
         if (AmpStarted[i] || (i == 1 && AmpRouteNow == ROUTE_EARPIECE)) continue;
         if (!FieldSet(a, BF_MANSCONF, 1) || !FieldSet(a, BF_PWDN, 0)) goto bad;
         for (; t < 50 && FieldGet(a, BF_CLKS, &clks) && !clks; t++) AmpSleep(1);
-        if (!clks) { Say("amp %s: no stable clocks\n", Amps[i].where); goto bad; }
+        if (!clks) { LogPrint("amp %s: no stable clocks\n", Amps[i].where); goto bad; }
         if (!FieldSet(a, BF_AMPE, 1)) goto bad;
         AmpStarted[i] = TRUE;
-        if (!Reach(a, 9, 200, &state)) { Say("amp %s: state %u, not operating, 200 ms after AMPE\n", Amps[i].where, state); goto bad; }
-        Say("[%6lu ms] amp %s: OPERATING (state 9), clocks after %lu ms\n", Ms(), Amps[i].where, t);
+        if (!Reach(a, 9, 200, &state)) { LogPrint("amp %s: state %u, not operating, 200 ms after AMPE\n", Amps[i].where, state); goto bad; }
+        LogPrint("[%6lu ms] amp %s: OPERATING (state 9), clocks after %lu ms\n", ElapsedMs(), Amps[i].where, t);
         continue;
     bad:
         AmpHold("start failed"); AmpBroken = TRUE; AmpStarted[0] = AmpStarted[1] = FALSE; return FALSE;
@@ -540,11 +540,11 @@ VOID AmpPowerDown(VOID)
         if (!AmpStarted[i] || AmpBroken) continue;
         AmpStarted[i] = FALSE;
         if (!FieldSet(a, BF_PWDN, 1) || !FieldSet(a, BF_AMPE, 0) || !Reach(a, 0, 200, &state)) {
-            Say("amp %s: did not power down (state %u)\n", Amps[i].where, state);
+            LogPrint("amp %s: did not power down (state %u)\n", Amps[i].where, state);
             AmpHold("power-down failed"); AmpBroken = TRUE; AmpPrepared[0] = AmpPrepared[1] = FALSE; return;
         }
     }
-    Say("[%6lu ms] amp: both powered down (kept set up)\n", Ms());
+    LogPrint("[%6lu ms] amp: both powered down (kept set up)\n", ElapsedMs());
 }
 VOID AmpStop(VOID)
 {
@@ -553,8 +553,8 @@ VOID AmpStop(VOID)
         if (!AmpStarted[i] || AmpBroken) continue;
         AmpStarted[i] = FALSE;
         if (!FieldSet(a, BF_PWDN, 1) || !FieldSet(a, BF_AMPE, 0) || !Reach(a, 0, 200, &state))
-            Say("amp %s: did not power down (state %u)\n", Amps[i].where, state);
-        else Say("[%6lu ms] amp %s: powered down\n", Ms(), Amps[i].where);
+            LogPrint("amp %s: did not power down (state %u)\n", Amps[i].where, state);
+        else LogPrint("[%6lu ms] amp %s: powered down\n", ElapsedMs(), Amps[i].where);
     }
     AmpHold("after use");
     AmpPrepared[0] = AmpPrepared[1] = FALSE;
