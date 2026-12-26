@@ -36,7 +36,7 @@ namespace Dialer.Systems {
             return s;
         }
         public bool HandsFree { get { return Speaker || (Sound >> 16 & 0xff) == 2; } }
-        /// struct mdm_parties of the driver : four times id, slot, how, length and 84 bytes of digits.
+        /// struct mdm_parties of the driver: four times id, slot, how, length and 84 bytes of digits.
         public const int PartyBytes = 4 * 88;
         public string Who = ""; // to see a change
         public void Parties(byte[] b) {

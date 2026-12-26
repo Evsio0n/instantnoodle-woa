@@ -1,39 +1,28 @@
 /* SPDX-License-Identifier: MIT */
 // Op8ModemDxe.c -- brings up PCIe2 (the Snapdragon X55 modem) and hands it to Windows as PCI segment 2.
 //
-// Order.  The driver only registers an ACPI notification (EFI_ACPI_SDT_PROTOCOL).  The board's boot manager brings
-// the Wi-Fi
-// link up (Library/Op8WifiLink/Pcie0Hold.c) and installs the SSDT whose OEM Table ID is "OP8PCIE0"; the ACPI driver
-// calls
-// back right after that, and the modem is brought up inside that call.  Both links use votes on ldoa5, ldoa9 and
-// SN12, and
-// the Rpmh driver keeps one vote per resource, not per client.  When Wi-Fi fails, Pcie0Hold.c takes those votes
-// away; a modem
-// brought up before it would lose its supplies while Windows still sees its root port.  So: no Wi-Fi, no modem, no
-// O2MD table.
+// Order. The driver only registers an ACPI notification (EFI_ACPI_SDT_PROTOCOL). The board's boot manager brings the
+// Wi-Fi link up (Library/Op8WifiLink/Pcie0Hold.c) and installs the SSDT whose OEM Table ID is "OP8PCIE0"; the ACPI
+// driver calls back right after that, and the modem is brought up inside that call. Both links use votes on ldoa5,
+// ldoa9 and SN12, and the Rpmh driver keeps one vote per resource, not per client. When Wi-Fi fails, Pcie0Hold.c
+// takes those votes away; a modem brought up before it would lose its supplies while Windows still sees its root
+// port. So: no Wi-Fi, no modem, no O2MD table.
 //
-// MCFG.  Pcie0Hold.c installs its one-segment MCFG only if there is none.  This driver's table for segments 0 and 2
-// is then
-// already there, but only when the modem's link is up and checked.  On any failure the driver installs nothing but
-// its record,
-// the link is stopped, and the Wi-Fi step publishes its own MCFG.
+// MCFG. Pcie0Hold.c installs its one-segment MCFG only if there is none. This driver's table for segments 0 and 2 is
+// then already there, but only when the modem's link is up and checked. On any failure the driver installs nothing
+// but its record, the link is stopped, and the Wi-Fi step publishes its own MCFG.
 //
-// DMA.  The modem cannot master the bus here: PCI_COMMAND.BME is checked to be 0, and its streams (0x1D00, 0x1D01)
-// have no
-// SMMU entry until Op8El2Dxe's HostRoutes.inc writes them at ExitBootServices.
+// DMA. The modem cannot master the bus here: PCI_COMMAND.BME is checked to be 0, and its streams (0x1D00, 0x1D01)
+// have no SMMU entry until Op8El2Dxe's HostRoutes.inc writes them at ExitBootServices.
 //
-// Record.  ACPI table 'O2MD' (36-byte header, 32 words), published once the Wi-Fi SSDT was seen.  Words 0..14 and
-// 16..28 are
-// described in Pcie2Windows.c, and: [0] 0x70 a page in [15] is not mapped, 0x71 no Rpmh votes (status in [29]); [15]
-// that page;
-// [29] OpenRadioVotes status; [30] time taken in ms; [31] CurrentEL in bits 15:0, and in bits 31:16 the low half of
-// the Wi-Fi
-// root port's Slot Capabilities as they were found (ClearHotPlug; 0: not read).
+// Record. ACPI table 'O2MD' (36-byte header, 32 words), published once the Wi-Fi SSDT was seen. Words 0..14 and
+// 16..28 are described in Pcie2Windows.c, and: [0] 0x70 a page in [15] is not mapped, 0x71 no Rpmh votes (status in
+// [29]); [15] that page; [29] OpenRadioVotes status; [30] time taken in ms; [31] CurrentEL in bits 15:0, and in bits
+// 31:16 the low half of the Wi-Fi root port's Slot Capabilities as they were found (ClearHotPlug; 0: not read).
 //
-// ClearHotPlug().  The controller's reset value says that the Wi-Fi chip's slot supports hot-plug, so Windows lists
-// the chip as
-// a device that can be taken out.  It is soldered to the board.  Linux clears the same bit on Qualcomm's controllers
-// (drivers/pci/controller/dwc/pcie-qcom.c, qcom_pcie_clear_hpc()).
+// ClearHotPlug(). The controller's reset value says that the Wi-Fi chip's slot supports hot-plug, so Windows lists
+// the chip as a device that can be taken out. It is soldered to the board. Linux clears the same bit on Qualcomm's
+// controllers (drivers/pci/controller/dwc/pcie-qcom.c, qcom_pcie_clear_hpc()).
 #include <Uefi.h>
 #include <Protocol/AcpiSystemDescriptionTable.h>
 #include "MapModem.h"
@@ -118,8 +107,7 @@ static VOID StartModem(VOID) {
 }
 
 // Called by the ACPI driver after every table it installs, the ones of StartModem included (started is set first).
-// Never
-// unregistered from here: the ACPI driver is walking its list of notifications.
+// Never unregistered from here: the ACPI driver is walking its list of notifications.
 static EFI_STATUS EFIAPI TableInstalled(IN EFI_ACPI_SDT_HEADER *table, IN EFI_ACPI_TABLE_VERSION version,
                                         IN UINTN key) {
   static CONST CHAR8 wifi[8] = {'O', 'P', '8', 'P', 'C', 'I', 'E', '0'};

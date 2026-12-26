@@ -33,7 +33,7 @@ int mdm_sim_parse(struct mdm_sim *s, const uint8_t *v, uint32_t n);
 /* The slot (1, 2) a subscription's index is of; 0 none. */
 uint32_t mdm_sim_slot(uint32_t index);
 
-/* The next UIM Change Provisioning Session (0x38), its TLVs in out (*n bytes) and the slot it is about. with two
+/* The next UIM Change Provisioning Session (0x38), its TLVs in out (*n bytes) and the slot it is about. With two
    cards the first usable USIM is the primary subscription and the other slot's the secondary, both in standby; one that
    stands is left alone. `one`: only the card in use is a subscription, the other is given back first. A card that
    waits for its PIN is not usable: none is ever sent from here. */

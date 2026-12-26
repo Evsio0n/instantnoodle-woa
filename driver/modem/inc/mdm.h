@@ -142,13 +142,13 @@ struct mdm_parties {
     } call[4];
 };
 
-/* what a program says of the phone's Wi-Fi link through the driver's
-   Wi-Fi device, for the modem's own Wi-Fi calling (the modem runs the tunnel to the operator itself and has to know
-   the link). state 1: the link is up, with this access point, address and name servers; 2: it is gone; 3 :
-   nothing new, only say how the modem sees its data systems. also, with state 1: MDM_WIFI_* bits, what more to tell.
-   The access point, the network's name and the addresses are private: they go to the modem and are never said or
-   kept in a result. Addresses as a << 24 | b << 16 | c << 8 | d. */
-/* A request a system program hands in to try on the modem while Wi-Fi calling is worked out . Only what
+/* what a program says of the phone's Wi-Fi link through the driver's Wi-Fi device, for the modem's own Wi-Fi calling
+   (the modem runs the tunnel to the operator itself and has to know the link). state 1: the link is up, with this
+   access point, address and name servers; 2: it is gone; 3: nothing new, only say how the modem sees its data
+   systems. also, with state 1: MDM_WIFI_* bits, what more to tell. The access point, the network's name and the
+   addresses are private: they go to the modem and are never said or kept in a result. Addresses as a << 24 | b << 16
+   | c << 8 | d. */
+/* A request a system program hands in to try on the modem, for work on Wi-Fi calling. Only what
    mdm_try_allowed() lets through: data system determination (0x2a), the packets' service (0x49), and reads of the
    carrier configuration (0x24). The answer goes to the log as each TLV's number and length, a short value under 65536
    as a number; show: one TLV of a 0x2a answer dumped with letters and digits hidden. Nothing of it is stored. */
@@ -158,9 +158,8 @@ struct mdm_try {
     uint8_t tlvs[248];
 };
 
-/* One kept
-   message of the modem's (mdm_diag.c): which one, when it came by this side's clock, and its numbers. Its text is in
-   the firmware's own table, on the computer. */
+/* One kept message of the modem's (mdm_diag.c): which one, when it came by this side's clock, and its numbers. Its
+   text is in the firmware's own table, on the computer. */
 #define MDM_DIAG_UL    4u
 #define MDM_DIAG_DL    5u
 #define MDM_DIAG_ARGS  8u

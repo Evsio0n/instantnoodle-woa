@@ -3,7 +3,7 @@
  * The card status of QMI UIM and the request that makes the card's USIM application the primary subscription, as the
  * OnePlus 8's working XNU path does (instantnoodle-xnu tools/nf/cell: cell_sim_logical, modem_bringup). No identity is
  * read: no ICCID, IMSI or number. The application identifier is only handed back to the modem.
- * two cards, two subscriptions.
+ * With two cards there are two subscriptions.
  */
 #include "mdm.h"
 #include "mdm_sim.h"

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* mdm_sahara.c and mdm_qrtr.c against the modem's packets as the XNU path logged
- * them, with hk_mhi_send() replaced by a recorder. argv[1]: a copy of modem_a; argv[2]: a stand-in EFS partition.
- * D2 : mdm_tftp.c with the requests the modem sent XNU's server (runs 203852, 203245). */
+/* mdm_sahara.c and mdm_qrtr.c against packets recorded from the modem, with hk_mhi_send() replaced by a recorder, and
+ * mdm_tftp.c with the requests the modem sends. argv[1]: a copy of modem_a; argv[2]: a stand-in EFS partition. */
 #include "host.h"
 #include "mdm_fat.h"
 #include "mdm_sahara.h"

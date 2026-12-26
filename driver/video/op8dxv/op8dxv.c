@@ -949,8 +949,7 @@ static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
         idr = (c->Raw[c->Slices[0].BSNALunitDataLocation + 3] & 31) == 5;
         slack = 15;
         /* a non-IDR picture that marks no reference after a reference picture (as after a seek in an open-GOP file):
-           the program
-     keeps no references any more, Venus would still, so start a new session */
+           the program keeps no references any more, Venus would still, so start a new session */
         if ((w != c->W || v != c->H ||
              (!c->Fresh && !idr && c->PrevRef && a->num_ref_frames && !a->UsedForReferenceFlags)) &&
             !StartSession(c, w, v))

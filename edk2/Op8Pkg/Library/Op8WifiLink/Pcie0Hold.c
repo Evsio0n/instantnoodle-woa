@@ -7,12 +7,10 @@
      - rails through the firmware's RPMh protocol: smpa6 950, smpf2 950, smpa5 1900, smpc8 1350, ldoc5 1800, ldoa9 1200,
        ldoa5 880 mV; WLAN_EN (gpio20) high;
      - GCC PCIe0 power domain, clocks (aux 19.2 MHz, refgen 100 MHz), resets, PARF as root complex, the PHY sequence
-     of the
-       board's qcom,pcie@1c00000, PERST (gpio79) released, link trained at 5 GT/s x1;
+       of the board's qcom,pcie@1c00000, PERST (gpio79) released, link trained at 5 GT/s x1;
      - root port class code 0x0604 and bus numbers 0/1/1 (as Linux dw_pcie_setup_rc);
      - iATU outbound region 0: configuration type 0 in CFG-shift mode over 0x60100000..0x601fffff (bus 1 = ECAM),
-     region 1:
-       memory 0x60300000..0x63ffffff identity-mapped (the PCI0 _CRS window).
+       region 1: memory 0x60300000..0x63ffffff identity-mapped (the PCI0 _CRS window).
    Then the SSDT with \_SB.PCI0 and, unless the platform already has one, an MCFG with segment 0 at 0x60000000, buses
    0..1, are installed. On any failure everything is unwound and no table is installed; Windows then boots without
    Wi-Fi. Nothing touches MSI, BARs or the endpoint's command register.
@@ -301,7 +299,7 @@ static BOOLEAN IsMapped(UINTN address) {
 
 static void Pcie0Stream(void) {
   /* PARF BDF-to-SID hash table (CRC-8, polynomial 0x07, of the big-endian BDF): BDF 0 hashes to 0 with an all-zero
-	   entry (offset 0), BDF 0x100 to 0x15: BDF << 16 | (0x1c01 - 0x1c00) << 8 | next 0. */
+     entry (offset 0), BDF 0x100 to 0x15: BDF << 16 | (0x1c01 - 0x1c00) << 8 | next 0. */
   for (unsigned i = 0; i < 256; i++)
     WriteReg(PARF_PHYS + PARF_BDF_TO_SID + 4 * i, 0);
   WriteReg(PARF_PHYS + PARF_BDF_TO_SID + 4 * 0x15, 0x0100u << 16 | 1u << 8);
@@ -320,8 +318,7 @@ static void Pcie0Stream(void) {
   /* stream matching (IDR0.SMS), 15-bit SMRs (SCR0.EXIDENABLE clear), a plausible group/bank count */
   UINT32 groups = idr0 & 0xff, banks = idr1 & 0xff;
   /* QHEE shows 87 groups at EL1; the hardware reports 150 at EL2 (IDR0 0x7c017e96). The SMR and S2CR arrays are 256
-     words
-	   each, so any 8-bit count fits. */
+     words each, so any 8-bit count fits. */
   if (idr0 == 0xffffffffu || !(idr0 & 1u << 27) || (scr0 & 1u << 3) || !groups || !banks)
     return;
   report[8] = 3;
@@ -347,10 +344,9 @@ static void Pcie0Stream(void) {
   UINTN s2cr = SMMU_PHYS + SMMU_S2CR + 4 * (UINTN)slot, smr = SMMU_PHYS + SMMU_SMR + 4 * (UINTN)slot;
   UINT32 mode = 1;
   /* At EL1 QHEE traps this write and does not keep a bypass S2CR, so the context bank below is used. At EL2 nothing
-     traps
-	   it: the bypass type would be kept, with the master's own non-coherent attributes, and qcsmmu8250 would import an SMR
-	   whose S2CR names bank 0xff into its table of 64 banks. So at EL2 bypass is not tried and the stream goes to the same
-	   bank, with the same coherent attributes. */
+     traps it: the bypass type would be kept, with the master's own non-coherent attributes, and qcsmmu8250 would
+     import an SMR whose S2CR names bank 0xff into its table of 64 banks. So at EL2 bypass is not tried and the stream
+     goes to the same bank, with the same coherent attributes. */
   UINT64 current_el;
   __asm__ volatile("mrs %0, CurrentEL" : "=r"(current_el));
   if (current_el != 8)
@@ -361,8 +357,7 @@ static void Pcie0Stream(void) {
     UINT32 cb = 0;
     for (UINT32 c = (banks < 64 ? banks : 64) - 1; c >= 57 && !cb; c--) {
       /* QHEE shows an unused bank's CBAR as 0; the hardware at EL2 holds 0x00020000 there (S1 translate, S2 fault,
-         VMID 0),
-			   so at EL2 that value counts as unused too. */
+         VMID 0), so at EL2 that value counts as unused too. */
       UINT32 cbar = ReadReg(SMMU_PHYS + page + 4 * c);
       if (cbar != 0 && !(current_el == 8 && cbar == 0x00020000u)) /* GR1 CBAR not at reset */
         continue;
@@ -379,12 +374,10 @@ static void Pcie0Stream(void) {
       return;
     }
     WriteReg(cbregs, 2u << 22 | 1u << 20 | 0xfu << 16); /* SCTLR: M 0, bypass attributes Normal WB, inner shareable */
-    /* GR1 CBAR: S1 translate, S2 bypass. At EL2 this is the hardware's own stage-2 bypass, whose attributes come
-       from CBAR
-		   (QHEE supplied them at EL1). MemAttr 0 there would be Device-nGnRnE, the strongest type, and wins when combined
-       with
-		   the SCTLR attributes above; so, as Linux arm_smmu_write_context_bank does for every stage-1 bank, the weakest types
-		   are given (BPSHCFG non-shareable, MemAttr write-back) and the SCTLR attributes decide. */
+    /* GR1 CBAR: S1 translate, S2 bypass. At EL2 this is the hardware's own stage-2 bypass, whose attributes come from
+       CBAR (QHEE supplied them at EL1). MemAttr 0 there would be Device-nGnRnE, the strongest type, and wins when
+       combined with the SCTLR attributes above; so, as Linux arm_smmu_write_context_bank does for every stage-1 bank,
+       the weakest types are given (BPSHCFG non-shareable, MemAttr write-back) and the SCTLR attributes decide. */
     WriteReg(SMMU_PHYS + page + 4 * cb, current_el == 8 ? (1u << 16 | 0xfu << 12 | 3u << 8) : 1u << 16);
     WriteReg(s2cr, cb);                               /* TYPE translate to that bank */
     mode = 2 | (current_el == 8 ? 4u : 0u) | cb << 8; /* 4: chosen at EL2 without trying bypass */
@@ -442,7 +435,7 @@ EFI_STATUS Op8HoldPcie0ForWindows(EFI_BOOT_SERVICES *services, EFI_SYSTEM_TABLE 
   report[6] = HaveTable(st, 0x4746434d); /* 'MCFG' */
   if (!report[6]) {
     /* header ids as Qualcomm's SM8250 MTP MCFG (OEM "QCOM", table "QCOMEDK2", OEM revision 0x8180, creator "QCOM" 1),
-		   in case Windows keys a platform ECAM behaviour on them; one allocation: segment 0, 0x60000000, buses 0..1 */
+       in case Windows keys a platform ECAM behaviour on them; one allocation: segment 0, 0x60000000, buses 0..1 */
     static UINT8 mcfg[60] = {'M', 'C', 'F', 'G', 60,  0,   0,    0,    1, 0, 'Q', 'C', 'O', 'M', ' ', ' ', 'Q', 'C',
                              'O', 'M', 'E', 'D', 'K', '2', 0x80, 0x81, 0, 0, 'Q', 'C', 'O', 'M', 1,   0,   0,   0};
     UINT8 *e = mcfg + 44;

@@ -52,10 +52,9 @@ uint32_t dp_clocks_missing(const struct dp_io *io);
 bool dp_phy_to_dp(const struct dp_io *io, struct dp_phy_kept *kept, bool flipped);
 /* What the main link does now, for the log: bit 0 on, bits 7:4 lanes, bits 24:16 the pattern or picture sent. */
 uint32_t dp_link_now(const struct dp_io *io);
-/* What the display driver wants of the DP block's pixel part but writes to another chip's address (0xae90a00; here
-   it is 0xae91000):
-   one or two pixels a clock as the display processor sends them (kernel: widebus), and no forced DTO ack while a
-   picture runs (kernel: config_dto). With the ack left on, every other frame is black.
+/* What the display driver wants of the DP block's pixel part but writes to another chip's address (0xae90a00; here it
+   is 0xae91000): one or two pixels a clock as the display processor sends them (kernel: widebus), and no forced DTO
+   ack while a picture runs (kernel: config_dto). With the ack left on, every other frame is black.
    Pixel clock not running: nothing is touched. true: something had to be changed. */
 bool dp_match_output(const struct dp_io *io);
 

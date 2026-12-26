@@ -45,9 +45,10 @@
 | op8dp | 与手机上的文件相同 |
 | PonWake（含音量键） | 代码与手机上的文件相同，只有传给 KMDF 的源码行号不同 |
 | op8slpi、op8qrtr、op8pil、op8dpp、op8usb、op8wd、op8gov、op8audio、Op8Bt、Sy771、op8charge、op8dpport、Op8PepPass、Op8SmmuTrace | 与 `build.py` 记录的版本相同 |
-| 之后统一函数名、拆分头文件和重新排版（`driver/` 与 Op8ModemDxe、Op8WifiLink） | 把 `__LINE__` 固定为同一个值，前后各编译一次：驱动与 UEFI 部分全部相同 |
+| 之后统一函数名、拆分头文件、重新排版和整理注释（`driver/` 与 Op8ModemDxe、Op8WifiLink） | 把 `__LINE__` 固定为同一个值，前后各编译一次：除了下面修正过的 op8mdm，驱动与 UEFI 部分全部相同 |
 | Op8ModemDxe（`op8modem.ffs`） | 与开发机日用镜像里的文件逐字节相同 |
-| op8mdm | 加上三份不公开的清单后与手机上的文件相同；公开的版本可以编译，**没有在手机上运行** |
+| op8mdm | 整理后加上三份不公开的清单，与手机上的文件相同。之后又修正了三处小问题（见 [op8mdm](../driver/modem/README.md#构建与测试)），现在的版本可以编译，**没有在手机上运行** |
+| op8mdm 的损坏数据测试 | 用模拟的数据机送出随机损坏的回应，在 AddressSanitizer 与 UndefinedBehaviorSanitizer 下运行。找到上面的短信问题和移位问题，修正后 3,720 轮没有再发现问题。测试程序不在本仓库 |
 | op8adsp、op8sens、op8venus、op8dxv、op8pep | 新功能补进了整理版，可以编译，**这样编出的文件没有在手机上运行** |
 | op8mdm 的 12 个主机测试 | 全部通过；其中 3 个需要手机自己的 `modem_a` 副本 |
 | op8venus 的会话模拟；op8dxv、op8dp、op8pep、PonWake 的主机测试 | 全部通过 |

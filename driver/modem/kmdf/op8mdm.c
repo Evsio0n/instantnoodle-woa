@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * op8mdm.c -- the SDX55 modem under Windows (KMDF 1.15, PCI\VEN_17CB&DEV_0306 on segment 2), as Windows' cellular
- * interface:
- * a client of the mobile-broadband class extension (op8mbb.c: MBIM control messages; op8net.c: the session's adapter).
+ * interface: a client of the mobile-broadband class extension (op8mbb.c: MBIM control messages; op8net.c: the
+ * session's adapter).
  *
  * This file is only the Windows side: BAR0, config space, device memory, the phone's partitions, a thread, the control
  * devices and the registry for what happened. The modem's start and work are in ../src (mdm_run.c).

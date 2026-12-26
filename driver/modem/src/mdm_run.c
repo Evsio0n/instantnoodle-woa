@@ -791,7 +791,7 @@ static void home_from_card(const struct mdm_platform *p, struct mdm_cell *c, uin
 }
 
 /* NAS Get Home Network (0x25), of the client asking: the code and the name of the card's own network, once the
-   subscription is ready; else, or without a name , from the card. */
+   subscription is ready; else, or without a name, from the card. */
 static uint32_t home_read(const struct mdm_platform *p, struct mdm_cell *c, uint32_t session, uint32_t type,
                           uint32_t try_n, uint32_t *error)
 {
@@ -2102,9 +2102,9 @@ static void quality_question(const struct mdm_platform *p, const uint8_t *b, uin
 
 /* ---- a code to the network and its answer ---- */
 
-/* The network's text out of an indication, never said; only its form is. The same text may come as UTF-16 (type `wide`,
-   one byte of count; `longer`, two) and as coded bytes (type `coded`: the scheme, a count, the bytes). the coded one
-   alone as well, UCS-2 (scheme 3, high byte first as ModemManager has it) or bytes. */
+/* The network's text out of an indication, never said; only its form is. The same text may come as UTF-16 (type
+   `wide`, one byte of count; `longer`, two) and as coded bytes (type `coded`: the scheme, a count, the bytes), or as
+   the coded one alone: UCS-2 (scheme 3, high byte first as ModemManager has it) or bytes. */
 static uint32_t ussd_units(const uint8_t *v, uint32_t units, bool high_first)
 {
     units = units > MDM_USSD_OUT ? MDM_USSD_OUT : units;
@@ -3089,7 +3089,7 @@ static void ims_network(const struct mdm_platform *p, struct mdm_result *r, stru
             int e;
             k = 0;
             {
-                /* whose network it is. the first card's says so too. Without it the modem takes the card that
+                /* whose network it is; the first card's says so too. Without it the modem takes the card that
                    carries data, and that can be the second one: the first card's IMS network is then refused
                    (1/14), over Wi-Fi as well. */
                 uint32_t error, result, sub = g == &ims_second && second_stands() ? 2 : 1;
@@ -3235,7 +3235,6 @@ static uint32_t quality_good;    /* the program found the link good enough when 
 static uint32_t quality_due;     /* a question waits for its answer */
 static uint64_t quality_asked;   /* the profiles it asks about, a bit each */
 static uint8_t quality_token[8]; /* its token, given back with the answer */
-/* (sys_changed, above events_take: the systems changed, said too long to keep: read them) */
 
 static void pdc_forget(void);
 static void pdc_ask(const struct mdm_platform *p);
@@ -3759,7 +3758,7 @@ static void wifi_tell(const struct mdm_platform *p, struct mdm_result *r)
 
 /* What the modem says by itself to a reverse client. WDS 0x8e: it asks for a reverse link or gives one up: said here
    are its status and the technology it is for (0x8020 the modem's own use of the Wi-Fi link, 0x8021 the tunnel), as
-   numbers; of the addresses only whether one came. the whole of it goes to the program that holds the pipe,
+   numbers; of the addresses only whether one came. The whole of it goes to the program that holds the pipe,
    which answers when its side is ready; with nobody there it is not answered. */
 static void rev_event(const struct mdm_platform *p, uint32_t client, uint16_t message, const uint8_t *b, uint32_t n)
 {
@@ -4662,7 +4661,7 @@ void mdm_run(struct mdm_result *r, const struct mdm_platform *p, const struct hk
     }
 
     /* 7. QRTR: HELLO and a lookup every 3 s until the modem's DMS (service 2) is announced (90 s at most).
-       without a TFTP server (the modem reads modem_pr files from the host) DMS comes 32 s after the mission,
+       Without a TFTP server (the modem reads modem_pr files from the host) DMS comes 32 s after the mission,
        with one after 1.9 s (mdm_tftp.c). */
     for (uint64_t until = ms_now(p) + 90000; ms_now(p) < until && !p->stopping(p->ctx);) {
         uint32_t node, port;

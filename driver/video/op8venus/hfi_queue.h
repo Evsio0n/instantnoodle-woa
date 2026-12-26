@@ -5,9 +5,8 @@
    u64 device_addr, name[256]) = 288 bytes; queue header = struct hfi_queue_header, venus hfi_venus.c:57-72
    (14 words); ring = IFACEQ_QUEUE_SIZE 1024*50*16 bytes (hfi_venus.c:36-44, 79-95); rings follow the table at 456.
 
-   The receive path follows venus_read_queue
-   (hfi_venus.c:239-342) and reports "not ready yet" separately from "corrupt"; the send path takes the Linux
-   `sync` flag (venus_iface_cmdq_write_nolock, hfi_venus.c:391-428). */
+   The receive path follows venus_read_queue (hfi_venus.c:239-342) and reports "not ready yet" separately from
+   "corrupt"; the send path takes the Linux `sync` flag (venus_iface_cmdq_write_nolock, hfi_venus.c:391-428). */
 #include <stdint.h>
 #include <stddef.h>
 

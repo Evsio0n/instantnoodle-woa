@@ -12,7 +12,7 @@
  *                            sequence number, 0x12 the word. mdm_run's thread then starts that profile's network on a
  *                            QMI client of its own and mdm_dcm_indicate() says how it went.
  *   0x21 PDP_DEACTIVATE_REQ  answer: success, TLV 0x10 the PDP's number. mdm_run's thread then ends the network, and
- *                            mdm_dcm_closed() says so .
+ *                            mdm_dcm_closed() says so.
  *   0x22 GET_IP_ADDRESS      answer: success; the address follows as an indication.
  *   0x2e                     answer: success, TLV 0x10 = 0x5f.
  *   the others (0x23, 0x33, 0x34 were seen)  answer: success.

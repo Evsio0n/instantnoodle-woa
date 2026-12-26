@@ -4,9 +4,8 @@
  * tftp_server / Linux's tqftpserv and the XNU path's tftp_packet (instantnoodle_cell.c): the modem's remote file client
  * reads its files through it.
  *   /readonly/firmware/...  modem_a's FAT ("image/modem_pr/..."), read only
- *   /readwrite/...          kept in memory for this start only (at most 8 files of 64 KB): nothing of the phone's
- *   storage
- *                           is written. XNU dropped these writes; the modem then reads mcfg.tmp back and found nothing.
+ *   /readwrite/...          kept in memory for this start only (at most 8 files of 64 KB): nothing is written to
+ *                           the phone's storage. The modem reads mcfg.tmp back, so the writes cannot just be dropped.
  * RFC 1350 with the options of RFC 2347/2348/2349 the modem sends (blksize, tsize, timeoutms, wsize, seek, rsize).
  * wsize is answered with 1: one block, then its acknowledgement (as XNU).
  */

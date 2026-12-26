@@ -36,7 +36,7 @@ struct mdm_data {
     uint32_t to_modem, from_modem, dropped_out, dropped_in, commands, other_mux;
     uint64_t bytes_to_modem, bytes_from_modem;
     /* what came on the reverse links, by kind: 0 to a name server (port 53), 1 key exchange (500), 2 the same
-       or tunnelled packets behind a translator (4500), 3 anything else. handed to rev_deliver, which says
+       or tunnelled packets behind a translator (4500), 3 anything else. They are handed to rev_deliver, which says
        whether a program took the packet (rev_carried) or not (rev_dropped; NULL: all dropped); rev_back: packets that
        program sent to the modem. */
     uint32_t rev_packets, rev_kind[4], rev_carried, rev_dropped, rev_back, rev_back_dropped;

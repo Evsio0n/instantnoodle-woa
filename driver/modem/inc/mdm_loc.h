@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * mdm_loc.h -- the modem's satellite receiver (QMI LOC, service 0x10): its reports taken apart.
- * The messages are libqmi's (data/qmi-service-loc.json); this modem takes a start with
- * client type 1 only (else the receiver answers "locked"). No floating point: numbers stay the
- * bits of IEEE doubles. Where the phone is goes to Windows' location service only; the log gets counts and qualities.
+ * The messages are libqmi's (data/qmi-service-loc.json); this modem takes a start with client type 1 only (else the
+ * receiver answers "locked"). No floating point: numbers stay the bits of IEEE doubles. Where the phone is goes to
+ * Windows' location service only; the log gets counts and qualities.
  */
 #pragma once
 #include <stdbool.h>

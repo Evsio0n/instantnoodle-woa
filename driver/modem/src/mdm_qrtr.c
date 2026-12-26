@@ -442,7 +442,7 @@ bool mdm_ussd_answer_allowed(const char *text, uint32_t length)
  * Never: a PIN, the subscriber's phone number (DMS 0x24), any other file of the card, a call to an emergency number, a
  * write to a profile. */
 /* "Wi-Fi is up" for the modem (DSD 0x20): the access point's six bytes first, then only the link's IPv4
-   address (0x10), up to two name servers (0x13, 0x14) and the network's name (0x1b: its length, then 1 to 32 bytes).
+   address (0x10), up to two name servers (0x13, 0x14) and the network's name (0x1b: its length, then 1 to 32 bytes),
    and the three fixed values of MDM_WIFI_STATION: 0x1f = 2, 0x21 = 2 (four bytes each), 0x24 = 1. */
 static bool wifi_up_allowed(const uint8_t *t, uint32_t n)
 {
@@ -553,15 +553,15 @@ static bool is_allowed(bool q_carry, uint32_t service, uint16_t message, const u
     if (service == 0x12)
         return (message == 0x0090 && n == 0) || (message == 0x0098 && n == 7 && tlvs[0] == 0x01 && tlvs[1] == 4 &&
                                                  tlvs[2] == 0 && tlvs[3] <= 1 && !(tlvs[4] | tlvs[5] | tlvs[6]));
-    /* the modem's own Wi-Fi calling, first step. DSD: the Wi-Fi link told up
-       (0x20, wifi_up_allowed) or gone (0x21, nothing with it), the modem's Wi-Fi preference read (0x23). WDS, below:
-       asked to be told of reverse links (0x8d, on or off). The answer to a reverse link (WDS 0x90) and the read of
-       its keys (0x8f) are not let through: nothing in this driver carries the modem's packets on yet. */
+    /* the modem's own Wi-Fi calling. DSD: the Wi-Fi link told up (0x20, wifi_up_allowed) or gone (0x21, nothing with
+       it), the modem's Wi-Fi preference read (0x23). WDS, below: asked to be told of reverse links (0x8d, on or off).
+       The answer to a reverse link (WDS 0x90) and the read of its keys (0x8f) go through only for the program that
+       carries the modem's packets (carry, mdm_run.c rev_request). */
     if (service == 0x2a && message == 0x0020)
         return wifi_up_allowed(tlvs, n);
     /* what this phone's Android also tells the modem of Wi-Fi, each with one fixed content: told of data
        system changes (0x25, on), the Wi-Fi switch is on or off (0x34), Wi-Fi service capability 1 (0x53).
-       the answer to the modem's question for the Wi-Fi's quality (0x43): one of its profiles (1 to 42), met
+       And the answer to the modem's question for the Wi-Fi's quality (0x43): one of its profiles (1 to 42), met
        (0) or not (1), and the question's 8 byte token. */
     /* Get Current DDS (0x4f, nothing in it) and Switch DDS (0x4e): one TLV, the first or the second
        subscription; the kind of switch is left to the modem */

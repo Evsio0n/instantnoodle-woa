@@ -29,8 +29,8 @@ static void forward_packet(struct mdm_data *d, const uint8_t *p, uint32_t n)
         d->deliver(d->deliver_ctx, p, n);
 }
 
-/* a packet the modem sent on a reverse link (mdm_run.c, Wi-Fi calling): counted by what it is for, read
-   from the protocol and the destination port alone. then handed to the program that carries them. */
+/* a packet the modem sent on a reverse link (mdm_run.c, Wi-Fi calling): counted by what it is for, read from the
+   protocol and the destination port alone, then handed to the program that carries them. */
 static void forward_reverse_packet(struct mdm_data *d, uint8_t mux, const uint8_t *p, uint32_t n)
 {
     uint32_t at = 0, kind = 3;

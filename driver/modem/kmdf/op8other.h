@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * op8other.h -- Windows' second cellular
- * interface, for the card that is not the first interface's (../src/mdm_run.c other_look says what it shows).
+ * op8other.h -- Windows' second cellular interface, for the card that is not the first interface's (../src/mdm_run.c
+ * other_look says what it shows).
  */
 #pragma once
 

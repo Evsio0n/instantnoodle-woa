@@ -231,7 +231,7 @@ namespace Fluent {
             public void Showing(ref ScreenRect place, bool ensure) { tell(place.Top); }
             public void Hiding(bool ensure) { tell(null); }
         }
-        /// Lasts as long as the window. false when this Windows has no such service: then nothing makes room for the keyboard.
+        /// Lasts as long as the window. False when this Windows has no such service: then nothing makes room for the keyboard.
         public static bool Watch(IntPtr window, Action<double?> tell) {
             Dispatcher ui = Dispatcher.CurrentDispatcher;
             try {

@@ -47,8 +47,6 @@ static const ULONG RegList[REG_COUNT] = {
     VCODEC_SS_IDLE_STATUSN,
 };
 
-/* Snapshots: 0 after the gate; 1 after AUTH; 2 after CTRL_INIT; 3 after the session; 4 after UNLOAD + restore. */
-
 /* clean + invalidate one range. The lines of P are only ever clean after the first call (the CPU does not write
  * there). */
 void CacheSync(CTX *c, volatile UCHAR *va, ULONG bytes)
@@ -87,6 +85,7 @@ static void VenusUnmap(VENUS_IO *io)
         }
 }
 
+/* which: 0 after the gate; 1 after AUTH; 2 after CTRL_INIT; 3 after the session; 4 after UNLOAD + restore. */
 static void SnapshotRegs(VENUS_IO *io, VD4_RESULT *r, ULONG which)
 {
     for (ULONG i = 0; i < REG_COUNT; ++i)

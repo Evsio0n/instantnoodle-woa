@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 // Pcie2Windows.c -- the modem's PCIe link: supplies, clocks, PHY, link training, configuration window, SMMU stream
-// IDs, and the
-// ACPI tables that show the root port to Windows.  Register use follows Linux (pcie-qcom.c, phy-qcom-qmp-pcie.c,
-// sm8250.dtsi);
-// the PHY sequence is the board's own device tree (Pcie2Phy.inc).
+// IDs, and the ACPI tables that show the root port to Windows. Register use follows Linux (pcie-qcom.c,
+// phy-qcom-qmp-pcie.c, sm8250.dtsi); the PHY sequence is the board's own device tree (Pcie2Phy.inc).
+//
 // Link record r[0..12] (O2MD words 16..28): 0 step (1 start, 2 modem reset, 3 power domain, 4 clocks, 5 PHY, 6 link,
-// 7 endpoint,
-// 8 done), 1 and 2 GDSC and clock votes as found, 3 gate that failed, 4 and 5 link status, 6 endpoint ID, 7 its command
-// register, 8 its subsystem ID, 9..12 the same reads through the shifted configuration window.
+// 7 endpoint, 8 done), 1 and 2 GDSC and clock votes as found, 3 gate that failed, 4 and 5 link status, 6 endpoint ID,
+// 7 its command register, 8 its subsystem ID, 9..12 the same reads through the shifted configuration window.
 #include <Uefi.h>
 #include <Library/BaseLib.h>
+#include <Protocol/AcpiTable.h>
+#include "MapModem.h"
 #include "Pcie2Windows.h"
 #include "Pcie2Regs.h"
 #include "ModemReset.h"
@@ -211,11 +211,8 @@ done:
 EFI_STATUS ProbePcie2(EFI_BOOT_SERVICES *bs, UINT32 *r) { return StartPcie2Link(bs, r, FALSE); }
 
 // The hand-over to Windows.
-#include <Protocol/AcpiTable.h>
 #include "Pcie2Tables.inc"
 
-EFI_STATUS MapModemApertures(UINT64 *);
-VOID FindModemDxe(EFI_SYSTEM_TABLE *);
 UINT32 modemState[32];
 
 // 0 stage, 1 status, 2 SCR0, 3 IDR0, 4 matching SMR count, 5 table enable,

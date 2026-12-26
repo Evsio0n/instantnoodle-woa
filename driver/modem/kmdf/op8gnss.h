@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * op8gnss.h -- the modem's satellite receiver as Windows' location service wants one (the GNSS driver interface,
- * shared\gnssdriver.h, version 6).  * The device is a child of the modem's that needs no driver of its own (a raw
- * PDO, as in Microsoft's kbfiltr sample):
- * NDIS answers the opens of the modem's own device object. Only the system and administrators may open it.
+ * shared\gnssdriver.h, version 6).
+ * The device is a child of the modem's that needs no driver of its own (a raw PDO, as in Microsoft's kbfiltr sample),
+ * because NDIS answers the opens of the modem's own device object. Only the system and administrators may open it.
  */
 #pragma once
 
