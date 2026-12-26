@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0
  * From instantnoodle-xnu, xnu/files/bsd/sys/hk_qrtr_wire.h.
- * Modified 2026-12-18. See NOTICE.md and ../adsp/LICENSES/APSL-2.0.txt. */
+ * Modified 2026-12-18. See NOTICE.md and LICENSES/APSL-2.0.txt. */
 /* QRTR packet fields. A decoded payload points into the caller's packet. */
 #ifndef _SYS_HK_QRTR_WIRE_H_
 #define _SYS_HK_QRTR_WIRE_H_

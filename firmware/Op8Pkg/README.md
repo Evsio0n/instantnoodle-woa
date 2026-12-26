@@ -39,7 +39,7 @@ git -C Mu-Silicium submodule update --init Mu_Basecore
 # 1) SiliciumPkg 新增 SecPlatformHookLib 类别与其呼叫点
 git -C Mu-Silicium apply --ignore-whitespace Patches/0001-silicium-sec-platform-hook-lib.patch
 cp -R Patches/new/SecPlatformHookLib.h  Mu-Silicium/Silicon/Silicium/SiliciumPkg/Include/Library/
-cp -R patches/new/SecPlatformHookLibNull Mu-Silicium/Silicon/Silicium/SiliciumNullPkg/Library/
+cp -R Patches/new/SecPlatformHookLibNull Mu-Silicium/Silicon/Silicium/SiliciumNullPkg/Library/
 
 # 2) DxeCore 的四个呼叫点
 git -C Mu-Silicium/Mu_Basecore apply --ignore-whitespace Patches/0002-mu-basecore-dxe-core-hooks.patch

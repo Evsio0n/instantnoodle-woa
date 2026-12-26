@@ -21,14 +21,14 @@
 | op8sens | [op8sens](sensors/op8sens/) | 把样本变成 Windows 传感器 | 待试 |
 | Op8Bt | [op8bt](wireless/op8bt/) | QCA6390 蓝牙传输 | 已试 |
 | op8dpp | [op8dpp](wireless/op8dpp/) | Wi-Fi 使用本机 persist 分区里的 MAC | 已试 |
-| Sy771 | [input/sy771](input/) | 触摸屏 | 已试 |
-| PonWake | [input/power-key](input/) | 电源键唤醒、音量键 | 相同（只有编进去的源码行号不同） |
+| Sy771 | [sy771](input/sy771/) | 触摸屏 | 已试 |
+| PonWake | [ponwake](input/ponwake/) | 电源键唤醒、音量键 | 相同（只有编进去的源码行号不同） |
 | op8charge | [op8charge](power/op8charge/) | 充电控制器的电源与监测 | 已试 |
 | op8usb | [op8usb](platform/op8usb/) | USB 主机的 SMMU 路由与 OTG 供电 | 已试 |
 | op8dpport | [op8dpport](display/op8dpport/) | USB-C 的 DisplayPort 连接器 | 已试 |
 | op8dp | [op8dp](display/op8dp/) | USB-C 外接显示器：PD、DP Alt Mode、共用 PHY、AUX | 相同 |
 | op8mdm | [op8mdm](modem/op8mdm/) | SDX55 数据机：上网、双卡、短信、通话、Wi-Fi 通话、定位 | 待试，[说明](modem/op8mdm/README.md#构建与测试) |
-| op8pd | [op8dpport](display/op8dpport/) | 较早的 USB PD 驱动，已由 op8dp 取代 | 不在日用，未试 |
+| op8pd | [op8pd](../experimental/op8pd/) | 较早的 USB PD 驱动，已由 op8dp 取代 | 不在日用，未试 |
 | op8wd | [op8wd](platform/op8wd/) | CPU 停转或中断风暴时主动蓝屏 | 已试 |
 | Op8SmmuTrace、Op8PepPass | [op8peppass](platform/op8peppass/) | 两支过滤驱动 | Op8SmmuTrace 相同，Op8PepPass 已试 |
 
