@@ -2,6 +2,8 @@
 
 在一加 8（IN2010，骁龙 865）上运行 Windows 11 ARM64 的驱动、固件和程序。
 
+[IN2010 分域温控配置](profiles/kona/README.md) 包含 op8pep 1.3.1.0、三域 EPSS 调频与构建说明。此配置已在 RAM 启动中验证，使用前需核对固件及调频控制权。
+
 *Windows 11 ARM64 drivers, firmware and apps for the OnePlus 8 (IN2010, Snapdragon 865). No emergency calls.*
 
 > **不支持紧急呼叫，不要依赖它求救。** 仓库里没有可以直接刷入的完整镜像，也不含高通或微软的文件。
