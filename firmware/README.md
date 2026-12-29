@@ -1,5 +1,7 @@
 # 固件部分
 
+[IN2010 分域电源与按键交接](acpi/in2010/README.md) 提供 ACPI 表和配套 DXE 构建步骤。
+
 一加 8 IN2010 的 UEFI 组件和 ACPI 表，基于 [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)。
 
 - **状态**：开发机的启动镜像使用这些部分，但**本仓库不能生成完整的启动镜像**。平台的 DSC/FDF、OEM 的 DXE、设备树和 Windows 启动封装都不在这里。这里编出的触摸库和 PCIe 表只做过离线检查，还没有装进新的镜像在手机上试过。

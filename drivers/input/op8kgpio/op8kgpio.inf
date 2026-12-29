@@ -1,0 +1,45 @@
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+DriverVer=12/27/2026,1.0.0.1
+CatalogFile=op8kgpio.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTarm64.10.0
+
+[Models.NTarm64.10.0]
+%Name%=Install,ACPI\OPN0B10
+
+[Install.NT]
+CopyFiles=DriverFiles
+
+[Install.NT.Services]
+AddService=op8kgpio,0x00000002,Service
+
+[Service]
+DisplayName=%Name%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\op8kgpio.sys
+
+[Install.NT.Wdf]
+KmdfService=op8kgpio,Framework
+
+[Framework]
+KmdfLibraryVersion=1.15
+
+[DestinationDirs]
+DriverFiles=13
+[DriverFiles]
+op8kgpio.sys
+[SourceDisksNames]
+1=%Name%
+[SourceDisksFiles]
+op8kgpio.sys=1
+[Strings]
+Provider="IN2010 Development"
+Name="OnePlus 8 PM8150 key GPIO controller"

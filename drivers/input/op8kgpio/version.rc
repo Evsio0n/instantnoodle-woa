@@ -1,0 +1,26 @@
+//  Native controller version matches INF.
+1 VERSIONINFO
+ FILEVERSION 1,0,0,1
+ PRODUCTVERSION 1,0,0,1
+ FILEOS 0x40004
+ FILETYPE 3
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+    VALUE "CompanyName", "IN2010 Development"
+    VALUE "FileDescription", "OnePlus 8 PM8150 key GPIO controller"
+    VALUE "FileVersion", "1.0.0.1"
+    VALUE "InternalName", "op8kgpio"
+    VALUE "OriginalFilename", "op8kgpio.sys"
+    VALUE "ProductName", "OnePlus 8 Button Controller"
+    VALUE "ProductVersion", "1.0.0.1"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
