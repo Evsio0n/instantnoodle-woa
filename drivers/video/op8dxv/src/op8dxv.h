@@ -59,6 +59,8 @@ enum {
     DDestroySrv = 63,
     DDiscard = 150,
     DClearView = 154,
+    /* QCDX NV12 scaled scanout fails on IN2010, */
+    DFormatSupport = __builtin_offsetof(D3D11_1DDI_DEVICEFUNCS, pfnCheckFormatSupport) / sizeof(void *),
     DKeep = 155
 };
 
@@ -117,6 +119,7 @@ CHECK_ENTRY(VT, pfnVideoDecoderEnableDownsampling, VDownEnable);
 CHECK_ENTRY(VT, pfnVideoDecoderUpdateDownsampling, VDownUpdate);
 
 #define DSAME(t)                                               \
+    CHECK_ENTRY(t, pfnCheckFormatSupport, DFormatSupport);     \
     CHECK_ENTRY(t, pfnResourceUpdateSubresourceUP, DUpdateUP); \
     CHECK_ENTRY(t, pfnStagingResourceMap, DStageMap);          \
     CHECK_ENTRY(t, pfnStagingResourceUnmap, DStageUnmap);      \
@@ -160,6 +163,11 @@ enum {
     WQuery,
     WPresent,
     WList,
+    WOverlap, /* Previous picture collected during the next submission. */
+#ifdef OP8_DXV_DRAW_USE
+    WDraw, /* Actually used by Draw or Dispatch. */
+    WGeometry, /* Old session drained before a size change. */
+#endif
     WCount
 }; /* reason for collecting a picture */
 
@@ -212,6 +220,22 @@ typedef struct DEC {
     DXVA_Qmatrix_HEVC Qm5;
     BOOL HavePp, HaveQm, Fresh, PrevRef; /* PrevRef: after the last picture the program still had references */
     QUEUE Q;
+#ifdef OP8_VP9_BATCH
+    /* Retain one paired slab per decoder.
+     * Neither half is independently freed or exposed to another device. */
+    BOOL BatchAble;
+#ifdef OP8_DXV_SCOPED_PRESENT
+    /* This session's client, independent of ETW. */
+    BOOL ChromeUhd;
+#endif
+    BYTE *BatchIn,*BatchOut;
+    SIZE_T BatchInCap,BatchOutCap;
+    UINT Batches;
+#ifdef OP8_VP9_TIMELINE
+    UINT64 Timeline;
+    UINT BaseSeq;
+#endif
+#endif
     UINT Frames, Hidden, Reopens, Done, Damaged, Missing, InARow, WaitN[WCount];
     LONG64 SumUs, MaxUs, UpSumUs, UpMaxUs, WaitUs[WCount];
 } DEC;
@@ -225,12 +249,19 @@ typedef struct DEV {
     void *Vid[sizeof(VT) / 8];
     void *Dx[24];
     BOOL Offer;
+    /* UI clients do not require access to Venus. */
+    BOOL GlyphOnly;
     TEX *Tex;
     VIEW *Views;
     READ *Reads;
     LATE *Lates;
     DEC *Decs;
     void *Bound[6][128];
+#ifdef OP8_DXV_DRAW_USE
+    /* Per-context graphics and compute reads. */
+    BOOL TrackDraw;
+    UINT CheckBound;
+#endif
     UINT Flushes;
     BOOL Broken;
     SRWLOCK Lock;
@@ -312,12 +343,18 @@ _Static_assert(sizeof(DXVA_Slice_HEVC_Short) == 10 && sizeof(DXVA_PicParams_HEVC
         REAL_DEVICE(d, idx, PFND3D11_1DDI_RESOURCECOPYREGION)(h, a, as, x, y, z, b, bs, q, f);           \
     }
 
+/* Keep both paths available for same-build comparison. */
+#ifdef OP8_DXV_SCOPED_PRESENT
+#define OP8_DXGI_COLLECT(d,h,i,arg) Op8CollectAtDxgi(d,h,i,arg)
+#else
+#define OP8_DXGI_COLLECT(d,h,i,arg) CollectBeforeUse(d,h,NULL,WPresent)
+#endif
 #define HOOK_DXGI(i)                                        \
     static HRESULT __stdcall HookDxgiCall##i(void *a)       \
     {                                                       \
         DEV *d = FindDevice(*(void **)a);                   \
         D3D10DDI_HDEVICE h = {*(void **)a};                 \
-        CollectBeforeUse(d, h, NULL, WPresent);             \
+        OP8_DXGI_COLLECT(d,h,i,a);                          \
         return ((HRESULT(__stdcall *)(void *))d->Dx[i])(a); \
     }
 #define CHECK_DXGI_ENTRY(f, i) _Static_assert(__builtin_offsetof(DXGI1_6_1_DDI_BASE_FUNCTIONS, f) == (i) * 8, #f)
@@ -334,4 +371,9 @@ CHECK_DXGI_ENTRY(pfnPresent1, 16);
 
 CHECK_DXGI_ENTRY(pfnPresentMultiplaneOverlay1, 20);
 
-#define HOOKS (WantAsync ? ARRAYSIZE(Hooked) : 6)
+/* Keep video isolation for non-decoder clients. */
+#ifdef OP8_DXV_DRAW_USE
+#define DEVICE_HOOK_COUNT(dev) ((dev)->GlyphOnly ? 4u : (!WantAsync ? 9u : ARRAYSIZE(Hooked) - ((dev)->TrackDraw ? 0u : Op8ShaderSlots)))
+#else
+#define DEVICE_HOOK_COUNT(dev) ((dev)->GlyphOnly ? 4u : (WantAsync ? ARRAYSIZE(Hooked) : 9u))
+#endif

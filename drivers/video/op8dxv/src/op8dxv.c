@@ -3,7 +3,7 @@
    OpenAdapter10_2 wraps Qualcomm's CreateDevice. If the process can open Op8Venus,
    HookRetrieveSubObject installs the video callbacks. Rendering and video processing stay with Qualcomm.
    BeginFrame selects the texture. TakeBuffers gathers slices. EndFrame queues one DECODE
-   and normally uploads the picture immediately. Async defers eligible uploads until use.
+   and normally uploads the picture immediately. The Kona profile can defer eligible uploads until first use.
    EndFrame cannot return an error, so BeginFrame reports a failed decoder.
    RealDriver, Log and Async come only from HKLM\SOFTWARE\OP8\Dxv. */
 #define COBJMACROS
@@ -14,11 +14,18 @@
 #include <dxva.h>
 #include "core/vp9_head.h"
 #include "common/venus_ioctl.h"
+#ifdef OP8_VP9_BATCH
+#include "common/venus_pair.h"
+#endif
 #include "core/h264_head.h"
 #include "core/hevc_head.h"
 #include "core/defer.h"
 #include "core/fit.h"
 #include "op8dxv.h"
+#ifdef OP8_VP9_TIMELINE
+#include "common/venus_timing.h"
+#include <evntprov.h>
+#endif
 
 __declspec(dllimport) int __cdecl _vsnprintf(char *, size_t, const char *, va_list); /* ntdll */
 static HANDLE RtOut = INVALID_HANDLE_VALUE;
@@ -52,6 +59,11 @@ static DEV *Devs;
 static PFND3D10DDI_OPENADAPTER RealOpen;
 static D3D10_2DDI_ADAPTERFUNCS RealAdapter;
 static BOOL WantAsync;
+#ifdef OP8_DXV_UHD_PIPELINE
+/* An opt-in ARM64X build. Async=0 still forces
+ * synchronous submission. No new machine-wide setting is created. */
+#include "core/uhd_pipe.h"
+#endif
 static LONG64 Freq;
 
 static DEV *FindDevice(void *drv)
@@ -103,6 +115,12 @@ static void VenusClose(DEC *c)
             LogPrint("venus close error %lu", GetLastError());
         CloseHandle(c->Dev);
     }
+#ifdef OP8_VP9_TIMELINE
+    if(c->Timeline){EventUnregister(c->Timeline);c->Timeline=0;}
+#endif
+#ifdef OP8_DXV_SCOPED_PRESENT
+    c->ChromeUhd = FALSE;
+#endif
     c->Dev = NULL;
     c->Open = FALSE;
 }
@@ -134,6 +152,30 @@ static HRESULT VenusOpen(DEC *c, UINT w, UINT h)
     c->H = h;
     c->MaxFrame = a.MaxFrameBytes;
     c->StartUs = a.StartUs;
+#ifdef OP8_DXV_SCOPED_PRESENT
+    /* Re-evaluate on every open, including a
+     * resolution change. A failed or truncated path lookup stays conservative. */
+    c->ChromeUhd = FALSE;
+#endif
+#if defined(OP8_VP9_TIMELINE) || defined(OP8_DXV_SCOPED_PRESENT)
+    /* Restrict telemetry to the test Chrome
+     * GPU process and 4K VP9. The ETW session also filters by its PID. */
+    if(c->Codec==CVp9 && w>=3840 && h>=2160) {
+        WCHAR name[512];
+        DWORD len=GetModuleFileNameW(NULL,name,ARRAYSIZE(name));
+#ifdef OP8_VP9_TIMELINE
+        static const GUID provider=OP8_UM_TIME_ID;
+        c->BaseSeq=c->Q.Seq;
+#endif
+        BOOL chrome = len>11 && len<ARRAYSIZE(name) && !lstrcmpiW(name+len-11,L"\\chrome.exe");
+#ifdef OP8_DXV_SCOPED_PRESENT
+        c->ChromeUhd = chrome;
+#endif
+#ifdef OP8_VP9_TIMELINE
+        if(chrome && EventRegister(&provider,NULL,NULL,&c->Timeline)!=ERROR_SUCCESS)c->Timeline=0;
+#endif
+    }
+#endif
     c->Open = TRUE;
     return S_OK;
 }
@@ -160,9 +202,26 @@ static void CollectPicture(DEV *d, D3D10DDI_HDEVICE h, DEC *c, PIC *p, UINT why)
     LONG64 t0 = ReadTimer(), t1, t2;
     void *tex = q_wait(&c->Q, p, &sub);
     t1 = ReadTimer();
+    const BYTE *view=p->Pix;
+#ifdef OP8_VP9_BATCH
+    if(p->BatchView)view=p->BatchView;
+#endif
     if (tex)
-        WritePicture(d, h, tex, sub, p->Pix, p->Pitch, (SIZE_T)p->Pitch * p->TexH * 3 / 2);
+        WritePicture(d, h, tex, sub, view, p->Pitch, (SIZE_T)p->Pitch * p->TexH * 3 / 2);
     t2 = ReadTimer();
+#ifdef OP8_VP9_TIMELINE
+    if(c->Timeline) {
+        UINT64 row[OP8_TIME_WORDS]={p->Seq-c->BaseSeq,p->hidden,!!p->BatchView,p->posted,
+              p->ioBegin,p->ioEnd,t0,t1,t2,why|(tex?0:256u)};
+#ifdef OP8_DXV_DRAW_USE
+        row[9]|=(UINT64)p->ReadCause<<9;
+#endif
+        EVENT_DESCRIPTOR event={0};event.Id=2;event.Level=4;event.Keyword=1;
+        EVENT_DATA_DESCRIPTOR data;
+        EventDataDescCreate(&data,row,sizeof row);
+        EventWrite(c->Timeline,&event,1,&data);
+    }
+#endif
     q_free(&c->Q, p);
     ++c->WaitN[why];
     c->WaitUs[why] += TICKS_TO_US(t1 - t0);
@@ -300,6 +359,14 @@ static void RemoveReadView(DEV *d, void *view)
     while (*q && (*q)->View != view)
         q = &(*q)->Next;
     r = *q;
+#ifdef OP8_DXV_DRAW_USE
+    /* An allocator can reuse a view handle. */
+    if (r && d->TrackDraw) {
+        for (UINT s=0;s<6;s++)
+            for (UINT i=0;i<128;i++)
+                if (d->Bound[s][i]==view)d->Bound[s][i]=NULL;
+    }
+#endif
     if (r)
         *q = r->Next;
     ReleaseSRWLockExclusive(&d->Lock);
@@ -428,6 +495,9 @@ static SIZE_T APIENTRY HookDecoderSize(D3D10DDI_HDEVICE h, CONST D3D11_1DDIARG_C
 }
 
 static int Decode(void *a, PIC *p);
+#ifdef OP8_VP9_BATCH
+static unsigned DecodeBatch(void *arg,PIC *a,PIC *b);
+#endif
 
 static BOOL StartSession(DEC *c, UINT w, UINT h)
 { /* a session for this size, and room for its largest frame */
@@ -448,6 +518,14 @@ static BOOL StartSession(DEC *c, UINT w, UINT h)
         c->Raw = r;
         c->RawCap = c->MaxFrame;
     }
+#ifdef OP8_VP9_BATCH
+    /* An old kernel never sees a paired input. */
+    DWORD abi=0,count=0;
+    c->BatchAble=c->Q.Threaded && op8_pipe_size(c->Codec==CVp9,w,h) &&
+        DeviceIoControl(c->Dev,IOCTL_OP8V_PAIR_CAPS,NULL,0,&abi,sizeof abi,&count,NULL) &&
+        count==sizeof abi && abi==OP8V_PAIR_ABI;
+    q_enable_batch(&c->Q,c->BatchAble?DecodeBatch:NULL);
+#endif
     c->Fresh = TRUE;
     LogPrint("%s session %ux%u maxFrame %u startUs %u", Name[c->Codec], w, h, c->MaxFrame, c->StartUs);
     return TRUE;
@@ -459,6 +537,10 @@ static void FreeDecoder(DEC *c)
     q_stop(&c->Q);
     VenusClose(c);
     FreeMemory(c->Raw);
+#ifdef OP8_VP9_BATCH
+    FreeMemory(c->BatchIn);
+    if(c->BatchOut)VirtualFree(c->BatchOut,0,MEM_RELEASE);
+#endif
     FreeMemory(c->Slices);
     for (i = 0; i < PICS; ++i) {
         FreeMemory(c->Q.Pic[i].Req);
@@ -488,7 +570,11 @@ static HRESULT APIENTRY HookCreateDecoder(D3D10DDI_HDEVICE h, CONST D3D11_1DDIAR
     memset(c, 0, sizeof *c);
     c->Codec = k;
     c->BufBytes = BitstreamBytes(&p->Desc);
+#ifdef OP8_DXV_UHD_PIPELINE
+    q_init(&c->Q, WantAsync && op8_pipe_size(k==CVp9,w,v), Decode, c);
+#else
     q_init(&c->Q, WantAsync, Decode, c);
+#endif
     if (k != CVp9 && !(c->Slices = AllocZeroed(SLICES * sizeof *c->Slices))) {
         FreeDecoder(c);
         return E_OUTOFMEMORY;
@@ -533,6 +619,10 @@ static VOID APIENTRY HookDestroyDecoder(D3D10DDI_HDEVICE h, D3D11_1DDI_HDECODE x
         l->Sub = sub;
         l->Pitch = p->Pitch;
         l->Size = (SIZE_T)p->Pitch * p->TexH * 3 / 2;
+#ifdef OP8_VP9_BATCH
+        /* The LATE lifetime can exceed the decoder and its paired slab. */
+        if(p->BatchView)memcpy(p->Pix,p->BatchView,l->Size);
+#endif
         l->Pix = p->Pix;
         l->Shared = p->Shared;
         p->Pix = NULL;
@@ -553,6 +643,12 @@ static VOID APIENTRY HookDestroyDecoder(D3D10DDI_HDEVICE h, D3D11_1DDI_HDECODE x
         Name[c->Codec], c->WaitN[0], c->WaitUs[0], c->WaitN[1], c->WaitUs[1], c->WaitN[2], c->WaitUs[2], c->WaitN[3],
         c->WaitUs[3], c->WaitN[4], c->WaitUs[4], c->WaitN[5], c->WaitUs[5], c->WaitN[6], c->WaitUs[6], c->WaitN[7],
         c->WaitUs[7], c->WaitN[8], c->WaitUs[8]);
+#ifdef OP8_VP9_BATCH
+    if(c->BatchAble)LogPrint("VP9 two-input calls: %u",c->Batches);
+#endif
+    if (c->WaitN[WOverlap])
+        LogPrint("%s prior uploads during next decode: count %u waitUs %I64d",
+                 Name[c->Codec], c->WaitN[WOverlap], c->WaitUs[WOverlap]);
     FreeDecoder(c);
 }
 
@@ -853,7 +949,13 @@ static int Decode(void *a, PIC *p)
     DWORD e;
     if (c->Failed)
         return 0;
+#ifdef OP8_VP9_TIMELINE
+    p->ioBegin=t;
+#endif
     e = VenusDecode(c, p, p->Pitch * (p->H + p->H / 2));
+#ifdef OP8_VP9_TIMELINE
+    p->ioEnd=ReadTimer();
+#endif
     t = TICKS_TO_US(ReadTimer() - t);
     /* After an open-GOP seek, missing references can damage or suppress pictures.
     Upload damaged pictures and tolerate up to 119 consecutive recoverable errors. */
@@ -901,6 +1003,78 @@ static BOOL GrowBuffer(BYTE **b, SIZE_T *cap, SIZE_T n, BOOL pages)
     return *b != NULL;
 }
 
+#ifdef OP8_VP9_BATCH
+/* q_partner has exclusive ownership of the
+ * paired backing while either slot is live. Never allocate or use D3D
+ * objects on the worker. No retry after sending either input to Venus. */
+static unsigned DecodeBatch(void *arg,PIC *a,PIC *b)
+{
+    DEC *c=arg;
+    if(c->Failed)return 0;
+    const OP8V_DECODE *x=(const OP8V_DECODE *)a->Req;
+    const OP8V_DECODE *y=(const OP8V_DECODE *)b->Req;
+    if(!c->BatchAble || !x || !y || x->Version!=OP8V_VERSION || y->Version!=OP8V_VERSION ||
+       y->ShowSlot!=OP8V_NO_SLOT || x->FrameBytes<3 || y->FrameBytes<2 ||
+       x->FrameBytes>c->MaxFrame || y->FrameBytes>c->MaxFrame ||
+       (SIZE_T)x->FrameBytes+sizeof(*x)>a->ReqCap ||
+       (SIZE_T)y->FrameBytes+sizeof(*y)>b->ReqCap ||
+       (UINT64)x->FrameBytes+y->FrameBytes+sizeof(OP8V_PAIR_IN)>0xffffffffu)
+        return OP8_BATCH_NOT_SENT;
+    const BYTE *first=(const BYTE *)(x+1),*next=(const BYTE *)(y+1);
+    OP8V_PAIR_IN header={OP8V_PAIR_ABI,a->W,a->H,x->ShowSlot,x->FrameBytes,y->FrameBytes,{0}};
+    UINT input=(UINT)sizeof(header)+header.HiddenBytes+header.VisibleBytes;
+    UINT image=op8v_pair_image(a->W,a->H),out=op8v_pair_output(image);
+    if(!op8v_pair_lengths(&header,input,c->W,c->H,c->MaxFrame) ||
+       !op8v_pair_headers(first,next) || !op8v_pair_refresh(first,x->ShowSlot) ||
+       !GrowBuffer(&c->BatchIn,&c->BatchInCap,input,FALSE) ||
+       !GrowBuffer(&c->BatchOut,&c->BatchOutCap,out,TRUE))return OP8_BATCH_NOT_SENT;
+    memcpy(c->BatchIn,&header,sizeof header);
+    memcpy(c->BatchIn+sizeof header,first,header.HiddenBytes);
+    memcpy(c->BatchIn+sizeof header+header.HiddenBytes,next,header.VisibleBytes);
+    DWORD got=0;
+    LONG64 start=ReadTimer();
+    if(!DeviceIoControl(c->Dev,IOCTL_OP8V_PAIR,c->BatchIn,input,c->BatchOut,out,&got,NULL) ||
+       got!=out) {
+        c->Failed=TRUE;
+        return 0;
+    }
+#ifdef OP8_VP9_TIMELINE
+    a->ioBegin=b->ioBegin=start;
+    a->ioEnd=b->ioEnd=ReadTimer();
+#endif
+    LONG64 elapsed=TICKS_TO_US(ReadTimer()-start);
+    OP8V_PAIR_DONE status;
+    memcpy(&status,c->BatchOut+2*image,sizeof status);
+    if(status.Abi!=OP8V_PAIR_ABI || status.Reserved ||
+       status.Result[0]>Op8vAbsent || status.Result[1]>Op8vAbsent) {
+        c->Failed=TRUE;
+        return 0;
+    }
+    c->SumUs+=elapsed;
+    if(elapsed>c->MaxUs)c->MaxUs=elapsed;
+    unsigned valid=0;
+    for(unsigned i=0;i<2;i++) {
+        UINT r=status.Result[i];
+        if(r!=Op8vGood) {
+            ++*(r==Op8vCorrupt?&c->Damaged:&c->Missing);
+            if(++c->InARow>=120) {
+                c->Failed=TRUE;
+                return 0;
+            }
+        } else c->InARow=0;
+        ++c->Done;
+        if(r==Op8vAbsent)continue;
+        (i?b:a)->BatchView=c->BatchOut+i*image;
+        valid|=1u<<i;
+    }
+    ++c->Batches;
+    return valid;
+}
+#endif
+
+#ifdef OP8_DXV_DRAW_USE
+#include "draw_use.inc"
+#endif
 static BOOL HooksIntact(DEV *d);
 
 static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
@@ -919,6 +1093,16 @@ static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
         VP9_HEAD f;
         if (!vp9_head(c->Raw, n, &f))
             FAIL_FRAME("vp9 frame %u: bad header, %u bytes", c->Frames, n);
+#ifdef OP8_DXV_UHD_PIPELINE
+        /* Finish the old geometry before StartSession
+         * closes Venus or an allocation changes its dimensions. */
+        if (c->Q.Threaded && f.Key && (f.Width != c->W || f.Height != c->H))
+#ifdef OP8_DXV_DRAW_USE
+            CollectBeforeUse(d,h,Q_ANY,WGeometry);
+#else
+            CollectBeforeUse(d,h,Q_ANY,WNow);
+#endif
+#endif
         if (f.Key && (f.Width != c->W || f.Height != c->H) &&
             ((f.Width | f.Height) & 1 || !StartSession(c, f.Width, f.Height)))
             FAIL_FRAME("vp9 frame %u: no session for %ux%u", c->Frames, f.Width, f.Height);
@@ -995,6 +1179,9 @@ static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
         n = out;
         c->PrevRef = c->Pp.RefPicFlag || c->Pp.UsedForReferenceFlags;
     }
+#ifdef OP8_DXV_UHD_PIPELINE
+    const BOOL firstOfSize=c->Fresh;
+#endif
     c->Fresh = FALSE;
     memset(q, 0, sizeof *q);
     q->Version = OP8V_VERSION;
@@ -1007,12 +1194,93 @@ static BOOL DecodeFrame(DEV *d, D3D10DDI_HDEVICE h, DEC *c)
     p->TexW = c->TexW;
     p->TexH = c->TexH;
     p->Shared = c->Shared;
+#ifdef OP8_DXV_VP9_PAIR
+    /* Match both ends, including early shader consumers.
+     * A D3D flush, shared query, copy, sampling, reconfiguration or
+     * destruction still follows the established synchronous path. */
+#ifdef OP8_DXV_DRAW_USE
+    /* Bound is the only eligible reason.
+     * Every other reason retains the original synchronous destination. */
+    UINT cause=(firstOfSize ? Op8First : 0u) |
+        (!c->Q.Threaded ? Op8Sync : 0u) |
+        (!op8_pipe_size(c->Codec==CVp9,c->W,c->H) ? Op8Geometry : 0u) |
+        (c->Now ? Op8ImmediateTexture : 0u) |
+        (!HooksIntact(d) ? Op8BrokenTable : 0u) |
+        (IsBoundToShader(d,tex) ? Op8Bound : 0u);
+    if (cause==Op8Bound && Op8AllowBound(d,c)) {
+        cause |= Op8ArmRead;
+        d->CheckBound |= 3u;
+    }
+#ifdef OP8_VP9_TIMELINE
+    p->ReadCause=cause;
+#endif
+    BOOL pairable=!cause || (cause & Op8ArmRead);
+#else
+    BOOL pairable=c->Q.Threaded && op8_pipe_size(c->Codec==CVp9,c->W,c->H) &&
+        !firstOfSize && !c->Now && HooksIntact(d) && !IsBoundToShader(d,tex);
+#endif
+#ifdef OP8_VP9_BATCH
+    pairable=pairable && c->BatchAble && p->TexW==p->W && p->TexH==p->H;
+#endif
+    p->PairRole=pairable ? (hidden ? OP8_PAIR_HIDDEN : OP8_PAIR_VISIBLE) : OP8_PAIR_OFF;
+#endif
     DropLatePictures(d, tex, c->Sub);
+#ifdef OP8_VP9_TIMELINE
+    p->posted=ReadTimer();p->hidden=hidden;p->ioBegin=p->ioEnd=0;
+#endif
     q_push(&c->Q, p, tex, c->Sub);
     ++c->Frames;
     c->Hidden += hidden;
+#ifdef OP8_DXV_UHD_PIPELINE
+    /* Every older destination must be accounted for,
+     * even if a new submission has become synchronous. Keep all waits and
+     * D3D calls on the calling context. The worker only services Venus. */
+    if (c->Q.Threaded) {
+        PIC *older;
+        while ((older=q_previous_uhd(&c->Q,p))!=NULL) {
+#ifdef OP8_DXV_DEFER_VISIBLE
+            /* Only delay a speculative wait in
+             * a single Chrome UHD session. A bind, query, flush, copy or
+             * teardown can still collect either destination immediately. */
+            /* Queue policy checks the older
+             * destination and whether this input is held for pairing. */
+            if (c->ChromeUhd && c->Open && !c->Failed && pairable &&
+                d->Dev[DFlush] && d->Dev[DQueryEnd]) {
+                AcquireSRWLockShared(&d->Lock);
+                BOOL single = !d->Lates && d->Decs == c && !c->Next;
+                void *target = single ? q_busy_visible_texture(&c->Q,older,p) : NULL;
+                ReleaseSRWLockShared(&d->Lock);
+                if (target && !IsBoundToShader(d,target))
+                    break;
+            }
+#endif
+            CollectPicture(d,h,c,older,WOverlap);
+        }
+    }
+#ifdef OP8_DXV_DRAW_USE
+    /* Recheck the table after collecting older
+     * pictures. A late binding that was not armed must still wait. */
+    if ((cause && !(cause & Op8ArmRead)) || !HooksIntact(d) ||
+        (!(cause & Op8ArmRead) && IsBoundToShader(d,tex)))
+        CollectBeforeUse(d,h,tex,WNow);
+#else
+    if (!c->Q.Threaded || !op8_pipe_size(c->Codec==CVp9,c->W,c->H) ||
+        firstOfSize || c->Now || !HooksIntact(d) || IsBoundToShader(d,tex))
+        CollectBeforeUse(d,h,tex,WNow);
+#endif
+#else
     if (!c->Q.Threaded || c->Now || !HooksIntact(d) || IsBoundToShader(d, tex))
         CollectBeforeUse(d, h, tex, WNow);
+    else if (c->Codec == CVp9) {
+        /* a deep pending batch lost frames in Edge.
+         * Post the new work first, then upload only older pictures on the
+         * context thread. Never call D3D on the worker. Keep all existing
+         * first-use, sharing, query, present and teardown barriers. */
+        PIC *older;
+        while ((older = q_previous_uhd(&c->Q, p)) != NULL)
+            CollectPicture(d, h, c, older, WOverlap);
+    }
+#endif
     return !c->Failed;
 }
 
@@ -1191,7 +1459,34 @@ static VOID APIENTRY HookClearView(D3D10DDI_HDEVICE h, D3D11DDI_HANDLETYPE t, VO
     REAL_DEVICE(d, DClearView, PFND3D11_1DDI_CLEARVIEW)(h, t, v, c, q, n);
 }
 
+/* OP8 Edge green video. Filter only overlay
+ * requests. The NV12 decoder profiles and QCDX rendering paths stay intact. */
+#include "core/overlay.h"
+_Static_assert(DXGI_FORMAT_NV12 == 103 && D3D11_1DDI_FORMAT_SUPPORT_MULTIPLANE_OVERLAY == 0x8000u, "overlay constants");
+_Static_assert(DFormatSupport < DKeep, "format table");
+CHECK_DXGI_ENTRY(pfnCheckMultiplaneOverlayColorSpaceSupport, 19);
+static VOID APIENTRY HookFormatSupport(D3D10DDI_HDEVICE h, DXGI_FORMAT f, UINT *flags)
+{
+    DEV *d = FindDevice(h.pDrvPrivate);
+    REAL_DEVICE(d, DFormatSupport, PFND3D10DDI_CHECKFORMATSUPPORT)(h, f, flags);
+    if (flags)
+        *flags = op8_overlay_flags(f, *flags);
+}
+static HRESULT APIENTRY HookOverlaySpace(DXGI_DDI_ARG_CHECKMULTIPLANEOVERLAYCOLORSPACESUPPORT *p)
+{
+    if (!p) return E_INVALIDARG;
+    DEV *d = FindDevice(*(void **)p);
+    if (!d || !d->Dx[19]) return E_FAIL;
+    HRESULT hr = ((HRESULT(APIENTRY *)(DXGI_DDI_ARG_CHECKMULTIPLANEOVERLAYCOLORSPACESUPPORT *))d->Dx[19])(p);
+    if (SUCCEEDED(hr))
+        p->Supported = op8_overlay_color(p->VidPnSourceId, p->Format, p->Supported);
+    return hr;
+}
+
 /* DXGI: every argument block starts with the device */
+#ifdef OP8_DXV_SCOPED_PRESENT
+#include "present_scope.inc"
+#endif
 static const BYTE DxAt[] = {0, 6, 7, 8, 14, 16, 20};
 HOOK_DXGI(0)
 HOOK_DXGI(6)
@@ -1210,18 +1505,24 @@ static void HookDxgi(DEV *d, void **t)
         }
 }
 
+#include "glyph.inc"
+
 static VOID APIENTRY HookRelocateTable(D3D10DDI_HDEVICE h, void *t);
 static VOID APIENTRY HookDestroyDevice(D3D10DDI_HDEVICE h);
 
 static const struct {
     BYTE i;
     void *f;
-} Hooked[] = {{DCreateRes, (void *)HookCreateResource},
-              {DDestroyRes, (void *)HookDestroyResource},
-              {DRelocate, (void *)HookRelocateTable},
+} Hooked[] = {{DRelocate, (void *)HookRelocateTable},
               {DDestroyDev, (void *)HookDestroyDevice},
+              {DShaderSize, (void *)BoardShaderSize},
+              {DNewVertex, (void *)BoardNewVertex},
+              /* From here on only for Venus clients. */
+              {DCreateRes, (void *)HookCreateResource},
+              {DDestroyRes, (void *)HookDestroyResource},
               {DDiscard, (void *)HookDiscard},
               {DClearView, (void *)HookClearView},
+              {DFormatSupport, (void *)HookFormatSupport},
               /* from here on only with Async */
               {DPs, (void *)HookPixelViews},
               {DVs, (void *)HookVertexViews},
@@ -1238,7 +1539,13 @@ static const struct {
               {DQueryEnd, (void *)HookQueryEnd},
               {DCmdList, (void *)HookCommandList},
               {DCreateSrv, (void *)HookCreateView},
-              {DDestroySrv, (void *)HookDestroyView}};
+              {DDestroySrv, (void *)HookDestroyView},
+#ifdef OP8_DXV_DRAW_USE
+#define OP8_INSTALL(n,T,stage,params,args) {Op8Slot##n,(void *)Op8##n},
+              OP8_SHADER_CALLS(OP8_INSTALL)
+#undef OP8_INSTALL
+#endif
+};
 
 /* a driver may put other functions into the table while it runs; then we would miss a use: collect at once from now
  * on */
@@ -1247,7 +1554,12 @@ static BOOL HooksIntact(DEV *d)
     UINT i;
     if (!WantAsync)
         return TRUE;
+#ifdef OP8_DXV_DRAW_USE
+    /* Only compare populated device entries. */
+    for (i = 0; i < DEVICE_HOOK_COUNT(d); ++i)
+#else
     for (i = 0; i < ARRAYSIZE(Hooked); ++i)
+#endif
         if (d->Dev[Hooked[i].i] && d->Table[Hooked[i].i] != Hooked[i].f) {
             if (!d->Broken)
                 LogPrint("table entry %u changed by the driver: no late collecting", Hooked[i].i);
@@ -1261,7 +1573,7 @@ static VOID APIENTRY HookRelocateTable(D3D10DDI_HDEVICE h, void *t)
     DEV *d = FindDevice(h.pDrvPrivate);
     void **n = (void **)t;
     UINT i;
-    for (i = 0; i < HOOKS; ++i)
+    for (i = 0; i < DEVICE_HOOK_COUNT(d); ++i)
         n[Hooked[i].i] = d->Dev[Hooked[i].i]; /* the driver sees its own table, then the hooks go back in */
     ((VOID(APIENTRY *)(D3D10DDI_HDEVICE, void *))d->Dev[DRelocate])(h, t);
     HookDevice(d, n);
@@ -1303,8 +1615,11 @@ static void HookDevice(DEV *d, void **t)
     d->Table = t;
     for (i = 0; i < DKeep; ++i)
         d->Dev[i] = t[i];
-    for (i = 0; i < HOOKS; ++i)
-        if (t[Hooked[i].i])
+    for (i = 0; i < DEVICE_HOOK_COUNT(d); ++i)
+        /* Never replace a size callback
+         * without its matching create callback, including on relocation. */
+        if (t[Hooked[i].i] && ((Hooked[i].i != DNewVertex && Hooked[i].i != DShaderSize) ||
+                               (d->Dev[DNewVertex] && d->Dev[DShaderSize])))
             t[Hooked[i].i] = Hooked[i].f;
 }
 
@@ -1371,23 +1686,39 @@ static HRESULT APIENTRY HookRetrieveSubObject(D3D10DDI_HDEVICE h, UINT32 id, SIZ
 static HRESULT APIENTRY HookCreateDevice(D3D10DDI_HADAPTER a, D3D10DDIARG_CREATEDEVICE *c)
 {
     HRESULT hr;
-    DEV *d = (c->Interface >> 16) == D3D11_DDI_MAJOR_VERSION &&
-                     (c->Interface & 0xFFFF) >= D3DWDDM2_4_DDI_MINOR_VERSION && VenusIsPresent()
-                 ? AllocZeroed(sizeof *d)
-                 : NULL;
+    /* Apply the glyph path independently of
+     * the video's device ACL. Do not expose the video callbacks to a
+     * process without access to the Venus device. */
+    BOOL supported = (c->Interface >> 16) == D3D11_DDI_MAJOR_VERSION &&
+                     (c->Interface & 0xFFFF) >= D3DWDDM2_4_DDI_MINOR_VERSION;
+    BOOL video = supported && VenusIsPresent();
+    DEV *d = supported ? AllocZeroed(sizeof *d) : NULL;
     hr = RealAdapter.pfnCreateDevice(a, c);
-    LogPrint("device interface 0x%x -> 0x%lx, vp9 %s", c->Interface, hr, d ? "possible" : "not possible: untouched");
-    if (!d || FAILED(hr) || !c->ppfnRetrieveSubObject || !*c->ppfnRetrieveSubObject) {
+    LogPrint("device interface 0x%x -> 0x%lx, vp9 %s", c->Interface, hr, d && video ? "possible" : "not possible: untouched");
+    if (!d || FAILED(hr) || !c->p11_1DeviceFuncs || !c->p11_1DeviceFuncs->pfnDestroyDevice ||
+        (video && (!c->ppfnRetrieveSubObject || !*c->ppfnRetrieveSubObject))) {
         FreeMemory(d);
         return hr;
     } /* leave the device table alone without a subobject callback or decoder access */
     InitializeSRWLock(&d->Lock);
     d->Drv = c->hDrvDevice.pDrvPrivate;
-    d->Sub = *c->ppfnRetrieveSubObject;
-    *c->ppfnRetrieveSubObject = HookRetrieveSubObject;
+    d->GlyphOnly = !video;
+    if (video) {
+        d->Sub = *c->ppfnRetrieveSubObject;
+        *c->ppfnRetrieveSubObject = HookRetrieveSubObject;
+    }
+#ifdef OP8_DXV_DRAW_USE
+    d->TrackDraw=Op8TrackDraw(d,(void **)c->p11_1DeviceFuncs);
+#endif
     HookDevice(d, (void **)c->p11_1DeviceFuncs);
-    if (WantAsync)
-        HookDxgi(d, (void **)c->DXGIBaseDDI.pDXGIDDIBaseFunctions6_1);
+    /* NV12 scanout policy is independent of deferred uploads. */
+    DXGI1_6_1_DDI_BASE_FUNCTIONS *dx = c->DXGIBaseDDI.pDXGIDDIBaseFunctions6_1;
+    if (video && dx && dx->pfnCheckMultiplaneOverlayColorSpaceSupport) {
+        d->Dx[19] = (void *)dx->pfnCheckMultiplaneOverlayColorSpaceSupport;
+        dx->pfnCheckMultiplaneOverlayColorSpaceSupport = HookOverlaySpace;
+    }
+    if (video && WantAsync && dx)
+        HookDxgi(d, (void **)dx);
     AcquireSRWLockExclusive(&DevLock);
     d->Next = Devs;
     Devs = d;
@@ -1440,7 +1771,17 @@ __declspec(dllexport) HRESULT APIENTRY OpenAdapter10_2(D3D10DDIARG_OPENADAPTER *
         Freq = f.QuadPart;
         if (ReadSetting(L"Log", p, 1024))
             RtOut = CreateFileW(p, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL);
+#ifdef OP8_DXV_UHD_PIPELINE
+        {
+            DWORD option=0,bytes=sizeof option;
+            LONG read=RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OP8\\Dxv",L"Async",
+                                   RRF_RT_REG_DWORD,NULL,&option,&bytes);
+            WantAsync=(read==ERROR_FILE_NOT_FOUND ||
+                       (read==ERROR_SUCCESS && bytes==sizeof option && option==1));
+        }
+#else
         WantAsync = AsyncWanted();
+#endif
         if (ReadSetting(L"RealDriver", p, 1024) || BesideUs(p, 1024))
             m = LoadLibraryExW(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
         LogPrint("pid %lu real driver %p error %lu", GetCurrentProcessId(), m, m ? 0 : GetLastError());

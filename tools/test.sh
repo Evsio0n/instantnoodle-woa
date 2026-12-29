@@ -47,6 +47,17 @@ host op8slpi drivers/sensors/op8slpi test_motion src/core/see_motion.c src/core/
 host op8dxv drivers/video/op8dxv test_defer src/core/defer.c &
 host op8dxv drivers/video/op8dxv test_fit src/core/fit.c &
 host op8dxv drivers/video/op8dxv test_head src/core/vp9_head.c &
+for case_name in test_batch test_vp9_pair test_overlap; do
+  host op8dxv drivers/video/op8dxv "$case_name" src/core/defer.c -DOP8_DXV_UHD_PIPELINE=1 \
+    -DOP8_DXV_DRAW_USE=1 -DOP8_VP9_TIMELINE=1 -DOP8_DXV_DEFER_VISIBLE=1 -DOP8_DXV_SCOPED_PRESENT=1 \
+    -DOP8_VP9_BATCH=1 -DOP8_DXV_VP9_PAIR=1 &
+done
+host op8dxv drivers/video/op8dxv test_overlay &
+host op8dxv drivers/video/op8dxv test_outline -lm &
+host op8venus drivers/video/op8venus test_counters &
+host op8venus drivers/video/op8venus test_pair_tag &
+host op8venus drivers/video/op8venus test_nv12_copy &
+other op8venus test_batch_bridge python3 python3 -B drivers/video/op8venus/tests/test_batch_bridge.py &
 wait
 other op8venus test_sim ffmpeg venus &
 other op8mdm tests "" sh drivers/modem/op8mdm/tests/run.sh &

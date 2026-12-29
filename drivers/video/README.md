@@ -12,6 +12,8 @@
 | [op8venus](op8venus/) | 内核驱动：启动 Venus、HFI 会话、缓冲、逐帧解码。接口见 `common/venus_ioctl.h` |
 | [op8dxv](op8dxv/) | D3D11 用户态驱动前面的一层，ARM64X（同时供 ARM64 与 x64 程序使用） |
 
+[IN2010 日用候选](../../profiles/kona/README.md) 包含配套的 PEP、VP9 队列、视频计数器和构建指令。使用 `--in2010` 生成该配置。
+
 ## 支持范围
 
 - H.264：8 位、4:2:0、逐行扫描。

@@ -1,10 +1,8 @@
 # instantnoodle-woa
 
-[原生按键与电源交接](firmware/acpi/in2010/README.md) 包含配套 ACPI 表、表布局核验和 DXE 源码。
-
 在一加 8（IN2010，骁龙 865）上运行 Windows 11 ARM64 的驱动、固件和程序。
 
-[IN2010 分域温控配置](profiles/kona/README.md) 包含 op8pep 1.3.1.0、三域 EPSS 调频与构建说明。此配置已在 RAM 启动中验证，使用前需核对固件及调频控制权。
+**[IN2010 日用候选](profiles/kona/README.md)** 可一起构建分域温控的 op8pep、Venus 硬件解码、D3D11 视频层和原生按键驱动。配套的 [ACPI 和 UEFI 源码](firmware/acpi/in2010/README.md) 单独构建。下方的通用命令仍用于基础配置。
 
 *Windows 11 ARM64 drivers, firmware and apps for the OnePlus 8 (IN2010, Snapdragon 865). No emergency calls.*
 

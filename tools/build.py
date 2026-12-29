@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Build the IN2010 drivers with clang and lld-link against the Windows 11 26100 WDK, and compare them with the builds that ran on the development phone.
 
-  python3 tools/build.py --wdk "/path/to/Windows Kits/10"                 every driver -> build/*.sys (unsigned)
+  python3 tools/build.py --wdk "/path/to/Windows Kits/10"                 baseline drivers -> build/ (unsigned)
+  python3 tools/build.py --in2010 --wdk "$WDK" --pcw "$PCW"             matched profile -> build/in2010/
   python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8venus op8pil only these
   python3 tools/build.py --compare op8venus some/op8venus.sys             compare any build (signed or not) with the recorded one
 
@@ -15,7 +16,7 @@ the development phone: the daily file for Op8SmmuTrace, and for the others the b
 full check on the phone. That needs the same compiler (Apple clang 21.0.0) and linker (LLD 18.1.3; op8dxv: LLD 23.1.5, because
 ARM64X needs a recent one). With other versions the code is equivalent but not identical. The results are unsigned: sign them with your own test
 certificate."""
-import argparse, hashlib, shutil, struct, subprocess, sys, tempfile
+import argparse, hashlib, os, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -167,6 +168,11 @@ def run(*args):
 def build_driver(name, o, tmp):
     sources, profile, extra, _ = DRIVERS[name]
     cflags, kmdf, lflags, libs = PROFILES[profile]
+    if name == "op8venus" and o.in2010:
+        dirs = REPO / "profiles/kona"
+        extra = [*extra, "-DOP8_VP9_TIMELINE=1", "-DOP8_VP9_BATCH=1",
+                 "-DOP8_VCM_RATE_V2=1", f"-I{dirs / 'common'}", f"-I{dirs / 'op8venus'}",
+                 "-DOP8_VENUS_PLANE_COPY=1", "-DOP8_VENUS_PCW=1", f"-I{o.pcw}"]
     inc = o.wdk / "Include" / VERSION
     dirs = [inc / "km", inc / "shared", inc / "km/crt"] + ([o.wdk / "Include/wdf/kmdf" / kmdf] if kmdf else [])
     if profile == "mbb":
@@ -194,6 +200,8 @@ def build_driver(name, o, tmp):
             files.append(find(folder(o.wdk, "Lib", "wdf", "kmdf", "arm64", kmdf), lib + ".lib"))
         else:
             files.append(find(km, lib + ".lib"))
+    if name == "op8venus" and o.in2010:
+        objects.append(o.pcw / "op8pcw.res")
     out = o.out / f"{name}.sys"
     run(o.lld, *LINK, *lflags, f"/out:{out}", *objects, *files)
     return out
@@ -201,13 +209,18 @@ def build_driver(name, o, tmp):
 
 def build_dxv(o, tmp):
     """op8dxv.dll is ARM64X (an ARM64 and an ARM64EC half), because the Qualcomm driver it stands in front of is. No CRT."""
-    src, inc = ROOT / "video/op8dxv/src", o.wdk / "Include" / VERSION
+    kit = o.um_wdk or o.wdk
+    src, inc = ROOT / "video/op8dxv/src", kit / "Include" / VERSION
     target = {"a64": ["--target=aarch64-pc-windows-msvc", "-D_ARM64_=1"],
               "ec": ["--target=arm64ec-pc-windows-msvc", "-D_ARM64EC_=1", "-D_AMD64_=1"]}
     flags = """-O2 -ffreestanding -funwind-tables -fno-stack-protector -fms-compatibility -fms-extensions -fms-compatibility-version=19.40
       -DNTDDI_VERSION=0x0a000010 -D_WIN32_WINNT=0x0a00 -Wall -Wno-microsoft-anon-tag -Wno-ignored-pragma-intrinsic -Wno-unused-function
       -Wno-pragma-pack -Wno-nonportable-include-path""".split()
     flags += [x for d in ("um", "shared", "km/crt") for x in ("-isystem", inc / d)] + [f"-I{src}", f"-I{ROOT}"]
+    if o.in2010:
+        flags += ["-DOP8_DXV_UHD_PIPELINE=1", "-DOP8_VP9_TIMELINE=1", "-DOP8_DXV_VP9_PAIR=1",
+                  "-DOP8_VP9_BATCH=1", "-DOP8_DXV_SCOPED_PRESENT=1", "-DOP8_DXV_DEFER_VISIBLE=1",
+                  "-DOP8_DXV_DRAW_USE=1"]
     objects = []
     for source in DRIVERS["op8dxv"][0]:
         for k, t in target.items():
@@ -219,7 +232,7 @@ def build_dxv(o, tmp):
     for k, t in target.items():
         run(o.clang, *t, "-c", src / "arm64x.S", "-o", tmp / f"arm64x-{k}.obj")
     run(o.lldx, "/lib", "/machine:arm64x", f"/def:{src}/rt.def", f"/defarm64native:{src}/rt.def", f"/out:{tmp}/rt.lib")
-    um = folder(o.wdk, "Lib", VERSION, "um", "arm64")
+    um = folder(kit, "Lib", VERSION, "um", "arm64")
     libs = [find(um, "kernel32.lib"), find(um, "advapi32.lib"), tmp / "rt.lib"]
     common = ["/nodefaultlib", "/opt:ref", "/dynamicbase", "/nxcompat", "/Brepro", "/release"]
     run(o.lldx, "/dll", "/machine:arm64x", *common, "/entry:DllMain", f"/out:{o.out}/op8dxv.dll",
@@ -236,6 +249,46 @@ def verdict(name, path):
     return same
 
 
+# SHA-256 of unsigned artifacts, including the resource revision and linker stamp.
+IN2010 = {
+    "op8pep": "f80d5fd7d96f8697b8bfd51fb6b48bf406eef79d10525f3f16bc87bcea272020",
+    "op8venus": "05a5509fb90dbc6aefc0a6c6cb57b765fd45bbc82ddf02f8f907cdf00e4d0be9",
+    "op8dxv": "53558abc8c8ac0d7bea36ec82aa166ee872db4d296f5deed04975c3e2c2ae95d",
+    "op8kgpio": "dae8696f80da759b7de6a8895080414c9d3cb02ebed1c1801d1ebe5fd62490a1",
+}
+
+
+def build_in2010(o, names):
+    if "op8venus" in names:
+        if o.pcw is None:
+            raise ValueError("Generate op8pcw.h and op8pcw.res first. See profiles/kona/README.md")
+        o.pcw = o.pcw.resolve()
+        for filename in ("op8pcw.h", "op8pcw.res"):
+            if not (o.pcw / filename).is_file():
+                raise FileNotFoundError(o.pcw / filename)
+    env = dict(os.environ, WDK=str(o.wdk), CLANG=o.clang, LLD_LINK=o.lld)
+    mismatch = []
+    for name in names:
+        if name == "op8pep":
+            out = o.out / "op8pep.sys"
+            subprocess.run(["sh", str(REPO / "profiles/kona/op8pep/build.sh")], check=True,
+                           env=dict(env, OP8_PEP_OUTPUT=str(out)))
+            shutil.copyfile(REPO / "profiles/kona/op8pep/package/op8pep.inf", o.out / "op8pep.inf")
+        elif name == "op8kgpio":
+            subprocess.run(["sh", str(ROOT / "input/op8kgpio/build.sh"), str(o.out)], check=True, env=env)
+            out = o.out / "op8kgpio.sys"
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = build_dxv(o, Path(tmp)) if name == "op8dxv" else build_driver(name, o, Path(tmp))
+        digest = hashlib.sha256(out.read_bytes()).hexdigest()
+        if digest != IN2010[name]:
+            mismatch.append(name)
+        print(f"{name:14} {digest}  " + ("different build" if name in mismatch else "reference match"))
+    if mismatch:
+        print("Check input resources and tool versions for " + ", ".join(mismatch), file=sys.stderr)
+    return int(bool(mismatch) and o.strict)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("names", nargs="*", help="drivers to build (default: all): " + ", ".join(DRIVERS))
@@ -246,16 +299,28 @@ def main():
     p.add_argument("--out", type=Path, default=REPO / "build")
     p.add_argument("--check", action="store_true", help="compile only")
     p.add_argument("--compare", nargs=2, metavar=("NAME", "FILE"), help="compare a file with the recorded hash and stop")
+    p.add_argument("--in2010", action="store_true", help="build the matched Kona profile (see profiles/kona)")
+    p.add_argument("--pcw", type=Path, help="directory containing the generated Venus counter header and resource")
+    p.add_argument("--um-wdk", type=Path, help="optional separate SDK root for ARM64X headers and libraries")
+    p.add_argument("--strict", action="store_true", help="fail if any IN2010 output differs from the reference")
     o = p.parse_args()
+    if o.in2010 and (o.compare or o.check):
+        p.error("--in2010 performs a complete build and compares unsigned outputs")
+    if not o.in2010 and (o.pcw or o.strict):
+        p.error("--pcw and --strict require --in2010")
     if o.compare:
         return 0 if verdict(o.compare[0], Path(o.compare[1])) else 1
     if not o.wdk:
         p.error("--wdk is required")
-    unknown = set(o.names) - set(DRIVERS)
+    unknown = set(o.names) - set(IN2010 if o.in2010 else DRIVERS)
     if unknown:
         p.error("unknown: " + ", ".join(sorted(unknown)))
     o.wdk, o.out, o.lldx = o.wdk.resolve(), o.out.resolve(), o.lldx or o.lld
+    if o.in2010 and o.out == REPO / "build":
+        o.out /= "in2010"
     o.out.mkdir(parents=True, exist_ok=True)
+    if o.in2010:
+        return build_in2010(o, o.names or list(IN2010))
     same = total = 0
     for name in o.names or DRIVERS:
         with tempfile.TemporaryDirectory() as t:

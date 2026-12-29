@@ -68,6 +68,10 @@ static PUCHAR MapPage(ULONG64 pa)
 
 static ULONG RegRead(PUCHAR page, ULONG offset) { return READ_REGISTER_ULONG((volatile ULONG *)(page + offset)); }
 
+#ifdef OP8_VCM_RATE_V2
+/* Board-only dynamic video clock client. */
+#include "VcmSession.inc"
+#endif
 static BOOLEAN VenusMap(VENUS_IO *io)
 {
     io->Page[0] = MapPage(VENUS_BASE);
@@ -784,7 +788,18 @@ static BOOLEAN Run(VIDEO_INTERFACE_V0 *reply, CTX *c)
         StepEnd(c, k, (r->Flags2 & F2_BUF_ARENA) ? 0 : VD4_ST_FAILED, (ULONG)v.B.Dev);
     }
     if (r->GateOk && (r->Flags & F_QUEUE_STAGED)) {
+#ifdef OP8_VCM_RATE_V2
+        /* VCM already holds power, the device interface
+         * and an active translation. Keep PAS and all existing waits intact. */
+        OpenRate(c);
+#endif
         leak = BootVenus(c);
+#ifdef OP8_VCM_RATE_V2
+        if(!CloseRate(c,leak)) {
+            r->FailStep=61;
+            leak=TRUE;
+        }
+#endif
     } else if (r->GateOk) {
         VENUS_IO io = {0};
         if (VenusMap(&io)) {

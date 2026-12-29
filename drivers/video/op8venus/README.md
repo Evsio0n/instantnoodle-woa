@@ -2,7 +2,7 @@
 
 op8venus 是 SM8250 Venus 解码器的内核驱动，供 [op8dxv](../op8dxv/) 使用，一次一个会话。它轮询 HFI 队列，不接管硬件中断。
 
-- **状态**：日用系统在用。本目录编出的文件还没有在手机上运行过。
+- **状态**：[IN2010 配置](../../../profiles/kona/README.md) 在真机临时启动中验证过。下方命令用于基础配置。
 - **安装**：传统服务 `op8vdec`，自动启动（2），`Parameters\Trace=0`。ACPI、EL2、op8pil 和固件要求见[安装](../README.md#安装)。
 - **构建**：`python3 tools/build.py --wdk "/path/to/Windows Kits/10" op8venus`
 

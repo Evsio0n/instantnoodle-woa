@@ -796,6 +796,9 @@ static struct {
     uint8_t *out;
     uint32_t pitch;
     SRV_REQ q;
+#ifdef OP8_VP9_BATCH
+    unsigned batches;
+#endif
 } srv;
 
 SRV_REQ *SrvNext(CTX *c)
@@ -816,9 +819,32 @@ SRV_REQ *SrvNext(CTX *c)
     srv.q.packets = srv.next + 1 < g_ivf.frames && g_pktSize[srv.next + 1] == 1 ? 2 : 1;
     if (srv.q.packets == 2)
         srv.q.showByte = g_pkt[srv.next + 1][0];
+#ifdef OP8_VP9_BATCH
+    /* Test the real send/pump/copy code against the
+     * original firmware peer, preserving the source's inserted show byte. */
+    if(srv.asked && g_codec==HFI_VIDEO_CODEC_VP9 && SW>=3840 && SH>=2160 &&
+       (srv.sc==SRV_NORMAL || srv.sc==SRV_READONLY || srv.sc==SRV_IDLE ||
+        srv.sc==SRV_NOEVENT || srv.sc==SRV_TORN) &&
+       srv.q.packets==2 && srv.next+2<g_ivf.frames && g_pktSize[srv.next+2]>=2 &&
+       (g_pkt[srv.next+2][0]&0xfeu)==0x86u) {
+        srv.q.nextData=g_pkt[srv.next+2];
+        srv.q.nextSize=g_pktSize[srv.next+2];
+        srv.q.packets=3;
+        ++srv.batches;
+    }
+#endif
     srv.next += srv.q.packets;
     srv.last = srv.next - 1;
     srv.pitch = SW + (srv.asked % 3) * 32;
+#ifdef OP8_VP9_BATCH
+    if (srv.q.nextData) {
+        srv.pitch=SW;
+        size_t image=(size_t)srv.pitch*(SH+SH/2);
+        srv.out=malloc(2*image);
+        srv.q.nextOut=srv.out+image;
+        memset(srv.q.nextOut,0xCD,image);
+    } else
+#endif
     srv.out = malloc((size_t)srv.pitch * (SH + SH / 2));
     memset(srv.out, 0xEE, (size_t)srv.pitch * (SH + SH / 2));
     srv.q.out = srv.out;
@@ -837,6 +863,19 @@ void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status)
                                                                  : STATUS_SUCCESS;
     if (status != STATUS_UNSUCCESSFUL)
         CHECK(status == expected);
+#ifdef OP8_VP9_BATCH
+    if(q->nextData && status==STATUS_SUCCESS) {
+        CHECK(q->seen==7 && q->picture && q->nextPicture && !q->corrupt && !q->nextCorrupt);
+        for (unsigned part=0;part<2;part++) {
+            uint64_t h=PIC_HASH_SEED;
+            uint8_t *pixels=part?q->nextOut:srv.out;
+            for(uint32_t y=0;y<SH+SH/2;y++)
+                h=pic_hash_row(h,pixels+(size_t)y*srv.pitch,SW);
+            if (h==g_refs[srv.last-1+part])srv.good++;
+            else srv.bad++;
+        }
+    } else
+#endif
     if (status == STATUS_SUCCESS || status == STATUS_DATA_ERROR) {
         uint64_t h = PIC_HASH_SEED;
         int pad = 1;
@@ -992,6 +1031,13 @@ static void Service(int sc)
     case SRV_IDLE:
         CHECK(srv.good == requests && !srv.bad && !srv.failed && r->Served == requests && !r->ServeFail &&
               !r->ServeNoPicture && !r->StreamExit);
+#ifdef OP8_VP9_BATCH
+        if(srv.batches){
+            CHECK(r->LatCount+srv.batches==requests-1 && fw.maxIn==3 &&
+                  r->InputsSent==g_ivf.frames && r->DroppedOutputs==g_ivf.frames-requests);
+            printf("  dual-input batches %u, pending %d, matched %u\n",srv.batches,fw.maxIn,srv.good);
+        } else
+#endif
         CHECK(r->LatCount == requests - 1 && fw.maxIn <= 2 && r->InputsSent == g_ivf.frames &&
               r->DroppedOutputs == g_ivf.frames - requests);
         if (sc == SRV_READONLY)

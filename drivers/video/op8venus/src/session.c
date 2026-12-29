@@ -9,6 +9,12 @@
 #include "hfi.h"
 #include "session.h"
 #include "core/bufsize.h"
+#ifdef OP8_VENUS_PLANE_COPY
+#include "core/copy_nv12.h"
+#ifdef OP8_VP9_BATCH
+#include "core/pair_tag.h"
+#endif
+#endif
 
 #define SESSION_ID 0x56443401u /* any u32; Linux uses hash32_ptr(inst) (hfi_cmds.c:170) */
 static const ULONG IntType[IntCount] = {
@@ -316,6 +322,11 @@ static ULONG SendFrame(CTX *c)
         return 21;
     data = c->reqSent ? &q->showByte : q->data;
     size = c->reqSent ? 1 : q->size;
+#ifdef OP8_VP9_BATCH
+    /* Enqueue the visible input before the first wait
+     * for the preceding hidden/show returns. Keep the original slot checks. */
+    if (q->nextData && c->reqSent==2) {data=q->nextData;size=q->nextSize;}
+#endif
     if (size > c->inputSize)
         return 22;
     ULONG buf = c->inFirst + slot;
@@ -327,6 +338,11 @@ static ULONG SendFrame(CTX *c)
     pkt_session_etb(c->tx, c->sid, 0, c->inputSize, size, c->nextFrame, BufDev(c, buf));
     if (SendPacket(c, FALSE))
         return 23;
+#ifdef OP8_VP9_TIMELINE
+    /* Timestamp packet handoff, including the separate VP9 show packet. */
+    if(q->clocks[0][0])q->clocks[c->reqSent==2][c->reqSent==1?5:4]=
+        (ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
+#endif
     c->nextFrame++;
     c->reqSent++;
     r->InputsSent++;
@@ -374,13 +390,32 @@ static void CopyPicture(CTX *c, ULONG k, SRV_REQ *q)
     ULONG chroma = stride * v6_nv12_y_scanlines(c->height);
     volatile UCHAR *base = BufVa(c, c->opbFirst + k);
     ULONG64 t = NowUs();
+#ifdef OP8_VP9_TIMELINE
+    ULONG64 *clock=c->req->clocks[q->out!=c->req->out];
+    if(clock[0])clock[6]=(ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
+#endif
     CacheSync(c, base, stride * h);
     CacheSync(c, base + chroma, stride * (h / 2));
     ULONG sync = (ULONG)(NowUs() - t);
+#ifdef OP8_VP9_TIMELINE
+    if(clock[0])clock[7]=(ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
+#endif
+    /* Keep the two cache synchronizations above
+     * and the exact firmware UV offset. One copy per plane only for tightly
+     * packed UHD VP9. Leave the original paths for the other profiles. */
+#ifdef OP8_VENUS_PLANE_COPY
+    if (c->codec == HFI_VIDEO_CODEC_VP9 && w >= 3840 && h >= 2160 &&
+        stride == w && q->pitch == w) {
+        op8_copy_nv12(q->out, q->pitch, (const UCHAR *)base, stride, chroma, w, h);
+    } else
+#endif
     for (ULONG y = 0; y < h + h / 2; ++y) {
         ULONG at = y < h ? y * stride : chroma + (y - h) * stride;
         RtlCopyMemory(q->out + (SIZE_T)y * q->pitch, (const VOID *)(base + at), w);
     }
+#ifdef OP8_VP9_TIMELINE
+    if(clock[0])clock[8]=(ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
+#endif
     ULONG all = (ULONG)(NowUs() - t);
     r->SyncSumUs += sync;
     if (sync > r->SyncMaxUs)
@@ -400,6 +435,14 @@ static ULONG TakeServed(CTX *c, const uint32_t *f)
         r->BadReturns++;
         return 40;
     }
+#ifdef OP8_VP9_BATCH
+    unsigned part=Op8VRefOnly;
+    if(q->nextData) {
+        part=op8v_match_tag(c->reqFirst,f[FBD_INPUT_TAG],c->reqSent,
+                            !filled && (flags&HFI_BUFFERFLAG_DROP_FRAME),&q->seen);
+        if(part==Op8VBadReturn) {r->BadReturns++;return 40;}
+    }
+#endif
     c->opbFw[k] = FALSE;
     if (flags & HFI_BUFFERFLAG_EOS)
         return 55; /* we never send one */
@@ -410,6 +453,20 @@ static ULONG TakeServed(CTX *c, const uint32_t *f)
             filled > BufSize(c, c->opbFirst + k))
             return 42;
         r->Outputs++;
+#ifdef OP8_VP9_BATCH
+        /* Storage and consumer identity are independent of the OPB index. */
+        if(q->nextData) {
+            if (part==Op8VShowRef || part==Op8VShowNext) {
+                SRV_REQ view=*q;
+                if(part==Op8VShowNext) view.out=q->nextOut;
+                CopyPicture(c,k,&view);
+                BOOLEAN damage=(flags&HFI_BUFFERFLAG_DATACORRUPT)!=0;
+                if(part==Op8VShowNext) {q->nextPicture=TRUE;q->nextCorrupt=damage;}
+                else {q->picture=TRUE;q->corrupt=damage;}
+                if(damage) r->CorruptOutputs++;
+            }
+        } else
+#endif
         if (f[FBD_INPUT_TAG] == c->reqFirst + q->packets - 1) {
             CopyPicture(c, k, q);
             q->picture = TRUE;
@@ -493,6 +550,19 @@ static ULONG ServiceLoop(CTX *c)
         if (e)
             return e; /* Session() answers the request */
         c->req = NULL;
+#ifdef OP8_VP9_BATCH
+        if (q->nextData) {
+            if(q->seen!=7 || c->reqSent!=3 || c->outRead-c->reqOut!=3) {
+                r->BadReturns++;
+                SrvDone(c,q,STATUS_UNSUCCESSFUL);
+                return 40;
+            }
+            r->Served+=2;
+            r->ServeNoPicture+=!q->picture+!q->nextPicture;
+            SrvDone(c,q,STATUS_SUCCESS);
+            continue;
+        }
+#endif
         r->Served++;
         if (!q->picture)
             r->ServeNoPicture++;

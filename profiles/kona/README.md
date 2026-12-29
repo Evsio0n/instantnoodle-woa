@@ -1,4 +1,47 @@
-# Kona 电源管理配置
+# IN2010 日用候选
+
+这是在 OnePlus 8 上一起使用的四个组件。构建工具只生成未签名的驱动和 INF 模板。所有命令都在仓库根目录执行。
+
+| 输出 | 职责 | 配套条件 |
+| --- | --- | --- |
+| [op8pep.sys](op8pep) | CPU 三域调频、独立温控和视频时钟、带宽 | [固件交接表](../../firmware/acpi/in2010/README.md)、唯一的 EPSS 控制者 |
+| [op8venus.sys](../../drivers/video/op8venus) | 服务名为 `op8vdec`，原生 HFI 解码，提供 Windows 性能计数 | op8pil、本机固件、视频 SMMU 路由、PCW 资源 |
+| [op8dxv.dll](../../drivers/video/op8dxv) | ARM64X 版 D3D11 视频层，含 VP9 配对提交、按资源同步和图标修正 | 匹配的高通 KMD 和 UMD |
+| [op8kgpio.sys](../../drivers/input/op8kgpio) | PM8150 按键控制器 | OPN0B10 与 ACPI0011 两张配套表 |
+
+## 构建四个组件
+
+1. 在安装了 Windows 11 SDK 10.0.26100.0 的开发者命令提示符中生成计数器资源。将生成目录带到交叉编译机，保留 `op8pcw.h` 和 `op8pcw.res`。使用 [清单源码](../../drivers/video/op8venus/op8venus.man)，不需要设备数据。
+
+```bat
+tools\prepare-pcw.cmd build\pcw
+```
+
+2. 在支持 ARM64 和 ARM64EC 的构建机上，准备 Windows Kits 10 根目录。需要 KMDF 1.15、ARM64 内核库和 SDK 的用户态头文件、库，建议使用大小写不敏感的文件系统。头文件分开存放时用 `--um-wdk` 指定 SDK 根目录。若 GPIO 类扩展库在别处，设置 `MSGPIOCLXSTUB` 为它的绝对路径。
+
+```sh
+export WDK="/path/to/Windows Kits/10"
+export GPIO_LLD="/path/to/lld-19/lld-link"
+python3 -B tools/build.py --in2010 --wdk "$WDK" --pcw "$PWD/build/pcw" --strict
+sh profiles/kona/test.sh
+sh tools/test.sh op8dxv
+sh tools/test.sh op8venus
+```
+
+工具在 `build/in2010` 输出文件，逐一比对 [未签名的 SHA-256](../../tools/build.py)。参考环境为 Apple clang 21.0.0、lld-link 23.1.5，GPIO 用 lld-link 19.1.7，版本资源使用 llvm-rc 和 llvm-cvtres。`--strict` 会在任何一项哈希不符时返回失败。其他工具链可以省略此选项，构建结果仍会逐项标出差异。仅构建个别组件时在命令尾追加组件名，例如 `op8pep op8kgpio`。只有构建 op8venus 才需要 `--pcw`。
+
+## 配置配对
+
+- [UEFI 与按键](../../firmware/acpi/in2010/README.md) 需要对应的板级 AML、时钟接口和平台工程。交接表应包含 MC0、SH0、MM2、MM3 和 ACV 五项。完整启动镜像还要保留原来的启动菜单。只部署驱动不会提供这些固件资源。
+- 针对已配置的 IN2010，参考配置在 op8pep 的 Parameters 中使用 `RpmhVote=1`、`SmmuVotes=1`、`FabricVotes=1`、`DynamicBcm=1`、`NativeGpu=1`、`EmbeddedGovernor=1`、`BootEnvelope=1` 和 `VideoRate=444`。独立 op8gov 停用。444 MHz 是视频引擎的请求频率，Adreno 3D 使用独立的频率域。请勿在资源交接不匹配的设备套用这些值。
+- [视频安装条件](../../drivers/video/README.md#安装) 包括将 VIDEO 从 qcdx 的资源中分离。参考机沿用 R23 显示驱动和 `EnableIndependentFlip=0`。构建工具不提供 R23 的高通二进制，也不更改 Windows 设置。服务名仍为 `op8vdec`。PCW 清单中的 `applicationIdentity` 沿用原计数器资源模块名，安装时要确认资源路径与实际文件匹配。`OP8 Venus` 计数器按成功返回的图像计数，不能当作屏幕呈现帧数或任务管理器的 GPU 百分比。
+- 在替换日用配置前保留匹配的旧固件、旧显示绑定和旧服务设置。先临时启动，核对 PEP、原生按键、Adreno 和两路 SMMU 的设备状态，再验证 3D、播放、按键与普通重启。
+
+## 真机记录的适用范围
+
+Chrome 串流测试使用同一对视频组件及较早的温控策略。3840×2160 VP9 60 fps 片源播放 31.028 秒，浏览器报告丢弃 72/1832 帧（3.93%）。活动期间六次采样均为 444 MHz，结束后回到 240 MHz。解码器未报告失败。该结果没有覆盖所有网站、浏览器或长时间负载。下面的 CPU 成绩来自更新后的分域温控配置，尚未用这套温控重新测量完整串流。
+
+## 分域温控与调频
 
 这个版本在 OnePlus 8 IN2010 上由同一支 `op8pep.sys` 接收 Windows PPM 请求、读取片上温度并向三个 EPSS 调频域提交请求。基础版 [op8pep](../../drivers/power/op8pep) 和 [独立 op8gov](../../drivers/power/op8gov) 仍保留，方便复现之前的环境。
 

@@ -97,5 +97,17 @@ typedef struct SRV_REQ {
     UCHAR *out; /* NV12 */
     ULONG pitch;
     BOOLEAN picture, corrupt;
+#ifdef OP8_VP9_BATCH
+    /* Valid only until SrvDone signals Work's peer. */
+    const UCHAR *nextData;
+    ULONG nextSize;
+    uint32_t seen;
+    UCHAR *nextOut;
+    BOOLEAN nextPicture, nextCorrupt;
+#endif
+#ifdef OP8_VP9_TIMELINE
+    /* 1 or 2 pictures, never an image or address. */
+    ULONG64 clocks[2][10];
+#endif
     NTSTATUS status;
 } SRV_REQ;

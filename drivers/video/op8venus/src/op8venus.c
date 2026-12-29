@@ -9,7 +9,67 @@
 #include "hfi.h"
 #include "session.h"
 #include "common/venus_ioctl.h"
+#ifdef OP8_VP9_BATCH
+#include "common/venus_pair.h"
+#endif
 #include "stream.h"
+
+/* Native PerfMon data per No new
+ * hardware reads, polling thread, session handle or per-frame registry IO. */
+#ifdef OP8_VENUS_PCW
+#include "core/counters.h"
+#define CTRPP_VERIFY_COUNTER_SIZES 1
+#include <op8pcw.h>
+static OP8_VENUS_COUNTERS Counts;
+static PPCW_INSTANCE PerfInstance;
+static uint32_t ActiveCodec;
+static void BeginCounters(void)
+{
+    static const UNICODE_STRING single = RTL_CONSTANT_STRING(L"");
+    if (!NT_SUCCESS(RegisterOp8VenusPerf(NULL, NULL)))
+        return;
+    if (!NT_SUCCESS(CreateOp8VenusPerf(&PerfInstance, &single, &Counts))) {
+        PerfInstance = NULL;
+        UnregisterOp8VenusPerf();
+    }
+}
+static void EndCounters(void)
+{
+    if (PerfInstance) {
+        CloseOp8VenusPerf(PerfInstance);
+        PerfInstance = NULL;
+        UnregisterOp8VenusPerf();
+    }
+}
+#endif
+
+#ifdef OP8_VP9_TIMELINE
+#include "common/venus_timing.h"
+/* Each row travels back to the file owner's thread
+ * via Done. No pointer arguments, bus polling or registry writes per frame. */
+static REGHANDLE clockTrace;
+static ULONG traceSeq;
+static VOID RequestClockBegin(SRV_REQ *q) {
+    ULONG64 now=(ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
+    for(unsigned i=0;i<(q->packets==3?2u:1u);i++) {
+        ULONG64 *row=q->clocks[i];
+        row[0]=++traceSeq;row[1]=(q->packets>1&&!i);
+        row[2]=q->packets==3?i+1:0;row[3]=now;
+    }
+}
+static VOID RequestClockDone(SRV_REQ *q) {
+    if(!clockTrace)return;
+    ULONG64 end=(ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
+    EVENT_DESCRIPTOR event={0};
+    event.Id=1;event.Level=4;event.Keyword=1;
+    for(unsigned i=0;i<(q->packets==3?2u:1u);i++) {
+        q->clocks[i][9]=end;
+        EVENT_DATA_DESCRIPTOR data;
+        EventDataDescCreate(&data,q->clocks[i],sizeof(q->clocks[i]));
+        (void)EtwWrite(clockTrace,&event,NULL,1,&data);
+    }
+}
+#endif
 
 static HANDLE ParametersKey;
 
@@ -20,6 +80,15 @@ static NTSTATUS WriteValue(PCWSTR name, ULONG type, const VOID *data, ULONG byte
     return ZwSetValueKey(ParametersKey, &value, 0, type, (PVOID)data, bytes);
 }
 
+#ifdef OP8_VCM_RATE_V2
+/* Only publish numeric rate data on session,
+ * transition and low-frequency status boundaries, never on dispatch. */
+void Op8PublishClock(const ULONG *words,ULONG bytes)
+{
+    if (KeGetCurrentIrql()==PASSIVE_LEVEL && bytes==19*sizeof(ULONG))
+        (void)WriteValue(L"VideoRateStatusV2",REG_BINARY,words,bytes);
+}
+#endif
 static ULONG ReadOption(PCWSTR name)
 {
     UNICODE_STRING value;
@@ -59,6 +128,9 @@ static struct {
     volatile LONG Closing;
     BOOLEAN Leaked; /* the firmware could not be stopped: its memory stays, no further decoder in this boot */
     ULONG StartUs;
+#ifdef OP8_VP9_BATCH
+    BOOLEAN Primed;
+#endif
     SRV_REQ Req;
 } S;
 
@@ -73,7 +145,12 @@ SRV_REQ *SrvNext(CTX *c)
         KeSetEvent(&S.Ready, IO_NO_INCREMENT, FALSE);
     }
     KeWaitForSingleObject(&S.Work, Executive, KernelMode, FALSE, NULL);
-    return InterlockedCompareExchange(&S.Closing, 0, 0) ? NULL : &S.Req;
+    if(InterlockedCompareExchange(&S.Closing,0,0))return NULL;
+#ifdef OP8_VCM_RATE_V2
+    /* No packet has been queued at this boundary. */
+    if(!Op8RateNext(c))return NULL;
+#endif
+    return &S.Req;
 }
 
 void SrvDone(CTX *c, SRV_REQ *q, NTSTATUS status)
@@ -158,6 +235,13 @@ static void StopSession(PFILE_OBJECT file)
     ObDereferenceObject(S.Thread);
     S.Thread = NULL;
     S.Owner = NULL;
+#ifdef OP8_VP9_TIMELINE
+    if(clockTrace){(void)EtwUnregister(clockTrace);clockTrace=0;}
+#endif
+#ifdef OP8_VENUS_PCW
+    Counts.Active = 0;
+    Counts.Width = Counts.Height = 0;
+#endif
 }
 
 /* Wait for `event` or for the decoder thread to end. TRUE = the event. */
@@ -190,6 +274,9 @@ static NTSTATUS OpenSession(PFILE_OBJECT file, const OP8V_OPEN *in, OP8V_OPENED 
     S.Codec = h264 ? HFI_VIDEO_CODEC_H264 : hevc ? HFI_VIDEO_CODEC_HEVC : HFI_VIDEO_CODEC_VP9;
     S.Width = in->Width;
     S.Height = in->Height;
+#ifdef OP8_VP9_BATCH
+    S.Primed=FALSE;
+#endif
     S.Opened = FALSE;
     S.Closing = 0;
     S.InputMax = S.StartUs = 0;
@@ -215,6 +302,20 @@ static NTSTATUS OpenSession(PFILE_OBJECT file, const OP8V_OPEN *in, OP8V_OPENED 
         StopSession(NULL);
         return STATUS_DEVICE_NOT_READY;
     }
+#ifdef OP8_VENUS_PCW
+    ActiveCodec = in->Codec;
+    ++Counts.Sessions;
+    Counts.Width = S.Width;
+    Counts.Height = S.Height;
+    Counts.Active = 1;
+#endif
+#ifdef OP8_VP9_TIMELINE
+    if(in->Codec==OP8V_CODEC_VP9 && S.Width>=3840 && S.Height>=2160) {
+        static const GUID provider=OP8_KM_TIME_ID;
+        traceSeq=0;
+        if(!NT_SUCCESS(EtwRegister(&provider,NULL,NULL,&clockTrace)))clockTrace=0;
+    }
+#endif
     out->Version = OP8V_VERSION;
     out->MaxFrameBytes = S.InputMax;
     out->StartUs = S.StartUs;
@@ -263,13 +364,97 @@ static NTSTATUS Decode(PFILE_OBJECT file, const OP8V_DECODE *in, ULONG inBytes, 
     S.Req.pitch = in->OutPitch;
     S.Req.status = STATUS_UNSUCCESSFUL;
     KeClearEvent(&S.Done);
+#ifdef OP8_VENUS_PCW
+    ++Counts.Requests;
+    Counts.InputBytes += S.Req.size;
+    ULONG64 start = NowUs();
+#endif
+#ifdef OP8_VP9_TIMELINE
+    if(clockTrace)RequestClockBegin(&S.Req);
+#endif
     KeSetEvent(&S.Work, IO_NO_INCREMENT, FALSE);
-    if (!WaitOrGone(&S.Done))
+    BOOLEAN completed = WaitOrGone(&S.Done);
+#ifdef OP8_VENUS_PCW
+    enum Op8PictureResult kind = !completed ? Op8Failed :
+        S.Req.status == STATUS_SUCCESS ? Op8Good :
+        S.Req.status == STATUS_DATA_ERROR ? Op8Damaged :
+        S.Req.status == STATUS_NO_DATA_DETECTED ? Op8Missing : Op8Failed;
+    Op8Picture(&Counts, ActiveCodec, NowUs() - start, kind);
+#endif
+#ifdef OP8_VP9_TIMELINE
+    if(completed)RequestClockDone(&S.Req);
+#endif
+    if (!completed)
         return STATUS_DEVICE_NOT_READY; /* an earlier error already ended the thread */
     if (NT_SUCCESS(S.Req.status) || S.Req.status == STATUS_DATA_ERROR)
         *done = (ULONG_PTR)need;
+#ifdef OP8_VP9_BATCH
+    if (S.Req.status==STATUS_SUCCESS) S.Primed=TRUE;
+#endif
     return S.Req.status;
 }
+
+#ifdef OP8_VP9_BATCH
+/* Only the same active VP9 owner can batch,
+ * and only after a successful single-picture initialization. Neither
+ * address outlives this dispatch. Never retry a submitted packet. */
+static NTSTATUS DecodeTwo(PFILE_OBJECT file,const OP8V_PAIR_IN *in,ULONG bytes,
+                          PMDL mdl,ULONG outBytes,ULONG_PTR *done)
+{
+    if (!S.Thread || S.Owner!=file || !S.Primed || S.Codec!=HFI_VIDEO_CODEC_VP9)
+        return STATUS_INVALID_DEVICE_STATE;
+    if (!op8v_pair_lengths(in,bytes,S.Width,S.Height,S.InputMax))
+        return STATUS_INVALID_PARAMETER;
+    ULONG image=op8v_pair_image(S.Width,S.Height), need=op8v_pair_output(image);
+    if (!mdl || !need || outBytes!=need || MmGetMdlByteCount(mdl)<need) return STATUS_BUFFER_TOO_SMALL;
+    const UCHAR *a=(const UCHAR *)(in+1), *b=a+in->HiddenBytes;
+    if (!op8v_pair_headers(a,b) || !op8v_pair_refresh(a,in->ShowSlot) ||
+        vp9_is_superframe(a,in->HiddenBytes) || vp9_is_superframe(b,in->VisibleBytes))
+        return STATUS_INVALID_PARAMETER;
+    UCHAR *out=MmGetSystemAddressForMdlSafe(mdl,NormalPagePriority|MdlMappingNoExecute);
+    if (!out) return STATUS_INSUFFICIENT_RESOURCES;
+    SRV_REQ *q=&S.Req;
+    RtlZeroMemory(q,sizeof(*q));
+    q->data=a;q->size=in->HiddenBytes;
+    q->nextData=b;q->nextSize=in->VisibleBytes;
+    q->packets=3;q->showByte=(UCHAR)(0x88|in->ShowSlot);
+    q->pitch=S.Width;q->out=out;q->nextOut=out+image;
+    q->status=STATUS_UNSUCCESSFUL;
+    KeClearEvent(&S.Done);
+    Counts.Requests+=2;
+    Counts.InputBytes+=q->size+q->nextSize;
+    ULONG64 start=NowUs();
+#ifdef OP8_VP9_TIMELINE
+    if(clockTrace)RequestClockBegin(q);
+#endif
+    KeSetEvent(&S.Work,IO_NO_INCREMENT,FALSE);
+    BOOLEAN ended=WaitOrGone(&S.Done);
+    ULONG64 elapsed=NowUs()-start;
+#ifdef OP8_VP9_TIMELINE
+    if(ended)RequestClockDone(q);
+#endif
+    NTSTATUS status=ended?q->status:STATUS_DEVICE_NOT_READY;
+    q->data=q->nextData=NULL;
+    q->out=q->nextOut=NULL;
+    if (!NT_SUCCESS(status) || q->seen!=7) {
+        S.Primed=FALSE;
+        Op8Picture(&Counts,ActiveCodec,0,Op8Failed);
+        Op8Picture(&Counts,ActiveCodec,elapsed,Op8Failed);
+        return NT_SUCCESS(status)?STATUS_UNSUCCESSFUL:status;
+    }
+    OP8V_PAIR_DONE result={OP8V_PAIR_ABI,{
+        !q->picture?Op8vAbsent:q->corrupt?Op8vCorrupt:Op8vGood,
+        !q->nextPicture?Op8vAbsent:q->nextCorrupt?Op8vCorrupt:Op8vGood},0};
+    /* Preserve the two per-image counters. The clock is measured once
+     * for the whole request, not fabricated per picture. */
+    for(ULONG i=0;i<2;i++)
+        Op8Picture(&Counts,ActiveCodec,i?elapsed:0,
+                   result.Result[i]==Op8vGood?Op8Good:result.Result[i]==Op8vCorrupt?Op8Damaged:Op8Missing);
+    RtlCopyMemory(out+2*image,&result,sizeof result);
+    *done=need;
+    return STATUS_SUCCESS;
+}
+#endif
 
 static DRIVER_DISPATCH Dispatch;
 
@@ -308,6 +493,17 @@ static NTSTATUS Dispatch(PDEVICE_OBJECT device, PIRP irp)
                 done = sizeof(OP8V_OPENED);
             break;
         }
+#ifdef OP8_VP9_BATCH
+        case IOCTL_OP8V_PAIR_CAPS:
+            if (!S.Thread || S.Owner!=at->FileObject || S.Codec!=HFI_VIDEO_CODEC_VP9 ||
+                !op8v_pair_image(S.Width,S.Height)) status=STATUS_NOT_SUPPORTED;
+            else if(in || out!=sizeof(ULONG) || !buffer) status=STATUS_INVALID_PARAMETER;
+            else { *(ULONG*)buffer=OP8V_PAIR_ABI;done=sizeof(ULONG); }
+            break;
+        case IOCTL_OP8V_PAIR:
+            status=DecodeTwo(at->FileObject,buffer,in,irp->MdlAddress,out,&done);
+            break;
+#endif
         case IOCTL_OP8V_DECODE:
             if (in <= sizeof(OP8V_DECODE)) {
                 status = STATUS_INVALID_PARAMETER;
@@ -393,6 +589,9 @@ static DRIVER_UNLOAD Unload;
 static VOID Unload(PDRIVER_OBJECT driver) /* only once every handle is closed, so no decoder is left */
 {
     UNREFERENCED_PARAMETER(driver);
+#ifdef OP8_VENUS_PCW
+    EndCounters();
+#endif
     IoDeleteSymbolicLink((PUNICODE_STRING)&LinkName);
     IoDeleteDevice(S.Device);
     ZwClose(ParametersKey);
@@ -443,6 +642,9 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT driver, PUNICODE_STRING serviceKey)
         ZwClose(ParametersKey);
         return status;
     }
+#ifdef OP8_VENUS_PCW
+    BeginCounters();
+#endif
     S.Device->Flags &= ~DO_DEVICE_INITIALIZING;
     return STATUS_SUCCESS;
 }
